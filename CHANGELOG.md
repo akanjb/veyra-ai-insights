@@ -139,7 +139,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
   - Subscriptions and charges in other currencies are listed as not converted, without an amount in US dollars.
   - A saved report replaces an existing file only once it is complete.
 - **Pages.** An address with an unknown or merged project or session leads to the right page or to a not-found page. The dashboard reconnects to live updates after a failure, reloads at most every five seconds while usage streams in, and says what went wrong in one sentence. Small negative amounts no longer read as $0.00.
-- **Source files.** A file that comes back unchanged is no longer listed as missing. A file that could not be opened for a moment is no longer read again from the start. Default folders that are links are found.
+- **Source files.** A file that comes back unchanged is no longer listed as missing. A file above 256 MiB is reported once instead of being read again with every scan. A file that could not be opened for a moment is no longer read again from the start. Default folders that are links are found.
 - **Tool calls** that arrive after their request update the open page. A negative or fractional count in an OpenCode database is corrected and marked Partial instead of losing the reply.
 - **Imports** that stop part-way say how many replies were stored, and are recorded in the audit log.
 - **Backups** no longer make other writes wait, and the first daily one is taken a minute after start instead of ten. A backup is not reported as failed when only an old one could not be deleted.

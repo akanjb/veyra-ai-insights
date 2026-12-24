@@ -296,7 +296,18 @@ impl FileReader<'_, '_> {
         if tail::unchanged(version, checkpoint, self.parser_version()) {
             return Ok(());
         }
-        let data = read_whole(self.fs, &self.file.relative, compression)?;
+        let data = match read_whole(self.fs, &self.file.relative, compression) {
+            Ok(data) => data,
+            // Recorded like a read, so it is not tried again until the file changes.
+            Err(IngestError::Oversize(_)) => {
+                let issue = ParseIssue {
+                    kind: "oversize-file",
+                    offset: 0,
+                };
+                return self.commit_all(vec![issue], None, version, checkpoint, report);
+            }
+            Err(error) => return Err(error),
+        };
         // The last line of a log that is being written may be incomplete. It is read with the
         // change that completes it.
         let data = if is_json_lines(&self.file.relative) {
@@ -304,7 +315,7 @@ impl FileReader<'_, '_> {
         } else {
             &data
         };
-        self.read_all(data, version, checkpoint, report)
+        self.commit_all(Vec::new(), Some(data), version, checkpoint, report)
     }
 
     /// Re-reads the database through a snapshot when it or its write-ahead log changed.
@@ -329,14 +340,15 @@ impl FileReader<'_, '_> {
         }
         let path = self.fs.verified_path(&self.file.relative)?;
         let rows = database_rows(&path, queries, self.context.scratch)?;
-        self.read_all(&rows, version, checkpoint, report)
+        self.commit_all(Vec::new(), Some(&rows), version, checkpoint, report)
     }
 
-    /// Parses complete content in one step, committed with a checkpoint recording the
-    /// content's `(size, modified)` version.
-    fn read_all(
+    /// Parses complete content, if it could be read, in one step, committed with `issues` and
+    /// a checkpoint recording the content's `(size, modified)` version.
+    fn commit_all(
         &self,
-        data: &[u8],
+        issues: Vec<ParseIssue>,
+        data: Option<&[u8]>,
         (size, modified): (u64, Option<UtcMillis>),
         checkpoint: Option<&StoredCheckpoint>,
         report: &mut ScanReport,
@@ -347,10 +359,12 @@ impl FileReader<'_, '_> {
         report.files_read += 1;
         let mut step = Step {
             batch: IngestBatch::default(),
-            issues: Vec::new(),
+            issues,
             lines: 0,
         };
-        self.parse(data, 0, &mut step);
+        if let Some(data) = data {
+            self.parse(data, 0, &mut step);
+        }
         step.batch.checkpoint = Some(FileCheckpoint {
             source_id: self.source_id,
             path: self.file.relative.clone(),

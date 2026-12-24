@@ -361,3 +361,20 @@ mod copilot_cli {
         assert_eq!(keys, [row("anthropic"), row("openai")]);
     }
 }
+
+/// Reading a file that is too large on every scan would fill the memory again and again.
+#[test]
+fn a_file_too_large_to_read_is_reported_once_until_it_changes() {
+    let fixture = Fixture::enabled(&copilot_home(), ".copilot");
+    fixture.scan();
+    let stored = fixture.totals().events;
+    let huge = fixture.home.join(".copilot/session-state/huge.jsonl");
+    let file = std::fs::File::create(&huge).unwrap();
+    file.set_len(256 * 1024 * 1024 + 1).unwrap();
+    assert_eq!(fixture.scan().issues, 1);
+    let again = fixture.scan();
+    assert_eq!((again.files_read, again.issues), (0, 0));
+    file.set_len(0).unwrap();
+    assert_eq!(fixture.scan().issues, 0, "read again once it changed");
+    assert_eq!(fixture.totals().events, stored);
+}
