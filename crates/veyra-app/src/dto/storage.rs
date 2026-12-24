@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::analytics::Labelled;
+
 /// Request for [`crate::Api::get_storage`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +58,9 @@ pub struct StorageOverview {
     pub first_event_at: Option<i64>,
     #[ts(type = "number | null")]
     pub last_event_at: Option<i64>,
+    /// Every application with stored usage, by name: what a deletion can be limited to.
+    /// `key` is the connector.
+    pub applications: Vec<Labelled>,
     /// From the first event's month to the last's, empty months included.
     pub months: Vec<MonthEvents>,
     /// Newest first.
@@ -99,12 +104,12 @@ pub struct RestorePreview {
 #[serde(rename_all = "camelCase")]
 pub struct RestoreScheduled {}
 
-/// Request for [`crate::Api::preview_delete`] and [`crate::Api::delete_data`]: which
-/// stored usage to delete. Every part left out widens the scope; all left out means
+/// Request for [`crate::Api::preview_delete`], and what [`crate::Api::delete_data`]
+/// deletes: which stored usage to delete. Every part left out widens the scope; all left out means
 /// everything Veyra stored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-pub struct DeleteDataRequest {
+pub struct PreviewDeleteRequest {
     /// IANA time zone the days are in.
     pub time_zone: String,
     /// First local day (`YYYY-MM-DD`), inclusive.
@@ -113,6 +118,17 @@ pub struct DeleteDataRequest {
     pub end: Option<String>,
     /// Only usage read by this connector.
     pub connector_id: Option<String>,
+}
+
+/// Request for [`crate::Api::delete_data`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteDataRequest {
+    pub scope: PreviewDeleteRequest,
+    /// The events the user was shown and confirmed ([`DeletePreview::events`]). Nothing is
+    /// deleted when the scope covers a different number by now.
+    #[ts(type = "number")]
+    pub expected_events: u64,
 }
 
 /// The stored usage a deletion covers, before anything changes.

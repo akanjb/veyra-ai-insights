@@ -159,9 +159,9 @@ fn gemini(usage: &Map<String, Value>) -> Reading {
     let thoughts = count(usage, &["thoughtsTokenCount"]).unwrap_or(0);
     Reading {
         tokens: TokenCounts {
-            input_uncached: Some(input - cached + tool),
+            input_uncached: Some((input - cached).saturating_add(tool)),
             cache_read: Some(cached),
-            output_total: Some(candidates + thoughts),
+            output_total: Some(candidates.saturating_add(thoughts)),
             reasoning: Some(thoughts),
             tool_tokens: Some(tool),
             ..TokenCounts::default()

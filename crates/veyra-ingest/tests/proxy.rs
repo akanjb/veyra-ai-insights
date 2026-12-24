@@ -310,10 +310,8 @@ fn refuses_web_pages_other_hosts_and_unknown_providers() {
 
 #[test]
 fn reports_a_provider_that_cannot_be_reached() {
-    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = closed.local_addr().unwrap().port();
-    drop(closed);
-    let fixture = Fixture::new(port);
+    // Nothing listens on port 1. A port that was just freed could be given to another test.
+    let fixture = Fixture::new(1);
     assert_eq!(fixture.post("/openai/v1/chat/completions", "").0, 502);
     assert_eq!(
         fixture.proxy.status().failure.as_deref(),

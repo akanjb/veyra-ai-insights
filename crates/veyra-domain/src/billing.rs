@@ -5,6 +5,7 @@
 //! subscription spend and charges are actual charges: two of the three cost kinds that
 //! are never added together (ADR-004). A budget is a monthly limit on API-equivalent cost.
 
+use crate::money::MAX_AMOUNT;
 use crate::source::PortError;
 use crate::time::CivilDate;
 
@@ -83,7 +84,7 @@ pub const DEFAULT_WARN_PERCENT: u8 = 80;
 pub enum BillingError {
     #[error("the label must have 1 to {MAX_LABEL_CHARS} characters")]
     Label,
-    #[error("the amount must be greater than zero")]
+    #[error("the amount must be greater than zero and at most 9,000,000")]
     Amount,
     #[error("`{0}` is not a three-letter currency code")]
     Currency(String),
@@ -111,6 +112,11 @@ fn label(value: &str) -> Result<String, BillingError> {
     }
 }
 
+/// Whether an amount is one a bill or a budget can have.
+fn is_amount(nano: i64) -> bool {
+    (1..=MAX_AMOUNT.0).contains(&nano)
+}
+
 impl BillingEntryDraft {
     /// The entry as stored: label trimmed, currency upper-cased, every rule checked.
     ///
@@ -121,7 +127,7 @@ impl BillingEntryDraft {
         if currency.len() != 3 || !currency.bytes().all(|b| b.is_ascii_uppercase()) {
             return Err(BillingError::Currency(self.currency));
         }
-        if self.amount_nano <= 0 {
+        if !is_amount(self.amount_nano) {
             return Err(BillingError::Amount);
         }
         match (self.recurrence, self.ends_on) {
@@ -147,7 +153,7 @@ impl BudgetDraft {
     /// # Errors
     /// The first [`BillingError`] the budget breaks.
     pub fn validated(self) -> Result<Self, BillingError> {
-        if self.limit_nano_usd <= 0 {
+        if !is_amount(self.limit_nano_usd) {
             return Err(BillingError::Amount);
         }
         if !(1..=100).contains(&self.warn_percent) {

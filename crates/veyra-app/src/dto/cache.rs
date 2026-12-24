@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::analytics::{AccuracyClass, Kpi, Labelled, Scope};
+use super::projects::ProjectRef;
 
 /// Request for [`crate::Api::get_cache`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -104,7 +105,8 @@ pub struct CacheSession {
     #[ts(type = "number")]
     pub id: i64,
     pub app: String,
-    pub project: Option<String>,
+    /// The project most of its requests count toward.
+    pub project: Option<ProjectRef>,
     pub models: Vec<Labelled>,
     #[ts(type = "number")]
     pub ended_at: i64,

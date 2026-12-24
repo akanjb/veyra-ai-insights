@@ -12,7 +12,7 @@ mod support;
 use veyra_analytics::metrics::MetricId;
 use veyra_app::dto::{
     ActivityRequest, CacheRequest, Highlight, Labelled, MergeProjectRequest, ModelsRequest,
-    OverviewRequest, ProjectRequest, ProjectsRequest, RenameProjectRequest, SessionRequest,
+    OverviewRequest, ProjectRequest, ProjectsRequest, RankBy, RenameProjectRequest, SessionRequest,
     SessionSort, SessionsRequest, UsageRequest,
 };
 
@@ -22,7 +22,10 @@ use support::{api, engine_value, ingested, scope};
 fn overview_numbers_equal_the_metric_engine() {
     let data = ingested();
     let overview = api(&data)
-        .get_overview(OverviewRequest { scope: scope() })
+        .get_overview(OverviewRequest {
+            scope: scope(),
+            rank_by: RankBy::Tokens,
+        })
         .unwrap();
     let k = &overview.kpis;
     for (kpi, metric) in [
@@ -84,7 +87,7 @@ fn overview_numbers_equal_the_metric_engine() {
     );
     assert_eq!(overview.composition.exact, 1.0);
     assert_eq!(overview.projects.len(), 1);
-    assert!(overview.projects[0].label.contains("work/demo"));
+    assert_eq!(overview.projects[0].label, "demo");
 }
 
 #[test]
@@ -99,7 +102,7 @@ fn sessions_and_their_timelines_match_the_overview() {
             page_size: 50,
         })
         .unwrap();
-    assert_eq!(list.total, 2);
+    assert_eq!((list.total, list.page), (2, 0));
     let main = list.rows.iter().find(|r| !r.is_subagent).unwrap();
     let sub = list.rows.iter().find(|r| r.is_subagent).unwrap();
     assert_eq!(sub.parent_id, Some(main.id));
@@ -110,7 +113,10 @@ fn sessions_and_their_timelines_match_the_overview() {
     assert_eq!(main.unpriced_requests + sub.unpriced_requests, 0);
 
     let overview = api
-        .get_overview(OverviewRequest { scope: scope() })
+        .get_overview(OverviewRequest {
+            scope: scope(),
+            rank_by: RankBy::Tokens,
+        })
         .unwrap();
     let listed: u64 = list.rows.iter().map(|r| r.measures.tokens).sum();
     #[allow(clippy::cast_precision_loss, reason = "comparing with an f64 KPI")]
@@ -342,7 +348,10 @@ fn activity_days_add_up_to_the_period_and_match_the_overview() {
         .get_activity(ActivityRequest { scope: scope() })
         .unwrap();
     let overview = api
-        .get_overview(OverviewRequest { scope: scope() })
+        .get_overview(OverviewRequest {
+            scope: scope(),
+            rank_by: RankBy::Tokens,
+        })
         .unwrap();
     let k = &activity.kpis;
     assert_eq!(k.sessions.value, overview.kpis.sessions.value);
@@ -387,7 +396,10 @@ fn projects_match_the_overview_and_can_be_renamed() {
         .list_projects(ProjectsRequest { scope: scope() })
         .unwrap();
     let overview = api
-        .get_overview(OverviewRequest { scope: scope() })
+        .get_overview(OverviewRequest {
+            scope: scope(),
+            rank_by: RankBy::Tokens,
+        })
         .unwrap();
     assert_eq!(list.rows.len(), 1);
     let row = &list.rows[0];
@@ -403,6 +415,7 @@ fn projects_match_the_overview_and_can_be_renamed() {
         .get_project(ProjectRequest {
             scope: scope(),
             id: row.project.id,
+            rank_by: RankBy::Tokens,
         })
         .unwrap();
     assert_eq!(detail.kpis.tokens.value, overview.kpis.tokens.value);
@@ -417,7 +430,10 @@ fn projects_match_the_overview_and_can_be_renamed() {
         .unwrap();
     assert_eq!(renamed.label, "Demo");
     let relabelled = api
-        .get_overview(OverviewRequest { scope: scope() })
+        .get_overview(OverviewRequest {
+            scope: scope(),
+            rank_by: RankBy::Tokens,
+        })
         .unwrap();
     assert_eq!(
         relabelled.projects[0].label, "Demo",
@@ -441,16 +457,43 @@ fn projects_match_the_overview_and_can_be_renamed() {
         api.get_project(ProjectRequest {
             scope: scope(),
             id: 9_999,
+            rank_by: RankBy::Tokens,
         }),
         Err(veyra_app::ApiError::NotFound { .. })
     ));
 }
 
 #[test]
+fn rankings_follow_the_chosen_measure_and_highlights_do_not() {
+    let data = ingested();
+    let api = api(&data);
+    let ranked = |rank_by| {
+        api.get_overview(OverviewRequest {
+            scope: scope(),
+            rank_by,
+        })
+        .unwrap()
+    };
+    let (tokens, cost) = (ranked(RankBy::Tokens), ranked(RankBy::Cost));
+    let costs: Vec<_> = cost
+        .models
+        .iter()
+        .map(|m| m.measures.cost_nano_usd)
+        .collect();
+    assert!(costs.is_sorted_by(|a, b| a >= b));
+    let shares: f64 = cost.models.iter().map(|m| m.share).sum();
+    assert!((shares - 1.0).abs() < 1e-9, "shares are of the cost");
+    assert_eq!(tokens.highlights, cost.highlights);
+}
+
+#[test]
 fn highlights_restate_the_overview() {
     let data = ingested();
     let overview = api(&data)
-        .get_overview(OverviewRequest { scope: scope() })
+        .get_overview(OverviewRequest {
+            scope: scope(),
+            rank_by: RankBy::Tokens,
+        })
         .unwrap();
     assert!(overview.highlights.len() <= 5);
     for highlight in &overview.highlights {

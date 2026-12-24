@@ -18,7 +18,7 @@ use veyra_domain::pricing::EventCost;
 use veyra_domain::time::UtcMillis;
 use veyra_domain::tooling::{ToolCall, ToolOutcome, mcp_parts};
 
-use crate::fingerprint::fingerprint;
+use crate::fingerprint::{fingerprint, key_hash};
 use crate::sql::{EVENT_COLUMNS, opt_count, opt_int, opt_text, text};
 use crate::{StoreError, rollup};
 
@@ -79,7 +79,18 @@ pub struct WriteSummary {
     pub unchanged: usize,
     /// Observations ignored because a more complete one is already stored.
     pub superseded: usize,
+    /// Events left out because the user deleted them earlier.
+    pub deleted: usize,
     pub buckets_rebuilt: usize,
+}
+
+/// What to do with events the user deleted earlier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Deleted {
+    /// Leave them out: they were found again by reading a file again.
+    Skip,
+    /// Store them again: the user asked for them, by importing an export.
+    Restore,
 }
 
 /// The stored state of an event, for deciding how a new observation applies.
@@ -89,6 +100,17 @@ struct Existing {
     bucket: i64,
     precedence: i64,
     occurred_at: i64,
+    has_session: bool,
+    has_project: bool,
+}
+
+impl Existing {
+    /// Whether a less complete observation knows the session or project this one lacks.
+    /// Usage sent as it happens has better counts than the log, but no project.
+    fn lacks_context(&self, other: &EventContext) -> bool {
+        (!self.has_session && other.session_key.is_some())
+            || (!self.has_project && other.project_key.is_some())
+    }
 }
 
 /// Writes events, tool outcomes and an optional checkpoint in one transaction.
@@ -98,6 +120,7 @@ pub fn commit(
     events: &[PricedEvent],
     tool_outcomes: &[ToolOutcome],
     checkpoint: Option<&FileCheckpoint>,
+    deleted: Deleted,
     now: UtcMillis,
 ) -> Result<WriteSummary, StoreError> {
     for priced in events {
@@ -126,6 +149,11 @@ pub fn commit(
             }
             Some(e) if is_superseded(priced, &e) => {
                 summary.superseded += 1;
+                if e.lacks_context(&priced.event.context) {
+                    let ids = resolve_context(&transaction, &priced.event.context, &mut keys)?;
+                    fill_context(&transaction, e.id, ids)?;
+                    buckets.insert(e.bucket);
+                }
                 (e.id, e.bucket)
             }
             Some(e) => {
@@ -137,7 +165,20 @@ pub fn commit(
                 summary.updated += 1;
                 (e.id, new_bucket)
             }
+            None if deleted == Deleted::Skip
+                && statements
+                    .deleted
+                    .exists([key_hash(priced.event.dedup_key.as_str())])? =>
+            {
+                summary.deleted += 1;
+                continue;
+            }
             None => {
+                if deleted == Deleted::Restore {
+                    statements
+                        .restore
+                        .execute([key_hash(priced.event.dedup_key.as_str())])?;
+                }
                 let values = event_values(&transaction, priced, fp, &mut keys, now)?;
                 let key = priced.event.dedup_key.as_str();
                 let id = insert_event(&mut statements.insert, key, values)?;
@@ -164,8 +205,8 @@ pub fn commit(
     Ok(summary)
 }
 
-const EXISTING_SQL: &str = "SELECT id, fingerprint, bucket_start, precedence, occurred_at \
-     FROM usage_events WHERE dedup_key = ?1";
+const EXISTING_SQL: &str = "SELECT id, fingerprint, bucket_start, precedence, occurred_at, \
+     session_id IS NOT NULL, source_project_id IS NOT NULL FROM usage_events WHERE dedup_key = ?1";
 
 const INSERT_TOOL_CALL_SQL: &str = "INSERT INTO tool_calls (event_id, tool_use_id, tool_name, mcp_server, mcp_tool) \
      VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (tool_use_id) DO NOTHING";
@@ -179,6 +220,8 @@ struct EventStatements<'t> {
     update: CachedStatement<'t>,
     cost: CachedStatement<'t>,
     tool_call: CachedStatement<'t>,
+    deleted: CachedStatement<'t>,
+    restore: CachedStatement<'t>,
 }
 
 impl<'t> EventStatements<'t> {
@@ -189,6 +232,10 @@ impl<'t> EventStatements<'t> {
             update: transaction.prepare_cached(&UPDATE_EVENT)?,
             cost: transaction.prepare_cached(UPSERT_COST_SQL)?,
             tool_call: transaction.prepare_cached(INSERT_TOOL_CALL_SQL)?,
+            deleted: transaction
+                .prepare_cached("SELECT 1 FROM deleted_events WHERE key_hash = ?1")?,
+            restore: transaction
+                .prepare_cached("DELETE FROM deleted_events WHERE key_hash = ?1")?,
         })
     }
 }
@@ -205,6 +252,8 @@ fn existing(
                 bucket: row.get(2)?,
                 precedence: row.get(3)?,
                 occurred_at: row.get(4)?,
+                has_session: row.get(5)?,
+                has_project: row.get(6)?,
             })
         })
         .optional()?)
@@ -215,6 +264,27 @@ fn existing(
 fn is_superseded(new: &PricedEvent, stored: &Existing) -> bool {
     new.precedence < stored.precedence
         || (new.precedence == stored.precedence && new.event.occurred_at.0 > stored.occurred_at)
+}
+
+/// Sets the session and project of a stored event where it has none.
+fn fill_context(
+    transaction: &Transaction<'_>,
+    event_id: i64,
+    ids: ContextIds,
+) -> Result<(), StoreError> {
+    transaction
+        .prepare_cached(
+            "UPDATE usage_events SET session_id = COALESCE(session_id, ?2), \
+             project_id = COALESCE(project_id, ?3), \
+             source_project_id = COALESCE(source_project_id, ?4) WHERE id = ?1",
+        )?
+        .execute(params![
+            event_id,
+            ids.session,
+            ids.project,
+            ids.source_project
+        ])?;
+    Ok(())
 }
 
 /// Stores the calls not stored yet. Returns whether any was new.
@@ -299,12 +369,22 @@ static INSERT_EVENT: LazyLock<String> = LazyLock::new(|| {
     )
 });
 
+/// Columns a new observation only replaces when it has a value: usage sent as it happens
+/// knows its counts better than the log, but not the project.
+const KEPT_COLUMNS: [&str; 4] = ["session_id", "project_id", "source_project_id", "device_id"];
+
 /// Updates one event's [`EVENT_COLUMNS`]; the id is the last parameter (built once).
 static UPDATE_EVENT: LazyLock<String> = LazyLock::new(|| {
     let assignments = EVENT_COLUMNS
         .iter()
         .enumerate()
-        .map(|(i, column)| format!("{column} = ?{}", i + 1))
+        .map(|(i, column)| {
+            if KEPT_COLUMNS.contains(column) {
+                format!("{column} = COALESCE(?{}, {column})", i + 1)
+            } else {
+                format!("{column} = ?{}", i + 1)
+            }
+        })
         .collect::<Vec<_>>()
         .join(", ");
     format!(

@@ -52,4 +52,4 @@ Constraints:
 - Usage appears only as recently as the last export the user imports.
 - A damaged conversation is skipped and counted. A damaged archive stops the import; records already stored are kept.
 - Claude.ai and Gemini app exports can be added as further importers with no change to ingestion.
-- The deletion command accepts imported apps. The Storage page lists only file sources, so its picker cannot choose them yet.
+- Imported apps can be chosen on the Storage page when deleting stored usage. Importing the export again brings deleted usage back, because the user asks for it (ADR-037).

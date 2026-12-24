@@ -54,7 +54,7 @@ const USAGE_V1: DatabaseQuery = DatabaseQuery {
     tables: &["session", "message"],
     sql: "SELECT 'usage' AS kind, 1 AS schema, m.id AS id, m.session_id AS session, \
           s.parent_id AS parent, \
-          COALESCE(json_extract(m.data, '$.path.cwd'), s.directory) AS directory, \
+          COALESCE(s.directory, json_extract(m.data, '$.path.cwd')) AS directory, \
           s.version AS version, \
           COALESCE(json_extract(m.data, '$.time.completed'), \
                    json_extract(m.data, '$.time.created'), m.time_created) AS at, \

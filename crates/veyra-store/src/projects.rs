@@ -15,7 +15,8 @@ use veyra_domain::source::PortError;
 
 use crate::{Store, StoreError, rollup};
 
-const PROJECT_COLUMNS: &str = "id, key, display_name, merged_into";
+const PROJECT_COLUMNS: &str = "id, key, display_name, merged_into, \
+     EXISTS (SELECT 1 FROM usage_events e WHERE e.source_project_id = projects.id)";
 
 fn project_from(row: &Row<'_>) -> rusqlite::Result<ProjectRecord> {
     Ok(ProjectRecord {
@@ -23,6 +24,7 @@ fn project_from(row: &Row<'_>) -> rusqlite::Result<ProjectRecord> {
         path: row.get(1)?,
         display_name: row.get(2)?,
         merged_into: row.get(3)?,
+        has_usage: row.get(4)?,
     })
 }
 

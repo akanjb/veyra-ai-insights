@@ -5,6 +5,11 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 ## [Unreleased]
 
 ### Added
+- **Current model prices.** The registry covers the current Claude, GPT and Gemini models with prices checked on 2026-12-24, including announced changes that take effect later.
+- **Stored usage is priced again when prices change.** After an update brings new prices or models, Veyra re-prices the stored events once at start. A model that was unknown gets its name and price. The catalogue version now follows the content of the registry files, so no change can go unnoticed.
+- **Rankings follow the chosen measure.** The Overview and project rankings are ordered by tokens, cost or requests as selected, over all groups rather than among the ones that lead by tokens.
+- The deletion picker lists every application with stored usage, including those recorded by the receiver, the capture proxy or an import.
+- Pages keep showing the previous result, dimmed, while a changed filter loads, and say so to assistive technology. Clicks are ignored meanwhile.
 - **ChatGPT data export import** (ADR-040). A card on the Sources page and command `import_export`: choose the archive ChatGPT emails, or its `conversations.json`, and each assistant reply is recorded once as an Estimated usage record with its time and model.
   - Input is the text above each reply, capped at 128,000 tokens; output is the reply itself. Tokens are estimated from character counts.
   - The archive is streamed one conversation at a time. Text is read only to be measured and is never stored. Importing again adds only new replies.
@@ -107,6 +112,24 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
   - Commands `list_sources`, `set_source_enabled` and `request_rescan`, and a typed `data-changed` event, generated into the TypeScript contracts.
   - Synthetic fixtures with canary markers; end-to-end, share-mode and concurrent-writer tests; an ingest throughput budget in the `Performance` workflow.
   - Connector documentation and ADR-023.
+
+### Fixed
+- **Numbers.**
+  - Cost per request and per million output tokens divide by the usage that has a price, not by all usage.
+  - Usage without any price is shown as "no price" everywhere, never as $0.
+  - Cache tokens of a model without a published cache rate are priced at the input rate, and listed as an assumption.
+  - The month forecast includes the rest of today.
+  - A budget for one project appears only where its usage is shown.
+  - Implausible token counts and amounts in a source are reported as issues instead of overflowing totals. One bad record no longer stops the sources after it from being read.
+- **Projects.**
+  - A project is the folder a session was started in, not the sub-folder an agent was working in, and a worktree of Claude Code counts as its repository. Windows, WSL and Git Bash spellings of a folder are one project.
+  - Every page uses the same label, with parent folders only where two projects would look alike. Exports without paths no longer reveal a parent folder.
+- **Deleting stored usage.** Deleted usage stays deleted when a source file changes or is read again. Exactly the events that were counted and confirmed are deleted, or none. The count always belongs to the scope on screen.
+- **Layout and charts.** The page scrolls in one place, wide tables scroll inside their card, and nothing overflows at the smallest window. The window never opens larger than the screen. Axis labels no longer overlap, the waterfall has readable steps, series hidden in a legend stay hidden, and text on shaded cells always has enough contrast.
+- **Filters and navigation.** Changing a filter returns to the first page of a list, page-specific settings no longer leak into other pages, and unknown addresses show a not-found page. The theme button changes the theme on screen.
+
+### Security
+- Dependencies are updated past the known advisories of the previous versions, and Dependabot proposes updates weekly. CI also checks licences and advisories on a schedule.
 
 ### Changed
 - **Licence** (ADR-035). Veyra is now published under the Veyra Source-Available License 1.0 instead of Apache-2.0 OR MIT. Anyone may read the code and build and run unmodified Veyra; selling, redistribution, modified copies, clones and rebranding need written permission. Contributions assign their rights to the author.

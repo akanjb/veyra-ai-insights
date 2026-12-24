@@ -19,12 +19,14 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0007_page_rollups.sql"),
     include_str!("../migrations/0008_settings_audit.sql"),
     include_str!("../migrations/0009_tool_rollup.sql"),
+    include_str!("../migrations/0010_priced_units.sql"),
+    include_str!("../migrations/0011_deleted_events.sql"),
 ];
 
-/// The last version whose migration adds rollup levels. Every level is filled for existing
+/// The last version whose migration adds rollup levels or columns. Every level is filled for existing
 /// data once, when this version is applied: an earlier level may only be filled once all
 /// the levels the rebuild writes exist.
-const ROLLUPS_VERSION: u32 = 9;
+const ROLLUPS_VERSION: u32 = 10;
 
 /// The schema version this build creates and understands.
 #[expect(clippy::cast_possible_truncation, reason = "a handful of migrations")]

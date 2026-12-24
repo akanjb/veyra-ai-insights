@@ -231,8 +231,8 @@ impl StorageRepository for Storage {
         self.store.deletion_preview(scope)
     }
 
-    fn delete_events(&self, scope: &DeletionScope) -> Result<u64, PortError> {
-        self.store.delete_events(scope)
+    fn delete_events(&self, scope: &DeletionScope, expected: u64) -> Result<(), PortError> {
+        self.store.delete_events(scope, expected)
     }
 }
 

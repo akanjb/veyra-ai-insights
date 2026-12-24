@@ -50,6 +50,7 @@ const fn assumption_kind(assumption: Assumption) -> AssumptionKind {
         Assumption::InferenceGeoRateMissing => AssumptionKind::InferenceGeoRateMissing,
         Assumption::ComponentRateMissing => AssumptionKind::ComponentRateMissing,
         Assumption::HistoryAssumed => AssumptionKind::HistoryAssumed,
+        Assumption::CachePricedAsInput => AssumptionKind::CachePricedAsInput,
     }
 }
 

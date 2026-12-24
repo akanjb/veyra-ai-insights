@@ -24,7 +24,7 @@ use convert::Session;
 use record::Event;
 
 /// Bump when parsing changes so files are re-read with the new rules.
-const PARSER_VERSION: u32 = 1;
+const PARSER_VERSION: u32 = 2;
 
 /// What Copilot CLI session logs report.
 const CAPABILITIES: Capabilities = Capabilities {

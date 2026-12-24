@@ -175,9 +175,9 @@ fn nearest_models<'m>(messages: &[&'m Message]) -> Vec<Option<&'m str>> {
 fn canonical(tokens: Tokens) -> TokenCounts {
     let cached = tokens.cached.min(tokens.input);
     TokenCounts {
-        input_uncached: Some(tokens.input - cached + tokens.tool),
+        input_uncached: Some((tokens.input - cached).saturating_add(tokens.tool)),
         cache_read: Some(cached),
-        output_total: Some(tokens.output + tokens.thoughts),
+        output_total: Some(tokens.output.saturating_add(tokens.thoughts)),
         reasoning: Some(tokens.thoughts),
         tool_tokens: Some(tokens.tool),
         ..TokenCounts::default()

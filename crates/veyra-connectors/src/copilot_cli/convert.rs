@@ -96,9 +96,10 @@ impl Session {
         }
     }
 
+    /// The project is where the session started, so the first directory reported is kept.
     fn context(&mut self, data: &Data) {
-        if let Some(cwd) = data.context.as_ref().and_then(|c| c.cwd.clone()) {
-            self.cwd = Some(cwd);
+        if self.cwd.is_none() {
+            self.cwd = data.context.as_ref().and_then(|c| c.cwd.clone());
         }
     }
 

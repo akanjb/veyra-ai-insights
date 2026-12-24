@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::analytics::{
-    Composition, DailyPoint, Kpi, Labelled, Measures, OverviewKpis, RankRow, Scope,
+    Composition, DailyPoint, Kpi, Labelled, Measures, OverviewKpis, RankBy, RankRow, Scope,
 };
 use super::sessions::SessionRow;
 
@@ -24,6 +24,18 @@ pub struct ProjectList {
     pub rows: Vec<ProjectRow>,
 }
 
+/// A project named in another row, such as a session's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectRef {
+    #[ts(type = "number")]
+    pub id: i64,
+    /// See [`ProjectInfo::label`].
+    pub label: String,
+    /// Normalised project root path.
+    pub path: String,
+}
+
 /// What identifies a project and what the user called it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -34,7 +46,8 @@ pub struct ProjectInfo {
     pub path: String,
     /// The name the user gave it.
     pub name: Option<String>,
-    /// The name, or else the path.
+    /// What the project is called everywhere: the name, or else its folder with as many
+    /// parent folders as it takes to tell it from every other project.
     pub label: String,
     /// The projects merged into this one.
     pub aliases: Vec<ProjectAlias>,
@@ -80,6 +93,8 @@ pub struct ProjectRequest {
     pub scope: Scope,
     #[ts(type = "number")]
     pub id: i64,
+    /// What the model ranking is ordered by.
+    pub rank_by: RankBy,
 }
 
 /// One project over a scope: the Overview's figures for this project only.
@@ -106,7 +121,7 @@ pub struct ProjectDetail {
 pub struct RenameProjectRequest {
     #[ts(type = "number")]
     pub id: i64,
-    /// The new name; `null` or blank restores the path.
+    /// The new name; `null` or blank removes it.
     pub name: Option<String>,
 }
 

@@ -10,4 +10,9 @@ export type BudgetStatus = { id: number, label: string,
 /**
  * The project it covers (`key` is the project id); `null` for all usage.
  */
-project: Labelled | null, limitNanoUsd: number, warnPercent: number, monthToDateNanoUsd: number, forecastNanoUsd: number, level: BudgetLevel, forecastLevel: BudgetLevel, };
+project: Labelled | null, 
+/**
+ * Whether it covers exactly the usage the request's filters select, so its limit can
+ * be drawn against the month outlook.
+ */
+matchesScope: boolean, limitNanoUsd: number, warnPercent: number, monthToDateNanoUsd: number, forecastNanoUsd: number, level: BudgetLevel, forecastLevel: BudgetLevel, };

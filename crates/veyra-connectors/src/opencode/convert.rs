@@ -129,7 +129,7 @@ fn usage(row: Row) -> Option<RawUsage> {
         cache_read: row.cache_read,
         cache_write_unspecified: row.cache_write,
         output_total: Some(if reasoning_apart {
-            output + reasoning
+            output.saturating_add(reasoning)
         } else {
             output
         }),

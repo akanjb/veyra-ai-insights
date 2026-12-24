@@ -1,7 +1,5 @@
-//! Rankings: the largest groups by tokens or cost and an exact "Other", labelled for
+//! Rankings: the largest groups by tokens, cost or requests and an exact "Other", labelled for
 //! display.
-
-use std::collections::BTreeMap;
 
 use veyra_analytics::concentration::share;
 use veyra_analytics::dimension::{Dimension, DimensionValue};
@@ -10,9 +8,10 @@ use veyra_analytics::metrics::MetricId;
 use veyra_analytics::query::TimeGrain;
 use veyra_analytics::top_n::top_n;
 
-use super::{evaluated, internal, measures};
+use super::project_names::ProjectNames;
+use super::{evaluated, measures};
 use crate::DataServices;
-use crate::dto::{Measures, RankRow};
+use crate::dto::{Measures, RankBy, RankRow};
 use crate::error::ApiError;
 use crate::scope::Resolved;
 
@@ -23,19 +22,12 @@ pub(crate) struct RowLabel {
     pub provider: Option<String>,
 }
 
-/// The measure a ranking orders groups by, and that its shares are of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RankBy {
-    Tokens,
-    /// API-equivalent cost.
-    Cost,
-}
-
 impl RankBy {
     const fn metric(self) -> MetricId {
         match self {
             Self::Tokens => MetricId::TotalTokens,
             Self::Cost => MetricId::ApiEquivalentCost,
+            Self::Requests => MetricId::Requests,
         }
     }
 
@@ -43,7 +35,8 @@ impl RankBy {
     pub(crate) fn amount(self, measures: &Measures) -> u64 {
         match self {
             Self::Tokens => measures.tokens,
-            Self::Cost => u64::try_from(measures.cost_nano_usd).unwrap_or(0),
+            Self::Cost => u64::try_from(measures.cost_nano_usd.unwrap_or(0)).unwrap_or(0),
+            Self::Requests => measures.requests,
         }
     }
 }
@@ -94,31 +87,19 @@ pub(crate) fn ranking(
     rows
 }
 
-/// Project id → what the project is called (its name, or else its path).
-pub(crate) fn project_labels(data: &DataServices) -> Result<BTreeMap<String, String>, ApiError> {
-    Ok(data
-        .analytics
-        .projects()
-        .map_err(|e| internal(&e))?
-        .into_iter()
-        .map(|p| (p.id.to_string(), p.label().to_owned()))
-        .collect())
-}
-
 /// How groups of a dimension are keyed and labelled. Models are grouped with their
 /// provider, so each model row carries its provider's identity colour.
 pub(crate) struct Labeller {
     dimension: Dimension,
-    projects: BTreeMap<String, String>,
+    /// Read only when projects are ranked.
+    projects: Option<ProjectNames>,
 }
 
 impl Labeller {
     pub(crate) fn new(data: &DataServices, dimension: Dimension) -> Result<Self, ApiError> {
-        let projects = if dimension == Dimension::Project {
-            project_labels(data)?
-        } else {
-            BTreeMap::new()
-        };
+        let projects = (dimension == Dimension::Project)
+            .then(|| ProjectNames::read(data))
+            .transpose()?;
         Ok(Self {
             dimension,
             projects,
@@ -179,8 +160,9 @@ impl Labeller {
             Dimension::Project => {
                 let label = key
                     .as_ref()
-                    .and_then(|id| self.projects.get(id).cloned())
-                    .unwrap_or_else(|| "No project".to_owned());
+                    .and_then(|id| self.projects.as_ref()?.label(id.parse().ok()?))
+                    .unwrap_or("No project")
+                    .to_owned();
                 (key, label, None)
             }
             // Device keys arrive with the Organisation Hub; until then all usage is local.
@@ -219,4 +201,51 @@ pub(crate) fn groups_of(
         &scope.spec(labeller.group_by(), TimeGrain::Total, false),
     )?
     .groups)
+}
+
+#[cfg(test)]
+mod tests {
+    use veyra_analytics::engine::GroupResult;
+    use veyra_analytics::sums::BaseSums;
+    use veyra_domain::money::NanoUsd;
+
+    use super::{RowLabel, ranking};
+    use crate::dto::RankBy;
+
+    fn group(name: &str, tokens: u64, requests: u64, cost: i64) -> GroupResult {
+        let mut totals = BaseSums {
+            requests: Some(requests),
+            tokens_priced: tokens,
+            ..BaseSums::default()
+        };
+        totals.tokens.input_uncached = Some(tokens);
+        totals.cost.total = NanoUsd(cost);
+        GroupResult {
+            key: vec![Some(name.to_owned())],
+            totals,
+            previous: None,
+            series: vec![],
+        }
+    }
+
+    #[test]
+    fn the_first_row_is_the_largest_by_the_chosen_measure() {
+        let groups = vec![
+            group("large", 900, 20, 100),
+            group("costly", 80, 10, 600),
+            group("busy", 20, 70, 300),
+        ];
+        let first = |by, total| {
+            let rows = ranking(groups.clone(), 1, by, total, |g| RowLabel {
+                key: g.key[0].clone(),
+                label: String::new(),
+                provider: None,
+            });
+            assert!(rows[1].is_other && rows[1].group_count == 2);
+            (rows[0].key.clone().unwrap(), rows[0].share)
+        };
+        assert_eq!(first(RankBy::Tokens, 1_000), ("large".to_owned(), 0.9));
+        assert_eq!(first(RankBy::Cost, 1_000), ("costly".to_owned(), 0.6));
+        assert_eq!(first(RankBy::Requests, 100), ("busy".to_owned(), 0.7));
+    }
 }

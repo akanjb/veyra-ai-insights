@@ -45,8 +45,8 @@ pub struct SessionSummary {
     pub parent_id: Option<i64>,
     pub is_subagent: bool,
     pub app: String,
-    /// Normalised project path.
-    pub project: Option<String>,
+    /// The project most of its requests count toward.
+    pub project: Option<i64>,
     /// Distinct models used (canonical id, or the raw string when unrecognised).
     pub models: Vec<String>,
     pub first_at: UtcMillis,

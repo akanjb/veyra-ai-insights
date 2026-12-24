@@ -202,10 +202,16 @@ fn the_migration_fills_the_page_rollups_like_the_rebuild() {
     let connection = rusqlite::Connection::open(&path).unwrap();
     connection
         .execute_batch(
-            "DROP TABLE settings; DROP TABLE audit_log; \
+            "DROP TABLE settings; DROP TABLE audit_log; DROP TABLE deleted_events; \
              DROP TABLE rollup_15m_sessions; DROP TABLE rollup_15m_services; \
              DROP TABLE rollup_15m_pricing; DROP TABLE rollup_15m_size_totals; \
              DROP TABLE rollup_15m_tools; \
+             ALTER TABLE rollup_15m DROP COLUMN requests_priced; \
+             ALTER TABLE rollup_15m DROP COLUMN output_priced; \
+             ALTER TABLE rollup_15m_totals DROP COLUMN requests_priced; \
+             ALTER TABLE rollup_15m_totals DROP COLUMN output_priced; \
+             ALTER TABLE rollup_15m_by_dimension DROP COLUMN requests_priced; \
+             ALTER TABLE rollup_15m_by_dimension DROP COLUMN output_priced; \
              PRAGMA user_version = 6;",
         )
         .unwrap();

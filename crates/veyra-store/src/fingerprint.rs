@@ -24,6 +24,13 @@ impl Hasher for Fnv1a {
     }
 }
 
+/// Hash of a dedup key, under which a deleted event is remembered.
+pub fn key_hash(dedup_key: &str) -> i64 {
+    let mut hasher = Fnv1a(0xcbf2_9ce4_8422_2325);
+    hasher.write(dedup_key.as_bytes());
+    i64::from_ne_bytes(hasher.finish().to_ne_bytes())
+}
+
 /// Fingerprint of an event and its cost, as a SQLite-storable integer.
 pub fn fingerprint(event: &UsageEvent, cost: &EventCost) -> i64 {
     let mut hasher = Fnv1a(0xcbf2_9ce4_8422_2325);

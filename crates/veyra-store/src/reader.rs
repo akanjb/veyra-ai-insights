@@ -467,6 +467,8 @@ pub(crate) fn sums_from(row: &Row<'_>, start: usize) -> Result<BaseSums, StoreEr
         events_partial: req(column!("events_partial"))?,
         events_unpriced: req(column!("events_unpriced"))?,
         tokens_priced: req(column!("tokens_priced"))?,
+        requests_priced: opt(column!("requests_priced"))?,
+        output_priced: opt(column!("output_priced"))?,
         ..BaseSums::default()
     };
     let t = &mut sums.tokens;

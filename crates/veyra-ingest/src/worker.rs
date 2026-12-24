@@ -19,6 +19,7 @@ use veyra_store::Store;
 
 use crate::discovery::discover;
 use crate::pipeline::{DEFAULT_CHUNK_BYTES, IngestContext, ScanReport, scan_all};
+use crate::reprice::reprice;
 
 /// Worker timing and resource settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -152,6 +153,7 @@ impl IngestWorker {
     fn run(self, commands: &Receiver<Command>, sender: &Sender<Command>, cancel: &AtomicBool) {
         let _ = discover(&self.store, &self.connectors, &self.env);
         let mut watcher = self.watch(sender);
+        self.reprice(cancel);
         self.scan("startup", cancel);
         let mut next_periodic = Instant::now() + self.config.periodic;
         let mut pending_change: Option<Instant> = None;
@@ -208,6 +210,19 @@ impl IngestWorker {
             let _ = watcher.watch(Path::new(&source.root), RecursiveMode::Recursive);
         }
         Some(watcher)
+    }
+
+    /// Prices stored usage again after an update brought new prices or models. A failure
+    /// leaves the old costs, and the next start tries again.
+    fn reprice(&self, cancel: &AtomicBool) {
+        if let Ok(updated) = reprice(&self.store, &self.registry, cancel)
+            && updated > 0
+        {
+            (self.on_change)(&ScanReport {
+                updated,
+                ..ScanReport::default()
+            });
+        }
     }
 
     fn scan(&self, trigger: &'static str, cancel: &AtomicBool) {

@@ -19,10 +19,10 @@ use veyra_analytics::sums::BaseSums;
 use veyra_domain::source::{DiscoveryEnv, SourceConnector};
 use veyra_domain::time::UtcMillis;
 use veyra_ingest::{
-    DEFAULT_CHUNK_BYTES, IngestContext, IngestWorker, ScanReport, WorkerConfig, discover, scan_all,
-    scan_source,
+    DEFAULT_CHUNK_BYTES, IngestContext, IngestWorker, ScanReport, WorkerConfig, discover, reprice,
+    scan_all, scan_source,
 };
-use veyra_registry::Registry;
+use veyra_registry::{BUNDLED, Registry, Sources};
 use veyra_store::{SourceRecord, Store};
 use veyra_testkit::{TempDir, claude_code_projects};
 
@@ -502,4 +502,46 @@ fn throughput() {
         best >= 35_000.0,
         "best ingest rate {best:.0} events/s is below 35,000"
     );
+}
+
+/// A registry that has never heard of `model`.
+fn registry_without(model: &str) -> Registry {
+    let (known, unknown) = (format!("\"{model}\""), "\"claude-other\"");
+    let models = BUNDLED.models.replace(&known, unknown);
+    let pricing: Vec<(&str, String)> = BUNDLED
+        .pricing
+        .iter()
+        .map(|(file, text)| (*file, text.replace(&known, unknown)))
+        .collect();
+    let pricing: Vec<(&str, &str)> = pricing.iter().map(|(f, t)| (*f, t.as_str())).collect();
+    Registry::parse(&Sources {
+        models: &models,
+        pricing: &pricing,
+        ..BUNDLED
+    })
+    .unwrap()
+}
+
+/// Usage recorded before Veyra knew a model is attributed and priced once it does,
+/// exactly as if it had been read with the new registry.
+#[test]
+fn a_registry_update_reprices_stored_usage() {
+    let mut fixture = Fixture::new();
+    fixture.registry = registry_without("claude-opus-5-5");
+    let mut fixture = fixture.enabled();
+    fixture.scan();
+    let before = fixture.totals();
+    assert!(before.events_unpriced > 0);
+
+    fixture.registry = Registry::bundled().unwrap();
+    let run = || reprice(&fixture.store, &fixture.registry, &fixture.cancel).unwrap();
+    assert_eq!(run(), 4, "every event has a cost of the old catalogue");
+    let expected = Fixture::new().enabled();
+    expected.scan();
+    assert_eq!(fixture.totals(), expected.totals());
+    assert_eq!(fixture.totals().events_unpriced, 0);
+
+    let version = fixture.store.data_version();
+    assert_eq!(run(), 0, "done once per registry");
+    assert_eq!(fixture.store.data_version(), version);
 }

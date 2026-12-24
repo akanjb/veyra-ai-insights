@@ -85,7 +85,7 @@ fn days_breakdowns_composition_and_waterfalls_add_up() {
         let sum: i64 = breakdown
             .rows
             .iter()
-            .map(|r| r.measures.cost_nano_usd)
+            .filter_map(|r| r.measures.cost_nano_usd)
             .sum();
         assert_eq!(as_f64(sum), total, "{:?}", breakdown.dimension);
         let shares: f64 = breakdown.rows.iter().map(|r| r.share).sum();

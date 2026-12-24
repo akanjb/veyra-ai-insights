@@ -41,6 +41,7 @@ pub use reprice::StoredEvent;
 pub use sources::{RunStats, StoredCheckpoint};
 pub use storage::{KEPT_BACKUPS, Storage, apply_pending_restore};
 pub use veyra_domain::source::SourceRecord;
+use write::Deleted;
 pub use write::{FileCheckpoint, IngestBatch, PricedEvent, WriteSummary};
 
 /// Number of read-only connections serving analytics. A dashboard page runs its
@@ -93,7 +94,19 @@ impl Store {
         events: &[PricedEvent],
         now: veyra_domain::time::UtcMillis,
     ) -> Result<WriteSummary, StoreError> {
-        self.commit_parts(events, &[], None, now)
+        self.commit_parts(events, &[], None, Deleted::Skip, now)
+    }
+
+    /// Writes events the user imported, also ones they had deleted before.
+    ///
+    /// # Errors
+    /// As [`Self::write_events`].
+    pub fn import_events(
+        &self,
+        events: &[PricedEvent],
+        now: veyra_domain::time::UtcMillis,
+    ) -> Result<WriteSummary, StoreError> {
+        self.commit_parts(events, &[], None, Deleted::Restore, now)
     }
 
     /// Commits events, tool outcomes and a file checkpoint in one transaction.
@@ -110,6 +123,7 @@ impl Store {
             &batch.events,
             &batch.tool_outcomes,
             batch.checkpoint.as_ref(),
+            Deleted::Skip,
             now,
         )
     }
@@ -119,6 +133,7 @@ impl Store {
         events: &[PricedEvent],
         tool_outcomes: &[veyra_domain::tooling::ToolOutcome],
         checkpoint: Option<&FileCheckpoint>,
+        deleted: Deleted,
         now: veyra_domain::time::UtcMillis,
     ) -> Result<WriteSummary, StoreError> {
         let summary = write::commit(
@@ -126,6 +141,7 @@ impl Store {
             events,
             tool_outcomes,
             checkpoint,
+            deleted,
             now,
         )?;
         if summary.inserted + summary.updated > 0 {

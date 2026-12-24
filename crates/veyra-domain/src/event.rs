@@ -3,7 +3,7 @@
 
 use crate::accuracy::AccuracyMap;
 use crate::identity::{AppId, ConnectorId, GatewayId, Interface, ModelId, ProviderId};
-use crate::money::NanoUsd;
+use crate::money::{MAX_AMOUNT, NanoUsd};
 use crate::time::UtcMillis;
 use crate::tokens::{TokenCounts, TokenError};
 
@@ -139,6 +139,8 @@ pub enum EventError {
     Tokens(#[from] TokenError),
     #[error("reported cost must not be negative")]
     NegativeReportedCost,
+    #[error("the reported cost is not plausible")]
+    ImplausibleReportedCost,
 }
 
 impl UsageEvent {
@@ -150,6 +152,9 @@ impl UsageEvent {
         self.tokens.validate()?;
         if self.reported_cost.is_some_and(|cost| cost.0 < 0) {
             return Err(EventError::NegativeReportedCost);
+        }
+        if self.reported_cost.is_some_and(|cost| cost > MAX_AMOUNT) {
+            return Err(EventError::ImplausibleReportedCost);
         }
         Ok(())
     }

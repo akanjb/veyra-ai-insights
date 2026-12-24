@@ -118,9 +118,10 @@ pub fn usage(line: &Line, file: &FileKind) -> Result<Option<RawUsage>, &'static 
         session_key,
         parent_session_key,
         is_subagent,
-        cwd: line.cwd.clone(),
+        // Set by the caller, which knows the log's folder.
+        cwd: None,
         tool_version: line.version.clone(),
-        accuracy: accuracy(reasoning_consistent),
+        accuracy: accuracy(completed, reasoning_consistent),
         tool_calls: blocks(line)
             .iter()
             .filter(|b| b.kind.as_deref() == Some("tool_use"))
@@ -194,7 +195,8 @@ pub fn telemetry_usage(record: &TelemetryRecord) -> Option<RawUsage> {
         is_subagent,
         cwd: None,
         tool_version: record.service_version.clone(),
-        accuracy: accuracy(reasoning_consistent),
+        // Sent once the request is over, so its counts are final.
+        accuracy: accuracy(true, reasoning_consistent),
         tool_calls: Vec::new(),
     })
 }
@@ -216,11 +218,19 @@ fn session_keys(
 
 /// Token counts come straight from the API; cost is always derived from published
 /// prices.
-const fn accuracy(reasoning_consistent: bool) -> AccuracyMap {
+///
+/// Recent versions never log the final usage of a turn that ends in a tool call: its
+/// lines hold the counts from the start of the response, whose output is a placeholder.
+/// Such a request is Partial, since its real output is higher.
+const fn accuracy(completed: bool, reasoning_consistent: bool) -> AccuracyMap {
     AccuracyMap {
-        tokens: Accuracy::Exact,
+        tokens: if completed {
+            Accuracy::Exact
+        } else {
+            Accuracy::Partial
+        },
         cache: Accuracy::Exact,
-        reasoning: if reasoning_consistent {
+        reasoning: if completed && reasoning_consistent {
             Accuracy::Exact
         } else {
             Accuracy::Partial
@@ -248,7 +258,7 @@ fn canonical_tokens(usage: &Usage) -> (TokenCounts, bool) {
         )
     });
     let (short, long, unspecified) = match (usage.cache_creation_input_tokens, split) {
-        (Some(total), Some((s, l))) if s + l == total => (Some(s), Some(l), None),
+        (Some(total), Some((s, l))) if s.checked_add(l) == Some(total) => (Some(s), Some(l), None),
         (Some(total), _) => (None, None, Some(total)),
         (None, Some((s, l))) => (Some(s), Some(l), None),
         (None, None) => (None, None, None),

@@ -61,6 +61,17 @@ pub enum BackupError {
     Unusable(String),
 }
 
+/// The events a deletion covers are not the ones the user was shown, so nothing was
+/// deleted.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "the stored usage changed: {found} events match now instead of {expected}; check the new count and try again"
+)]
+pub struct DeletionChanged {
+    pub expected: u64,
+    pub found: u64,
+}
+
 /// The database's space and backups.
 pub trait StorageRepository: Send + Sync {
     /// How many backups are kept; older ones are deleted after each new backup.
@@ -106,9 +117,12 @@ pub trait StorageRepository: Send + Sync {
     fn deletion_preview(&self, scope: &DeletionScope) -> Result<BackupContents, PortError>;
 
     /// Deletes the stored events `scope` covers, with their costs and tool calls, and
-    /// rebuilds the summaries of the time they covered. Returns the events deleted.
+    /// rebuilds the summaries of the time they covered. They stay deleted when the files
+    /// they came from are read again.
     ///
     /// # Errors
-    /// Returns [`PortError`] when the database cannot be changed; nothing is deleted then.
-    fn delete_events(&self, scope: &DeletionScope) -> Result<u64, PortError>;
+    /// [`DeletionChanged`] inside [`PortError`] when `scope` does not cover exactly the
+    /// `expected` events the user confirmed; [`PortError`] when the database cannot be
+    /// changed. Nothing is deleted then.
+    fn delete_events(&self, scope: &DeletionScope, expected: u64) -> Result<(), PortError>;
 }

@@ -2,12 +2,22 @@
 # that sources report for the same model (dated snapshots, older names). Matching is
 # case-insensitive. Gateway prefixes (e.g. `anthropic/`) are stripped by the normaliser.
 #
-# Model ids verified 2026-11-08 against:
+# Model ids verified 2026-12-24 against:
 #   Anthropic  https://platform.claude.com/docs/en/about-claude/model-deprecations
 #   OpenAI     https://developers.openai.com/api/docs/pricing
 #   Google     https://aistudio.google.com/docs/pricing
 
 # --- Anthropic -------------------------------------------------------------------------
+
+[[model]]
+id = "claude-fable-5-2"
+provider = "anthropic"
+name = "Claude Fable 5.2"
+
+[[model]]
+id = "claude-mythos-5-2"
+provider = "anthropic"
+name = "Claude Mythos 5.2"
 
 [[model]]
 id = "claude-fable-5-1"
@@ -20,9 +30,19 @@ provider = "anthropic"
 name = "Claude Mythos 5.1"
 
 [[model]]
+id = "claude-opus-5-6"
+provider = "anthropic"
+name = "Claude Opus 5.6"
+
+[[model]]
 id = "claude-opus-5-5"
 provider = "anthropic"
 name = "Claude Opus 5.5"
+
+[[model]]
+id = "claude-sonnet-5-6"
+provider = "anthropic"
+name = "Claude Sonnet 5.6"
 
 [[model]]
 id = "claude-sonnet-5-5"
@@ -136,6 +156,21 @@ aliases = ["claude-3-haiku-20240307"]
 # --- OpenAI ----------------------------------------------------------------------------
 
 [[model]]
+id = "gpt-6.3-astra"
+provider = "openai"
+name = "GPT-6.3 Astra"
+
+[[model]]
+id = "gpt-6.2-astra"
+provider = "openai"
+name = "GPT-6.2 Astra"
+
+[[model]]
+id = "gpt-6.2-sol"
+provider = "openai"
+name = "GPT-6.2 Sol"
+
+[[model]]
 id = "gpt-6-astra"
 provider = "openai"
 name = "GPT-6 Astra"
@@ -196,9 +231,54 @@ provider = "openai"
 name = "GPT-5.4 Pro"
 
 [[model]]
+id = "gpt-5.4-mini"
+provider = "openai"
+name = "GPT-5.4 Mini"
+
+[[model]]
+id = "gpt-5.4-nano"
+provider = "openai"
+name = "GPT-5.4 Nano"
+
+[[model]]
 id = "gpt-5.3-codex"
 provider = "openai"
 name = "GPT-5.3 Codex"
+
+[[model]]
+id = "gpt-5.2"
+provider = "openai"
+name = "GPT-5.2"
+
+[[model]]
+id = "gpt-5.2-pro"
+provider = "openai"
+name = "GPT-5.2 Pro"
+
+[[model]]
+id = "gpt-5.1"
+provider = "openai"
+name = "GPT-5.1"
+
+[[model]]
+id = "gpt-4.1"
+provider = "openai"
+name = "GPT-4.1"
+
+[[model]]
+id = "gpt-4.1-mini"
+provider = "openai"
+name = "GPT-4.1 Mini"
+
+[[model]]
+id = "gpt-4o"
+provider = "openai"
+name = "GPT-4o"
+
+[[model]]
+id = "gpt-4o-mini"
+provider = "openai"
+name = "GPT-4o Mini"
 
 [[model]]
 id = "chat-latest"
@@ -206,6 +286,26 @@ provider = "openai"
 name = "ChatGPT (chat-latest)"
 
 # --- Google ----------------------------------------------------------------------------
+
+[[model]]
+id = "gemini-4-carbon"
+provider = "google"
+name = "Gemini Carbon"
+
+[[model]]
+id = "gemini-4-neon"
+provider = "google"
+name = "Gemini Neon"
+
+[[model]]
+id = "gemini-helium"
+provider = "google"
+name = "Gemini Helium"
+
+[[model]]
+id = "gemini-4-hydrogen"
+provider = "google"
+name = "Gemini Hydrogen"
 
 [[model]]
 id = "gemini-4-argon"

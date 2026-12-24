@@ -30,3 +30,12 @@ pub enum StoreError {
     #[error("a database connection lock was poisoned by an earlier panic")]
     Poisoned,
 }
+
+impl StoreError {
+    /// Whether what was being written is at fault rather than the database, so other data
+    /// can still be stored.
+    #[must_use]
+    pub const fn is_about_data(&self) -> bool {
+        matches!(self, Self::InvalidEvent { .. } | Self::OutOfRange(_))
+    }
+}

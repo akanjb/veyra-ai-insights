@@ -14,6 +14,7 @@ use veyra_analytics::sums::BaseSums;
 use veyra_analytics::top_n::top_n;
 
 use super::kpis::{metric_kpi, token_accuracy};
+use super::project_names::ProjectNames;
 use super::rankings::{Labeller, RowLabel, groups_of};
 use super::{evaluated, internal, joined, local_date};
 use crate::DataServices;
@@ -125,12 +126,17 @@ fn writes_by_model(data: &DataServices, scope: &Resolved) -> Result<Vec<TtlRow>,
         .collect())
 }
 
-fn cache_session(data: &DataServices, summary: &SessionSummary, net: i64) -> CacheSession {
+fn cache_session(
+    data: &DataServices,
+    projects: &ProjectNames,
+    summary: &SessionSummary,
+    net: i64,
+) -> CacheSession {
     let sums = &summary.sums;
     CacheSession {
         id: summary.id,
         app: data.names.label_app(summary.app.clone()).label,
-        project: summary.project.clone(),
+        project: projects.reference(summary.project),
         models: data.names.label_models(&summary.models),
         ended_at: summary.last_at.0,
         cache_write: tokens(MetricId::CacheWriteTokens, sums),
@@ -163,10 +169,11 @@ fn losses(data: &DataServices, scope: &Resolved) -> Result<Vec<CacheSession>, Ap
         .filter(|(net, _)| *net < 0)
         .collect();
     losing.sort_by_key(|(net, s)| (*net, s.id));
+    let projects = ProjectNames::read(data)?;
     Ok(losing
         .into_iter()
         .take(LOSSES_SHOWN)
-        .map(|(net, s)| cache_session(data, s, net))
+        .map(|(net, s)| cache_session(data, &projects, s, net))
         .collect())
 }
 

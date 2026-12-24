@@ -122,6 +122,9 @@ pub struct BudgetStatus {
     pub label: String,
     /// The project it covers (`key` is the project id); `null` for all usage.
     pub project: Option<Labelled>,
+    /// Whether it covers exactly the usage the request's filters select, so its limit can
+    /// be drawn against the month outlook.
+    pub matches_scope: bool,
     #[ts(type = "number")]
     pub limit_nano_usd: i64,
     pub warn_percent: u8,

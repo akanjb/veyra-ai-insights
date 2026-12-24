@@ -8,47 +8,48 @@ mod support;
 use std::sync::Arc;
 
 use veyra_domain::identity::ConnectorId;
-use veyra_domain::storage::{DeletionScope, StorageRepository};
+use veyra_domain::storage::{DeletionChanged, DeletionScope, StorageRepository};
 use veyra_domain::time::UtcMillis;
-use veyra_store::{Storage, Store};
+use veyra_store::{PricedEvent, Storage, Store};
 
 use support::{HOUR, NOV_8, TempDb, bundled_catalog, event, priced, tokens};
 
 const DAY: i64 = 24 * HOUR;
 
-/// Stores one event an hour apart for each `(key, connector, at)`.
-fn write(store: &Store, events: &[(&str, &str, i64)]) {
+/// One priced event for each `(key, connector, at)`.
+fn events(events: &[(&str, &str, i64)]) -> Vec<PricedEvent> {
     let catalog = bundled_catalog();
-    let events: Vec<_> = events
+    events
         .iter()
         .map(|(key, connector, at)| {
             let mut e = event(key, *at, tokens(100, 10));
             e.source.connector = ConnectorId::new(*connector).unwrap();
             priced(e, &catalog)
         })
-        .collect();
-    store.write_events(&events, UtcMillis(NOV_8)).unwrap();
+        .collect()
 }
 
-fn storage(dir: &TempDb) -> Storage {
+const STORED: [(&str, &str, i64); 4] = [
+    ("a", "one", NOV_8),
+    ("b", "two", NOV_8 + HOUR),
+    ("c", "one", NOV_8 + DAY),
+    ("d", "two", NOV_8 + DAY + HOUR),
+];
+
+fn stored(dir: &TempDb) -> (Arc<Store>, Storage) {
     let database = dir.path().join("delete.db");
     let store = Arc::new(Store::open(&database).unwrap());
-    write(
-        &store,
-        &[
-            ("a", "one", NOV_8),
-            ("b", "two", NOV_8 + HOUR),
-            ("c", "one", NOV_8 + DAY),
-            ("d", "two", NOV_8 + DAY + HOUR),
-        ],
-    );
-    Storage::new(store, database, dir.path().join("backups"))
+    store
+        .write_events(&events(&STORED), UtcMillis(NOV_8))
+        .unwrap();
+    let storage = Storage::new(Arc::clone(&store), database, dir.path().join("backups"));
+    (store, storage)
 }
 
 #[test]
 fn deletes_only_the_events_in_scope_and_their_summaries() {
     let dir = TempDb::new();
-    let storage = storage(&dir);
+    let (_, storage) = stored(&dir);
     let first_day = DeletionScope {
         from: Some(UtcMillis(NOV_8)),
         until: Some(UtcMillis(NOV_8 + DAY)),
@@ -58,7 +59,7 @@ fn deletes_only_the_events_in_scope_and_their_summaries() {
     assert_eq!(preview.events, 1);
     assert_eq!(preview.first_event_at, Some(UtcMillis(NOV_8)));
 
-    assert_eq!(storage.delete_events(&first_day).unwrap(), 1);
+    storage.delete_events(&first_day, 1).unwrap();
     assert_eq!(storage.deletion_preview(&first_day).unwrap().events, 0);
     // The summaries the pages read agree with the events left.
     let footprint = storage.footprint().unwrap();
@@ -67,7 +68,7 @@ fn deletes_only_the_events_in_scope_and_their_summaries() {
 
     let everything = DeletionScope::default();
     assert_eq!(storage.deletion_preview(&everything).unwrap().events, 3);
-    assert_eq!(storage.delete_events(&everything).unwrap(), 3);
+    storage.delete_events(&everything, 3).unwrap();
     let footprint = storage.footprint().unwrap();
     assert_eq!((footprint.events, footprint.first_event_at), (0, None));
 }
@@ -75,7 +76,7 @@ fn deletes_only_the_events_in_scope_and_their_summaries() {
 #[test]
 fn open_bounds_widen_the_scope() {
     let dir = TempDb::new();
-    let storage = storage(&dir);
+    let (_, storage) = stored(&dir);
     let since_second_day = DeletionScope {
         from: Some(UtcMillis(NOV_8 + DAY)),
         ..DeletionScope::default()
@@ -88,6 +89,54 @@ fn open_bounds_widen_the_scope() {
         connector: Some("two".to_owned()),
         ..DeletionScope::default()
     };
-    assert_eq!(storage.delete_events(&connector_two).unwrap(), 2);
+    storage.delete_events(&connector_two, 2).unwrap();
     assert_eq!(storage.footprint().unwrap().events, 2);
+}
+
+/// Changed files are read again from the start, and so is everything after an update to a
+/// parser: that must not bring back what the user deleted.
+#[test]
+fn deleted_events_stay_deleted_when_read_again() {
+    let dir = TempDb::new();
+    let (store, storage) = stored(&dir);
+    let one = DeletionScope {
+        connector: Some("one".to_owned()),
+        ..DeletionScope::default()
+    };
+    storage.delete_events(&one, 2).unwrap();
+
+    let mut again = STORED.to_vec();
+    again.push(("e", "one", NOV_8 + DAY));
+    let summary = store
+        .write_events(&events(&again), UtcMillis(NOV_8))
+        .unwrap();
+    assert_eq!((summary.inserted, summary.deleted), (1, 2));
+    assert_eq!(storage.deletion_preview(&one).unwrap().events, 1);
+
+    // Importing is asking for them.
+    let summary = store
+        .import_events(&events(&STORED[..1]), UtcMillis(NOV_8))
+        .unwrap();
+    assert_eq!((summary.inserted, summary.deleted), (1, 0));
+    let summary = store
+        .write_events(&events(&STORED), UtcMillis(NOV_8))
+        .unwrap();
+    assert_eq!((summary.inserted, summary.deleted), (0, 1));
+}
+
+#[test]
+fn nothing_is_deleted_when_the_count_is_not_the_one_confirmed() {
+    let dir = TempDb::new();
+    let (_, storage) = stored(&dir);
+    let error = storage
+        .delete_events(&DeletionScope::default(), 3)
+        .unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<DeletionChanged>(),
+        Some(&DeletionChanged {
+            expected: 3,
+            found: 4
+        })
+    );
+    assert_eq!(storage.footprint().unwrap().events, 4);
 }

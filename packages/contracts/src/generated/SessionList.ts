@@ -8,4 +8,9 @@ export type SessionList = {
 /**
  * Matching sessions across all pages.
  */
-total: number, rows: Array<SessionRow>, };
+total: number, 
+/**
+ * The page these rows are: the requested one, or the last one when fewer sessions
+ * match than that.
+ */
+page: number, rows: Array<SessionRow>, };

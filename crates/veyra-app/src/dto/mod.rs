@@ -26,7 +26,8 @@ mod what_if;
 pub use activity::{Activity, ActivityDay, ActivityKpis, ActivityRequest, LengthBin, LongSession};
 pub use analytics::{
     AccuracyClass, CalendarDay, Comparison, Composition, DailyPoint, Highlight, HourCell, Kpi,
-    Labelled, Measures, Overview, OverviewKpis, OverviewRequest, RankRow, Scope, ScopeFilters,
+    Labelled, Measures, Overview, OverviewKpis, OverviewRequest, RankBy, RankRow, Scope,
+    ScopeFilters,
 };
 pub use app_info::{AppInfo, AppInfoRequest, BuildProfile};
 pub use billing::{
@@ -51,8 +52,9 @@ pub use pricing::{
     UnpricedModel,
 };
 pub use projects::{
-    MergeProjectRequest, ProjectAlias, ProjectDetail, ProjectInfo, ProjectList, ProjectRequest,
-    ProjectRow, ProjectsChanged, ProjectsRequest, RenameProjectRequest, UnmergeProjectRequest,
+    MergeProjectRequest, ProjectAlias, ProjectDetail, ProjectInfo, ProjectList, ProjectRef,
+    ProjectRequest, ProjectRow, ProjectsChanged, ProjectsRequest, RenameProjectRequest,
+    UnmergeProjectRequest,
 };
 pub use sessions::{
     SessionDetail, SessionList, SessionRequest, SessionRow, SessionSort, SessionsRequest,
@@ -64,7 +66,8 @@ pub use sources::{
 };
 pub use storage::{
     BackupInfo, CreateBackupRequest, DataDeleted, DeleteDataRequest, DeletePreview, MonthEvents,
-    RestorePreview, RestoreRequest, RestoreScheduled, StorageOverview, StorageRequest, TableBytes,
+    PreviewDeleteRequest, RestorePreview, RestoreRequest, RestoreScheduled, StorageOverview,
+    StorageRequest, TableBytes,
 };
 pub use telemetry::{SetTelemetryReceiverRequest, TelemetryReceiverInfo, TelemetryReceiverRequest};
 pub use tools::{

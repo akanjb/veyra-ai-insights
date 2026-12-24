@@ -90,7 +90,7 @@ mod tests {
             date: date.to_owned(),
             values: vec![Measures {
                 tokens,
-                cost_nano_usd: 0,
+                cost_nano_usd: Some(0),
                 requests: 0,
             }],
         }

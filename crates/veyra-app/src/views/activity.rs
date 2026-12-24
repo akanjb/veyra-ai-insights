@@ -15,6 +15,7 @@ use veyra_analytics::sessions::{SessionQuery, SessionSort};
 use veyra_domain::time::UtcMillis;
 
 use super::kpis::kpi;
+use super::project_names::ProjectNames;
 use super::time_grids::{calendar, hours};
 use super::{internal, joined, local_date};
 use crate::DataServices;
@@ -121,6 +122,7 @@ fn longest(
     lengths: &[SessionLength],
 ) -> Result<Vec<LongSession>, ApiError> {
     let by_id: HashMap<i64, &SessionLength> = lengths.iter().map(|l| (l.session, l)).collect();
+    let projects = ProjectNames::read(data)?;
     let page = data
         .analytics
         .sessions(&SessionQuery {
@@ -138,7 +140,7 @@ fn longest(
         .map(|s| LongSession {
             id: s.id,
             app: data.names.label_app(s.app.clone()).label,
-            project: s.project.clone(),
+            project: projects.reference(s.project),
             models: data.names.label_models(&s.models),
             started_at: s.first_at.0,
             ended_at: s.last_at.0,

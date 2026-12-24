@@ -34,6 +34,7 @@ import type { Models } from "./Models";
 import type { ModelsRequest } from "./ModelsRequest";
 import type { Overview } from "./Overview";
 import type { OverviewRequest } from "./OverviewRequest";
+import type { PreviewDeleteRequest } from "./PreviewDeleteRequest";
 import type { ProjectDetail } from "./ProjectDetail";
 import type { ProjectInfo } from "./ProjectInfo";
 import type { ProjectList } from "./ProjectList";
@@ -105,7 +106,7 @@ export interface CommandMap {
   create_backup: { request: CreateBackupRequest; response: BackupInfo };
   preview_restore: { request: RestoreRequest; response: RestorePreview };
   restore_backup: { request: RestoreRequest; response: RestoreScheduled };
-  preview_delete: { request: DeleteDataRequest; response: DeletePreview };
+  preview_delete: { request: PreviewDeleteRequest; response: DeletePreview };
   delete_data: { request: DeleteDataRequest; response: DataDeleted };
   list_sessions: { request: SessionsRequest; response: SessionList };
   get_session: { request: SessionRequest; response: SessionDetail };

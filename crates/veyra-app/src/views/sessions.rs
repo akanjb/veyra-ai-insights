@@ -7,6 +7,7 @@ use veyra_analytics::composition::AccuracyComposition;
 use veyra_analytics::sessions::{self as reads, SessionQuery, SessionSummary};
 use veyra_domain::time::UtcMillis;
 
+use super::project_names::ProjectNames;
 use super::{accuracy_class, internal, measures};
 use crate::DataServices;
 use crate::dto::{
@@ -20,14 +21,19 @@ use crate::scope::Resolved;
 /// The largest page the explorer may request.
 const MAX_PAGE_SIZE: u32 = 500;
 
-fn row(names: &DisplayNames, summary: &SessionSummary, active_ms: i64) -> SessionRow {
+fn row(
+    data: &DataServices,
+    projects: &ProjectNames,
+    summary: &SessionSummary,
+    active_ms: i64,
+) -> SessionRow {
     let sums = &summary.sums;
     SessionRow {
         id: summary.id,
         key: summary.key.clone(),
         app: summary.app.clone(),
-        project: summary.project.clone(),
-        models: names.label_models(&summary.models),
+        project: projects.reference(summary.project),
+        models: data.names.label_models(&summary.models),
         is_subagent: summary.is_subagent,
         parent_id: summary.parent_id,
         started_at: summary.first_at.0,
@@ -63,22 +69,31 @@ pub(crate) fn list(
             message: format!("page size must be 1 to {MAX_PAGE_SIZE}"),
         });
     }
-    let offset = page
-        .checked_mul(page_size)
-        .ok_or_else(|| ApiError::Validation {
-            message: "page is out of range".to_owned(),
-        })?;
-    let result = data
-        .analytics
-        .sessions(&SessionQuery {
-            from: scope.period.from(),
-            until: scope.period.until(),
-            filters: scope.filters.clone(),
-            sort: sort(order),
-            limit: page_size,
-            offset,
-        })
-        .map_err(|e| internal(&e))?;
+    let read = |page: u32| {
+        let offset = page
+            .checked_mul(page_size)
+            .ok_or_else(|| ApiError::Validation {
+                message: "page is out of range".to_owned(),
+            })?;
+        data.analytics
+            .sessions(&SessionQuery {
+                from: scope.period.from(),
+                until: scope.period.until(),
+                filters: scope.filters.clone(),
+                sort: sort(order),
+                limit: page_size,
+                offset,
+            })
+            .map_err(|e| internal(&e))
+    };
+    let mut page = page;
+    let mut result = read(page)?;
+    if result.sessions.is_empty() && result.total > 0 {
+        // Fewer sessions match than when the page was chosen: show the last page.
+        let last = (result.total - 1) / u64::from(page_size);
+        page = u32::try_from(last).unwrap_or(u32::MAX);
+        result = read(page)?;
+    }
 
     // Active time of the listed sessions only, from their spans in the period.
     let listed: Vec<i64> = result.sessions.iter().map(|s| s.id).collect();
@@ -90,13 +105,15 @@ pub(crate) fn list(
         .into_iter()
         .map(|length| (length.session, length.active_ms))
         .collect();
+    let projects = ProjectNames::read(data)?;
     let rows = result
         .sessions
         .iter()
-        .map(|s| row(&data.names, s, active.get(&s.id).copied().unwrap_or(0)))
+        .map(|s| row(data, &projects, s, active.get(&s.id).copied().unwrap_or(0)))
         .collect();
     Ok(SessionList {
         total: result.total,
+        page,
         rows,
     })
 }
@@ -147,6 +164,7 @@ pub(crate) fn detail(data: &DataServices, id: i64) -> Result<SessionDetail, ApiE
         .ok_or_else(|| ApiError::NotFound {
             message: format!("session {id} does not exist"),
         })?;
+    let projects = ProjectNames::read(data)?;
     let mut subagents = Vec::with_capacity(found.subagents.len());
     for child in &found.subagents {
         let active = data
@@ -154,10 +172,10 @@ pub(crate) fn detail(data: &DataServices, id: i64) -> Result<SessionDetail, ApiE
             .session(child.id)
             .map_err(|e| internal(&e))?
             .map_or(0, |d| active_of(&d.events));
-        subagents.push(row(&data.names, child, active));
+        subagents.push(row(data, &projects, child, active));
     }
     Ok(SessionDetail {
-        session: row(&data.names, &found.summary, active_of(&found.events)),
+        session: row(data, &projects, &found.summary, active_of(&found.events)),
         events: found
             .events
             .iter()

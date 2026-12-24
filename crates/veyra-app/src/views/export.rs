@@ -12,8 +12,10 @@ use veyra_analytics::metrics::{MetricId, MetricValue};
 use veyra_analytics::query::TimeGrain;
 use veyra_analytics::sums::BaseSums;
 use veyra_domain::billing::EntryKind;
+use veyra_domain::project::{ProjectRecord, folder_name};
 
 use super::kpis::token_accuracy;
+use super::project_names::ProjectNames;
 use super::rankings::{Labeller, groups_of};
 use super::{evaluated, internal, local_date, measures};
 use crate::DataServices;
@@ -113,7 +115,7 @@ fn measured(mut cells: Vec<Cell>, sums: &BaseSums) -> Vec<Cell> {
         Some(MetricValue::Count(n)) => Cell::Count(n),
         _ => Cell::Empty,
     }));
-    cells.push(Cell::Money(sums.cost.total));
+    cells.push(sums.api_equivalent_cost().map_or(Cell::Empty, Cell::Money));
     cells.push(Cell::Text(API_EQUIVALENT.to_owned()));
     cells.push(token_accuracy(sums).map_or(Cell::Empty, |class| {
         Cell::Text(accuracy_label(class).to_owned())
@@ -161,22 +163,49 @@ fn by_period(data: &DataServices, scope: &Resolved, grain: TimeGrain) -> Result<
     Ok((vec![key("period_start", "Period start")], rows))
 }
 
+/// What to call each project in a report without folder paths: its name, or else its
+/// folder's name, with a number when several projects are called that. The label shown on
+/// the pages is not used, because it can include parent folders.
+fn names_without_paths(projects: &BTreeMap<i64, ProjectRecord>) -> BTreeMap<i64, String> {
+    let name_of = |p: &ProjectRecord| match (&p.display_name, folder_name(&p.path)) {
+        (Some(name), _) => name.clone(),
+        (None, "/") => format!("Project {}", p.id),
+        (None, folder) => folder.to_owned(),
+    };
+    let mut uses: BTreeMap<String, usize> = BTreeMap::new();
+    for project in projects.values() {
+        *uses.entry(name_of(project)).or_default() += 1;
+    }
+    projects
+        .values()
+        .map(|p| {
+            let name = name_of(p);
+            let shared = uses[&name] > 1;
+            let name = if shared {
+                format!("{name} (project {})", p.id)
+            } else {
+                name
+            };
+            (p.id, name)
+        })
+        .collect()
+}
+
 fn by_project(
     data: &DataServices,
     scope: &Resolved,
     redaction: ExportRedaction,
 ) -> Result<Rows, ApiError> {
-    let records: BTreeMap<String, (String, Option<String>)> = data
-        .projects
-        .list_projects()
-        .map_err(|e| internal(&e))?
-        .into_iter()
-        .map(|p| (p.id.to_string(), (p.path, p.display_name)))
-        .collect();
+    let names = ProjectNames::read(data)?;
     let hash = if redaction.hash_project_names {
         Some(ProjectHash::of(data)?)
     } else {
         None
+    };
+    let anonymous = if redaction.drop_paths {
+        names_without_paths(names.records())
+    } else {
+        BTreeMap::new()
     };
     // A path names its project, so hashed names never come with paths.
     let with_paths = !(redaction.drop_paths || redaction.hash_project_names);
@@ -189,15 +218,20 @@ fn by_project(
                 .first()
                 .cloned()
                 .flatten()
-                .and_then(|id| records.get(&id));
+                .and_then(|id| names.records().get(&id.parse().ok()?));
             let name = match (record, &hash) {
                 (None, _) => "No project".to_owned(),
-                (Some((path, _)), Some(hash)) => hash.name(path),
-                (Some((path, name)), None) => name.clone().unwrap_or_else(|| path.clone()),
+                (Some(p), Some(hash)) => hash.name(&p.path),
+                (Some(p), None) => anonymous
+                    .get(&p.id)
+                    .map(String::as_str)
+                    .or_else(|| names.label(p.id))
+                    .unwrap_or("No project")
+                    .to_owned(),
             };
             let mut cells = vec![Cell::Text(name)];
             if with_paths {
-                cells.push(record.map_or(Cell::Empty, |(path, _)| Cell::Text(path.clone())));
+                cells.push(record.map_or(Cell::Empty, |p| Cell::Text(p.path.clone())));
             }
             measured(cells, &group.totals)
         })

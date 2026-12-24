@@ -66,8 +66,13 @@ impl Batches<'_> {
     fn flush(&mut self) -> Result<(), ImportError> {
         let pending = std::mem::take(&mut self.pending);
         let usage = pending.into_iter().map(|u| (u, self.descriptor));
-        let (_, report) = store_usage(&self.importer.store, &self.importer.registry, usage)
-            .map_err(|e| ImportError::Storage(e.to_string()))?;
+        let (_, report) = store_usage(
+            &self.importer.store,
+            &self.importer.registry,
+            usage,
+            Store::import_events,
+        )
+        .map_err(|e| ImportError::Storage(e.to_string()))?;
         self.summary.inserted += report.inserted;
         self.summary.updated += report.updated;
         self.summary.unchanged += report.unchanged;

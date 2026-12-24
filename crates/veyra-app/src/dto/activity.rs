@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::analytics::{CalendarDay, HourCell, Kpi, Labelled, Scope};
+use super::projects::ProjectRef;
 
 /// Request for [`crate::Api::get_activity`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -80,7 +81,8 @@ pub struct LongSession {
     #[ts(type = "number")]
     pub id: i64,
     pub app: String,
-    pub project: Option<String>,
+    /// The project most of its requests count toward.
+    pub project: Option<ProjectRef>,
     pub models: Vec<Labelled>,
     #[ts(type = "number")]
     pub started_at: i64,

@@ -16,12 +16,12 @@ use veyra_analytics::sums::BaseSums;
 use veyra_domain::time::UtcMillis;
 
 use super::kpis::{metric_kpi, token_accuracy};
-use super::rankings::{Labeller, RankBy, dimension_ranking, groups_of};
+use super::rankings::{Labeller, dimension_ranking, groups_of};
 use super::{evaluated, internal, joined, local_date, measures};
 use crate::DataServices;
 use crate::dto::{
-    AccuracyClass, Breakdown, BreakdownDimension, SizeBinCount, SizePoint, TokenMixPoint, Usage,
-    UsageKpis,
+    AccuracyClass, Breakdown, BreakdownDimension, RankBy, SizeBinCount, SizePoint, TokenMixPoint,
+    Usage, UsageKpis,
 };
 use crate::error::ApiError;
 use crate::scope::Resolved;

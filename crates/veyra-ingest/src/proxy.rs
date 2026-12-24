@@ -443,7 +443,12 @@ impl Shared {
     }
 
     fn store(&self, usage: RawUsage, descriptor: &ConnectorDescriptor) {
-        match store_usage(&self.store, &self.registry, [(usage, descriptor)]) {
+        match store_usage(
+            &self.store,
+            &self.registry,
+            [(usage, descriptor)],
+            Store::write_events,
+        ) {
             Ok((stored, report)) => {
                 lock(&self.stats).records += stored;
                 if report.changed() {

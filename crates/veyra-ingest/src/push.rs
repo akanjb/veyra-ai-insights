@@ -6,7 +6,7 @@ use veyra_domain::pricing::price_event;
 use veyra_domain::source::{ConnectorDescriptor, RawUsage};
 use veyra_domain::time::UtcMillis;
 use veyra_registry::Registry;
-use veyra_store::{PricedEvent, Store, StoreError};
+use veyra_store::{PricedEvent, Store, StoreError, WriteSummary};
 
 use crate::ScanReport;
 use crate::http::{Request, Status};
@@ -16,13 +16,17 @@ fn count(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
 }
 
+/// How the store takes usage: [`Store::write_events`] or [`Store::import_events`].
+pub type Write = fn(&Store, &[PricedEvent], UtcMillis) -> Result<WriteSummary, StoreError>;
+
 /// Normalises, prices and writes `usage`, each with the application it belongs to.
 /// Returns how many records were written and what changed; records that cannot be
-/// normalised are skipped.
+/// normalised are skipped. `write` is how the store takes them.
 pub fn store_usage<'a>(
     store: &Store,
     registry: &Registry,
     usage: impl IntoIterator<Item = (RawUsage, &'a ConnectorDescriptor)>,
+    write: Write,
 ) -> Result<(u64, ScanReport), StoreError> {
     let events: Vec<PricedEvent> = usage
         .into_iter()
@@ -40,7 +44,7 @@ pub fn store_usage<'a>(
     if events.is_empty() {
         return Ok((0, ScanReport::default()));
     }
-    let summary = store.write_events(&events, UtcMillis::now())?;
+    let summary = write(store, &events, UtcMillis::now())?;
     let report = ScanReport {
         inserted: count(summary.inserted),
         updated: count(summary.updated),

@@ -13,6 +13,7 @@ mod kpis;
 pub(crate) mod models;
 pub(crate) mod overview;
 pub(crate) mod pricing;
+mod project_names;
 pub(crate) mod projects;
 mod rankings;
 pub(crate) mod sessions;
@@ -139,7 +140,7 @@ pub(crate) fn measures(sums: &BaseSums) -> Measures {
     };
     Measures {
         tokens,
-        cost_nano_usd: sums.cost.total.0,
+        cost_nano_usd: sums.api_equivalent_cost().map(|cost| cost.0),
         requests: sums.requests.unwrap_or(0),
     }
 }

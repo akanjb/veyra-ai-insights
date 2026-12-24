@@ -19,7 +19,7 @@ Inside the root, the connector reads **exactly two shapes of path**. Everything 
 
 ```text
 projects/
-└── <project>/                         # the working directory, with separators replaced
+└── <project>/                         # the folder the session started in, with separators replaced
     ├── <session-id>.jsonl             # ✔ main session log
     └── <session-id>/
         ├── subagents/
@@ -62,7 +62,7 @@ Only these fields are deserialised. Text is skipped without buffering (a custom 
 | `requestId` (fallback `message.id`) | Natural key `anthropic:<requestId>` |
 | `timestamp` | Event time (UTC) |
 | `sessionId`, `agentId`, `isSidechain` | Session key `claude-code:<session>[:<agent>]`; subagents link to their parent session |
-| `cwd` | Project key (normalised path) |
+| `cwd` | Project key: the folder the session was started in, which is the ancestor of `cwd` that the log's own folder is named after, or `cwd` itself when none is (normalised path, ADR-027) |
 | `version`, `entrypoint` | Tool version; interface |
 | `message.model` | Model, resolved through the registry (aliases included) |
 | `message.stop_reason` | Completeness (see precedence) |

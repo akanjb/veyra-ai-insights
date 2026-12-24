@@ -27,19 +27,39 @@ pub struct TokenCounts {
     pub tool_tokens: Option<u64>,
 }
 
+/// The most tokens of one kind an event can report. Far above any real request or bucket
+/// of requests, and low enough that sums and costs of any number of events stay in range.
+pub const MAX_EVENT_TOKENS: u64 = 10_000_000_000;
+
 /// Error raised when token counts violate canonical invariants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum TokenError {
     #[error("reasoning tokens ({reasoning}) exceed output tokens ({output})")]
     ReasoningExceedsOutput { reasoning: u64, output: u64 },
+    #[error("a token count of {0} is not plausible")]
+    Implausible(u64),
 }
 
 impl TokenCounts {
     /// Checks the canonical invariants.
     ///
     /// # Errors
-    /// Returns [`TokenError`] when reasoning exceeds total output.
+    /// Returns [`TokenError`] when reasoning exceeds total output, or a count is larger than
+    /// [`MAX_EVENT_TOKENS`].
     pub fn validate(&self) -> Result<(), TokenError> {
+        let counts = [
+            self.input_uncached,
+            self.cache_read,
+            self.cache_write_short,
+            self.cache_write_long,
+            self.cache_write_unspecified,
+            self.output_total,
+            self.reasoning,
+            self.tool_tokens,
+        ];
+        if let Some(count) = counts.into_iter().flatten().find(|n| *n > MAX_EVENT_TOKENS) {
+            return Err(TokenError::Implausible(count));
+        }
         if let (Some(reasoning), Some(output)) = (self.reasoning, self.output_total)
             && reasoning > output
         {

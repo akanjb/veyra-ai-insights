@@ -14,7 +14,8 @@ path: string,
  */
 name: string | null, 
 /**
- * The name, or else the path.
+ * What the project is called everywhere: the name, or else its folder with as many
+ * parent folders as it takes to tell it from every other project.
  */
 label: string, 
 /**

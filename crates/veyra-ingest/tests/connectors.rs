@@ -11,8 +11,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use veyra_analytics::dimension::{Dimension, Filters};
-use veyra_analytics::port::{BaseSumsQuery, BaseSumsReader, LabelReader};
+use veyra_analytics::port::{BaseSumsQuery, BaseSumsReader};
 use veyra_analytics::sums::BaseSums;
+use veyra_domain::project::ProjectRepository;
 use veyra_domain::source::{DiscoveryEnv, SourceConnector};
 use veyra_domain::time::UtcMillis;
 use veyra_ingest::{DEFAULT_CHUNK_BYTES, IngestContext, ScanReport, discover, scan_all};
@@ -98,7 +99,7 @@ impl Fixture {
     fn projects(&self) -> Vec<String> {
         let mut paths: Vec<String> = self
             .store
-            .projects()
+            .list_projects()
             .unwrap()
             .into_iter()
             .map(|p| p.path)

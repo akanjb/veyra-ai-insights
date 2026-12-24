@@ -1,7 +1,7 @@
 # 0027. Project identity, renaming and merging
 
 - **Status:** Accepted
-- **Date:** 2026-11-12
+- **Date:** 2026-11-12, amended 2026-12-24 (points 7 to 9)
 
 ## Context
 
@@ -22,6 +22,12 @@ The Projects page lets the user give a project a name and merge projects that ar
 5. **New events follow existing merges.** Ingestion resolves each event's effective project when it writes it, so usage recorded after a merge counts toward the target without another rebuild.
 
 6. **Refusals are typed.** Merging a project into itself or into a project merged into it, and unmerging a project that is not merged, are refused as validation errors. An unknown project is refused as not found. Nothing is written in either case.
+
+7. **One folder has one spelling.** The key is the path with `/` separators, without `.` or `..` parts or a trailing slash. Windows paths are compared in lower case, and on Windows the spellings WSL (`/mnt/c/…`) and Git Bash (`/c/…`) use for a drive are the same folder. A worktree that Claude Code keeps under `<repository>/.claude/worktrees` counts as its repository.
+
+8. **The project is where the session was started,** not the sub-folder an agent happened to be in when it made a request, wherever the source says so. A session is shown under the project most of its requests count toward.
+
+9. **Every page uses the same label.** A project is called by the name the user gave it, or else by its folder's name, with as many parent folders as it takes to tell it from the other projects ("work/api" and "oss/api"). The core works the label out, and pages show the whole path beside or behind it. Reports that leave paths out number such projects instead.
 
 ## Alternatives considered
 

@@ -6,6 +6,7 @@ use std::thread;
 use veyra_analytics::activity::{ACTIVE_TIME_DEFINITION, SESSIONS_DEFINITION};
 use veyra_analytics::composition::AccuracyComposition;
 use veyra_analytics::dimension::Dimension;
+use veyra_analytics::engine::GroupResult;
 use veyra_analytics::metrics::{MetricId, MetricValue, net_cache_benefit_nano_usd};
 use veyra_analytics::query::TimeGrain;
 use veyra_analytics::sums::BaseSums;
@@ -13,12 +14,12 @@ use veyra_domain::accuracy::Accuracy;
 
 use super::highlights::highlights;
 use super::kpis::{kpi, metric_kpi, token_accuracy};
-use super::rankings::{Labeller, RankBy, dimension_ranking, groups_of};
+use super::rankings::{Labeller, dimension_ranking, groups_of};
 use super::time_grids::{calendar, hours};
 use super::{accuracy_class, activity_of, evaluated, joined, local_date, measures};
 use crate::DataServices;
 use crate::dto::{
-    AccuracyClass, Composition, DailyPoint, Labelled, Overview, OverviewKpis, RankRow,
+    AccuracyClass, Composition, DailyPoint, Labelled, Overview, OverviewKpis, RankBy, RankRow,
 };
 use crate::error::ApiError;
 use crate::scope::Resolved;
@@ -153,46 +154,68 @@ fn providers(data: &DataServices, scope: &Resolved) -> Result<Vec<Labelled>, Api
     Ok(providers)
 }
 
-/// The top groups of one dimension by tokens, plus "Other".
+/// A dimension's groups in a scope, ready to be ranked by any measure.
+struct Groups {
+    labeller: Labeller,
+    groups: Vec<GroupResult>,
+}
+
+impl Groups {
+    fn read(data: &DataServices, scope: &Resolved, dimension: Dimension) -> Result<Self, ApiError> {
+        let labeller = Labeller::new(data, dimension)?;
+        let groups = groups_of(data, scope, &labeller)?;
+        Ok(Self { labeller, groups })
+    }
+
+    /// The top `n` groups by `by`, plus "Other", with shares of the scope's `totals`.
+    fn top(&self, data: &DataServices, n: usize, by: RankBy, totals: &BaseSums) -> Vec<RankRow> {
+        dimension_ranking(
+            data,
+            self.groups.clone(),
+            &self.labeller,
+            n,
+            by,
+            by.amount(&measures(totals)),
+        )
+    }
+}
+
+/// The top groups of one dimension by a measure, plus "Other".
 pub(crate) fn top(
     data: &DataServices,
     scope: &Resolved,
     dimension: Dimension,
     n: usize,
-    scope_tokens: u64,
+    by: RankBy,
+    totals: &BaseSums,
 ) -> Result<Vec<RankRow>, ApiError> {
-    let labeller = Labeller::new(data, dimension)?;
-    let groups = groups_of(data, scope, &labeller)?;
-    Ok(dimension_ranking(
-        data,
-        groups,
-        &labeller,
-        n,
-        RankBy::Tokens,
-        scope_tokens,
-    ))
+    Ok(Groups::read(data, scope, dimension)?.top(data, n, by, totals))
 }
 
-/// Builds the Overview for a scope.
-pub(crate) fn overview(data: &DataServices, scope: &Resolved) -> Result<Overview, ApiError> {
+/// Builds the Overview for a scope, its rankings ordered by `rank_by`.
+pub(crate) fn overview(
+    data: &DataServices,
+    scope: &Resolved,
+    rank_by: RankBy,
+) -> Result<Overview, ApiError> {
     let totals = evaluated(data, &scope.spec(vec![], TimeGrain::Total, true))?;
     let current = &totals.totals;
-    let scope_tokens = measures(current).tokens;
     thread::scope(|s| {
         let trend = s.spawn(|| daily(data, scope));
         let kpis = s.spawn(|| kpis(data, scope, current, totals.previous_totals.as_ref()));
-        let models = s.spawn(|| top(data, scope, Dimension::Model, TOP_MODELS, scope_tokens));
-        let projects = s.spawn(|| top(data, scope, Dimension::Project, TOP_PROJECTS, scope_tokens));
+        let models = s.spawn(|| Groups::read(data, scope, Dimension::Model));
+        let projects = s.spawn(|| Groups::read(data, scope, Dimension::Project));
         let providers = s.spawn(|| providers(data, scope));
         let calendar = s.spawn(|| calendar(data, scope));
         let hours = hours(data, scope)?;
         let (apps, daily_points) = joined(trend)?;
         let (kpis, models, projects) = (joined(kpis)?, joined(models)?, joined(projects)?);
         Ok(Overview {
+            // The highlights are about tokens whatever the rankings are ordered by.
             highlights: highlights(
                 &daily_points,
-                &models,
-                &projects,
+                &models.top(data, TOP_MODELS, RankBy::Tokens, current),
+                &projects.top(data, TOP_PROJECTS, RankBy::Tokens, current),
                 &kpis.cost_nano_usd,
                 net_cache_benefit_nano_usd(current),
             ),
@@ -201,8 +224,8 @@ pub(crate) fn overview(data: &DataServices, scope: &Resolved) -> Result<Overview
             apps,
             providers: joined(providers)?,
             daily: daily_points,
-            models,
-            projects,
+            models: models.top(data, TOP_MODELS, rank_by, current),
+            projects: projects.top(data, TOP_PROJECTS, rank_by, current),
             calendar: joined(calendar)?,
             hours,
         })

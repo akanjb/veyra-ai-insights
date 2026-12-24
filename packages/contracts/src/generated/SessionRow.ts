@@ -2,6 +2,7 @@
 import type { AccuracyClass } from "./AccuracyClass";
 import type { Labelled } from "./Labelled";
 import type { Measures } from "./Measures";
+import type { ProjectRef } from "./ProjectRef";
 
 /**
  * One session. In the explorer, numbers cover the scope's period; in a session detail,
@@ -13,9 +14,9 @@ export type SessionRow = { id: number,
  */
 key: string, app: string, 
 /**
- * Normalised project path.
+ * The project most of its requests count toward.
  */
-project: string | null, 
+project: ProjectRef | null, 
 /**
  * Models used, with display names.
  */

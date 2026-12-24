@@ -235,7 +235,7 @@ pub const METRICS: &[MetricDefinition] = &[
         label: "API-equivalent cost",
         unit: Unit::Money,
         description: "What the recorded tokens would cost at published API prices in effect at the time. An estimate, not a bill; unpriced models are excluded (see pricing coverage).",
-        compute: |s| Some(MetricValue::Money(s.cost.total)),
+        compute: |s| s.api_equivalent_cost().map(MetricValue::Money),
     },
     MetricDefinition {
         id: MetricId::ReportedCost,
@@ -298,8 +298,8 @@ pub const METRICS: &[MetricDefinition] = &[
         key: "cost_per_request",
         label: "Cost per request",
         unit: Unit::Money,
-        description: "API-equivalent cost divided by requests.",
-        compute: |s| money_per(s.cost.total, 1, s.requests?),
+        description: "API-equivalent cost divided by the requests that have a price.",
+        compute: |s| money_per(s.cost.total, 1, s.requests_priced?),
     },
     MetricDefinition {
         id: MetricId::TokensPerRequest,
@@ -314,8 +314,8 @@ pub const METRICS: &[MetricDefinition] = &[
         key: "cost_per_million_output_tokens",
         label: "Cost per 1M output tokens",
         unit: Unit::MoneyPerMillionTokens,
-        description: "API-equivalent cost per million output tokens: an effective rate comparable across models.",
-        compute: |s| money_per(s.cost.total, 1_000_000, s.tokens.output_total?),
+        description: "API-equivalent cost per million output tokens: an effective rate comparable across models. Requests without a price are left out.",
+        compute: |s| money_per(s.cost.total, 1_000_000, s.output_priced?),
     },
 ];
 

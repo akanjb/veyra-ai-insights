@@ -80,7 +80,8 @@ pub struct RawUsage {
     pub session_key: Option<String>,
     pub parent_session_key: Option<String>,
     pub is_subagent: bool,
-    /// Working directory, used to attribute the usage to a project.
+    /// The project folder the usage counts toward: where the session was started when the
+    /// source tells, else the working directory.
     pub cwd: Option<String>,
     pub tool_version: Option<String>,
     pub accuracy: AccuracyMap,

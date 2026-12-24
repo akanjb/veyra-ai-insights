@@ -2,7 +2,7 @@
 //!
 //! - The model string is resolved to a canonical model through the registry, which also
 //!   gives the provider. Unknown models keep their raw string and are unpriced.
-//! - The working directory becomes the project key.
+//! - The project folder a connector reports becomes the project key ([`project_key`]).
 //! - The application, connector and parser version come from the connector.
 
 use veyra_domain::event::{Attribution, DedupKey, EventContext, EventError, SourceRef, UsageEvent};
@@ -77,19 +77,78 @@ pub fn normalize(
     Ok(event)
 }
 
-/// A stable project key from a working directory: `/` separators, no trailing slash, and
-/// lower case for Windows paths (which are case-insensitive).
+/// Where Claude Code keeps the worktrees it makes, inside the repository they belong to.
+const WORKTREES: &str = "/.claude/worktrees/";
+
+/// A stable project key from a working directory: one spelling per folder, so the same
+/// project recorded by different tools stays one project.
+///
+/// - `/` separators, no `.` or `..` parts, no trailing slash;
+/// - Windows paths in lower case (they are case-insensitive) and without the `\\?\`
+///   prefix; on Windows, the spellings of WSL (`/mnt/c/…`) and Git Bash (`/c/…`) too;
+/// - a worktree under `<repository>/.claude/worktrees` counts as its repository.
 #[must_use]
 pub fn project_key(cwd: &str) -> Option<String> {
-    let mut path = cwd.trim().replace('\\', "/");
-    while path.len() > 1 && path.ends_with('/') {
-        path.pop();
-    }
+    let key = folder_key(cwd, cfg!(windows))?;
+    Some(match key.find(WORKTREES) {
+        Some(end) if end > 0 => key[..end].to_owned(),
+        _ => key,
+    })
+}
+
+/// The one spelling of a folder; `on_windows` also reads the Unix-style drive paths that
+/// tools on Windows write.
+fn folder_key(cwd: &str, on_windows: bool) -> Option<String> {
+    let path = cwd.trim().replace('\\', "/");
     if path.is_empty() {
         return None;
     }
+    let path = match path.strip_prefix("//?/") {
+        Some(rest) => match rest.get(..4) {
+            Some(unc) if unc.eq_ignore_ascii_case("UNC/") => format!("//{}", &rest[4..]),
+            _ => rest.to_owned(),
+        },
+        None => path,
+    };
+    let path = on_windows
+        .then(|| drive_path(&path))
+        .flatten()
+        .unwrap_or(path);
     let windows = path.as_bytes().get(1) == Some(&b':') || path.starts_with("//");
-    Some(if windows { path.to_lowercase() } else { path })
+    let prefix = if path.starts_with("//") {
+        "//"
+    } else if path.starts_with('/') {
+        "/"
+    } else {
+        ""
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if parts
+                .last()
+                .is_some_and(|last| *last != ".." && !last.ends_with(':')) =>
+            {
+                parts.pop();
+            }
+            // Above the root there is nothing; a relative path keeps its "..".
+            ".." if windows || !prefix.is_empty() => {}
+            _ => parts.push(part),
+        }
+    }
+    let key = format!("{prefix}{}", parts.join("/"));
+    (!key.is_empty()).then(|| if windows { key.to_lowercase() } else { key })
+}
+
+/// `/mnt/c/work` (WSL) and `/c/work` (Git Bash) as `c:/work`.
+fn drive_path(path: &str) -> Option<String> {
+    let rest = path
+        .strip_prefix("/mnt/")
+        .or_else(|| path.strip_prefix('/'))?;
+    let (drive, folders) = rest.split_once('/').unwrap_or((rest, ""));
+    let is_drive = drive.len() == 1 && drive.bytes().all(|b| b.is_ascii_alphabetic());
+    is_drive.then(|| format!("{drive}:/{folders}"))
 }
 
 #[cfg(test)]
@@ -103,7 +162,7 @@ mod tests {
     use veyra_domain::tokens::TokenCounts;
     use veyra_registry::Registry;
 
-    use super::{normalize, project_key};
+    use super::{folder_key, normalize, project_key};
 
     fn descriptor() -> ConnectorDescriptor {
         ConnectorDescriptor {
@@ -185,5 +244,50 @@ mod tests {
         assert_eq!(project_key("/").as_deref(), Some("/"));
         assert_eq!(project_key("D:\\Code\\App").as_deref(), Some("d:/code/app"));
         assert_eq!(project_key("   "), None);
+        assert_eq!(project_key("C:\\").as_deref(), Some("c:"));
+    }
+
+    #[test]
+    fn spellings_of_one_folder_have_one_key() {
+        for spelling in [
+            "C:\\Work\\Shop",
+            "c:/work/shop/",
+            "\\\\?\\C:\\Work\\Shop",
+            "C:\\Work\\.\\web\\..\\Shop",
+            "/mnt/c/Work/Shop",
+            "/c/Work/Shop",
+        ] {
+            assert_eq!(
+                folder_key(spelling, true).as_deref(),
+                Some("c:/work/shop"),
+                "{spelling}"
+            );
+        }
+        assert_eq!(
+            folder_key("\\\\?\\UNC\\Server\\Share", true).as_deref(),
+            Some("//server/share")
+        );
+        // Elsewhere those are ordinary folders.
+        assert_eq!(
+            folder_key("/mnt/c/Work", false).as_deref(),
+            Some("/mnt/c/Work")
+        );
+        assert_eq!(folder_key("/c/Work", false).as_deref(), Some("/c/Work"));
+        assert_eq!(folder_key("/a/../../b", false).as_deref(), Some("/b"));
+        assert_eq!(folder_key("/data/x", true).as_deref(), Some("/data/x"));
+    }
+
+    #[test]
+    fn a_worktree_counts_as_its_repository() {
+        for folder in [
+            "/work/shop/.claude/worktrees/fix-login",
+            "/work/shop/.claude/worktrees/fix-login/apps/web",
+        ] {
+            assert_eq!(project_key(folder).as_deref(), Some("/work/shop"));
+        }
+        assert_eq!(
+            project_key("/work/shop/.claude").as_deref(),
+            Some("/work/shop/.claude")
+        );
     }
 }

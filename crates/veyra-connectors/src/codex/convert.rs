@@ -68,7 +68,8 @@ impl Rollout {
         if model.is_some() {
             self.model = model;
         }
-        if cwd.is_some() {
+        // The project is where the session started; a turn can run in a sub-folder.
+        if self.cwd.is_none() {
             self.cwd = cwd;
         }
     }
@@ -242,13 +243,18 @@ fn difference(total: &TokenUsage, previous: &TokenUsage) -> Option<TokenUsage> {
         return None;
     }
     Some(TokenUsage {
-        input_tokens: total.input_tokens - previous.input_tokens,
-        cached_input_tokens: total.cached_input_tokens - previous.cached_input_tokens,
-        cache_write_input_tokens: total.cache_write_input_tokens
-            - previous.cache_write_input_tokens,
-        output_tokens: total.output_tokens - previous.output_tokens,
-        reasoning_output_tokens: total.reasoning_output_tokens - previous.reasoning_output_tokens,
-        total_tokens: total.total_tokens - previous.total_tokens,
+        input_tokens: total.input_tokens.saturating_sub(previous.input_tokens),
+        cached_input_tokens: total
+            .cached_input_tokens
+            .saturating_sub(previous.cached_input_tokens),
+        cache_write_input_tokens: total
+            .cache_write_input_tokens
+            .saturating_sub(previous.cache_write_input_tokens),
+        output_tokens: total.output_tokens.saturating_sub(previous.output_tokens),
+        reasoning_output_tokens: total
+            .reasoning_output_tokens
+            .saturating_sub(previous.reasoning_output_tokens),
+        total_tokens: total.total_tokens.saturating_sub(previous.total_tokens),
     })
 }
 

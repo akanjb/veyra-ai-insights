@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use veyra_app::dto::{
     ActivityRequest, BuildProfile, CacheRequest, Comparison, CostAssumptionsRequest, CostRequest,
-    ModelsRequest, OverviewRequest, ProjectsRequest, Scope, ScopeFilters, SessionSort,
+    ModelsRequest, OverviewRequest, ProjectsRequest, RankBy, Scope, ScopeFilters, SessionSort,
     SessionsRequest, ToolsRequest, UsageRequest, WhatIfRequest,
 };
 use veyra_app::{
@@ -139,8 +139,11 @@ type PageCall = fn(&Api) -> Result<(), ApiError>;
 /// Each page and the command it loads.
 const PAGES: [(&str, PageCall); 11] = [
     ("Overview", |api| {
-        api.get_overview(OverviewRequest { scope: scope() })
-            .map(drop)
+        api.get_overview(OverviewRequest {
+            scope: scope(),
+            rank_by: RankBy::Tokens,
+        })
+        .map(drop)
     }),
     ("Usage", |api| {
         api.get_usage(UsageRequest { scope: scope() }).map(drop)

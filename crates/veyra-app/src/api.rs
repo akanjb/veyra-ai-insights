@@ -3,7 +3,7 @@
 use std::sync::{Arc, OnceLock};
 
 use veyra_analytics::port::{
-    ActivityReader, BaseSumsReader, LabelReader, PricingReader, SizeReader, ToolReader,
+    ActivityReader, BaseSumsReader, PricingReader, SizeReader, ToolReader,
 };
 use veyra_analytics::sessions::SessionReader;
 use veyra_domain::audit::{AuditAction, AuditActor, AuditEntry, AuditLog};
@@ -14,7 +14,7 @@ use veyra_domain::pricing::PriceCatalog;
 use veyra_domain::project::ProjectRepository;
 use veyra_domain::settings::SettingsRepository;
 use veyra_domain::source::{ConnectorDescriptor, IngestControl, SourceRepository};
-use veyra_domain::storage::{BackupError, StorageRepository};
+use veyra_domain::storage::{BackupError, DeletionChanged, StorageRepository};
 use veyra_domain::telemetry::TelemetryReceiver;
 use veyra_domain::time::UtcMillis;
 
@@ -26,10 +26,10 @@ use crate::dto::{
     DeleteBillingEntryRequest, DeleteBudgetRequest, DeleteDataRequest, DeletePreview,
     ExportImported, ExportPreview, ExportRequest, ExportSaved, ImportExportRequest,
     ListSourcesRequest, MergeProjectRequest, Models, ModelsRequest, Overview, OverviewRequest,
-    ProjectDetail, ProjectInfo, ProjectList, ProjectRequest, ProjectsChanged, ProjectsRequest,
-    RenameProjectRequest, RescanAccepted, RescanRequest, RestorePreview, RestoreRequest,
-    RestoreScheduled, SaveBillingEntryRequest, SaveBudgetRequest, SessionDetail, SessionList,
-    SessionRequest, SessionsRequest, SetCaptureProxyRequest, SetSourceEnabledRequest,
+    PreviewDeleteRequest, ProjectDetail, ProjectInfo, ProjectList, ProjectRequest, ProjectsChanged,
+    ProjectsRequest, RenameProjectRequest, RescanAccepted, RescanRequest, RestorePreview,
+    RestoreRequest, RestoreScheduled, SaveBillingEntryRequest, SaveBudgetRequest, SessionDetail,
+    SessionList, SessionRequest, SessionsRequest, SetCaptureProxyRequest, SetSourceEnabledRequest,
     SetTelemetryReceiverRequest, SourceList, SourceSummary, StorageOverview, StorageRequest,
     TelemetryReceiverInfo, TelemetryReceiverRequest, Tools, ToolsRequest, UnmergeProjectRequest,
     Usage, UsageRequest, WhatIf, WhatIfRequest,
@@ -53,7 +53,6 @@ pub trait AnalyticsReader:
     BaseSumsReader
     + ActivityReader
     + SessionReader
-    + LabelReader
     + SizeReader
     + PricingReader
     + ToolReader
@@ -66,7 +65,6 @@ impl<T> AnalyticsReader for T where
     T: BaseSumsReader
         + ActivityReader
         + SessionReader
-        + LabelReader
         + SizeReader
         + PricingReader
         + ToolReader
@@ -280,9 +278,12 @@ impl Api {
     /// [`ApiError::Validation`] for an invalid scope; [`ApiError::Busy`] while starting;
     /// [`ApiError::Internal`] on database failure.
     pub fn get_overview(&self, request: OverviewRequest) -> Result<Overview, ApiError> {
-        let OverviewRequest { scope: requested } = request;
+        let OverviewRequest {
+            scope: requested,
+            rank_by,
+        } = request;
         let resolved = scope::resolve(&requested)?;
-        views::overview::overview(self.data()?, &resolved)
+        views::overview::overview(self.data()?, &resolved, rank_by)
     }
 
     /// The Usage page for a scope: token kinds over time, breakdowns with concentration,
@@ -475,9 +476,10 @@ impl Api {
         let ProjectRequest {
             scope: requested,
             id,
+            rank_by,
         } = request;
         let resolved = scope::resolve(&requested)?;
-        views::projects::detail(self.data()?, &resolved, id)
+        views::projects::detail(self.data()?, &resolved, id, rank_by)
     }
 
     /// Sets or clears a project's name.
@@ -709,7 +711,7 @@ impl Api {
     /// [`ApiError::Validation`] for an unknown time zone or connector, a malformed day or
     /// a last day before the first; [`ApiError::Busy`] while starting;
     /// [`ApiError::Internal`] on database failure.
-    pub fn preview_delete(&self, request: DeleteDataRequest) -> Result<DeletePreview, ApiError> {
+    pub fn preview_delete(&self, request: PreviewDeleteRequest) -> Result<DeletePreview, ApiError> {
         let data = self.data()?;
         let scope = views::storage::deletion_scope(data, request)?;
         let held = data
@@ -723,20 +725,38 @@ impl Api {
     /// the deletion in the audit log (ADR-037). The tools' own files are never touched.
     ///
     /// # Errors
-    /// As [`Self::preview_delete`]; [`ApiError::Internal`] when the backup or the deletion
+    /// As [`Self::preview_delete`]; [`ApiError::Validation`] when the scope no longer covers
+    /// the number of events the user confirmed; [`ApiError::Internal`] when the backup or the deletion
     /// fails, in which case nothing is deleted.
     pub fn delete_data(&self, request: DeleteDataRequest) -> Result<DataDeleted, ApiError> {
         let data = self.data()?;
-        let scope = views::storage::deletion_scope(data, request)?;
+        let DeleteDataRequest {
+            scope,
+            expected_events: events,
+        } = request;
+        let scope = views::storage::deletion_scope(data, scope)?;
+        // Checked again as it is deleted; checking first spares a backup.
+        let held = data
+            .storage
+            .deletion_preview(&scope)
+            .map_err(|e| ApiError::internal(&e))?;
+        if held.events != events {
+            return Err(deletion_error(
+                &DeletionChanged {
+                    expected: events,
+                    found: held.events,
+                }
+                .into(),
+            ));
+        }
         let now = UtcMillis::now();
         let backup = data
             .storage
             .create_backup(now)
             .map_err(|e| ApiError::internal(&e))?;
-        let events = data
-            .storage
-            .delete_events(&scope)
-            .map_err(|e| ApiError::internal(&e))?;
+        data.storage
+            .delete_events(&scope, events)
+            .map_err(|e| deletion_error(&e))?;
         data.audit
             .record(&AuditEntry {
                 at: now,
@@ -749,6 +769,16 @@ impl Api {
             events,
             backup: views::storage::backup_info(backup),
         })
+    }
+}
+
+/// A scope that covers other events than the user confirmed must be confirmed again.
+fn deletion_error(error: &veyra_domain::source::PortError) -> ApiError {
+    match error.downcast_ref::<DeletionChanged>() {
+        Some(changed) => ApiError::Validation {
+            message: changed.to_string(),
+        },
+        None => ApiError::internal(error),
     }
 }
 
@@ -1116,6 +1146,7 @@ mod tests {
         let overview = api
             .get_overview(OverviewRequest {
                 scope: day_scope("UTC"),
+                rank_by: crate::dto::RankBy::Tokens,
             })
             .unwrap();
         assert_eq!(overview.kpis.sessions.value, Some(0.0));
@@ -1127,6 +1158,7 @@ mod tests {
         assert!(matches!(
             api.get_overview(OverviewRequest {
                 scope: day_scope("Nowhere/Invalid"),
+                rank_by: crate::dto::RankBy::Tokens,
             }),
             Err(ApiError::Validation { .. })
         ));

@@ -136,7 +136,7 @@ pub fn scan_all(context: &IngestContext<'_>, trigger: &str) -> Result<ScanReport
                 outcome = "cancelled";
                 break;
             }
-            Err(IngestError::Store(error)) => {
+            Err(IngestError::Store(error)) if !error.is_about_data() => {
                 let _ = context
                     .store
                     .finish_run(run_id, total.stats(), "failed", UtcMillis::now());

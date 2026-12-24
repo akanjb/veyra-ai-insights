@@ -1,5 +1,5 @@
 //! Registry tests: the bundled data loads, references are consistent, and spot checks
-//! reproduce prices exactly as published on the official pages (read 2026-11-08).
+//! reproduce prices exactly as published on the official pages (read 2026-12-24).
 
 use veyra_domain::accuracy::{Accuracy, AccuracyMap};
 use veyra_domain::event::{
@@ -69,7 +69,7 @@ fn usd(dollars: f64) -> NanoUsd {
 #[test]
 fn bundled_registry_is_valid() {
     let registry = registry();
-    assert_eq!(registry.catalog().version(), "2026-11-08.1");
+    assert!(registry.catalog().version().starts_with("2026-12-24+"));
     assert!(registry.providers().len() >= 3);
     assert!(registry.models().len() >= 40);
 }
@@ -150,6 +150,75 @@ fn anthropic_prices_match_the_published_table() {
     assert_eq!(batch.breakdown.input, usd(2.0));
 }
 
+/// `(model, input, cache read, output)` per 1M tokens, as published.
+#[test]
+fn current_models_are_priced_as_published() {
+    for (model, input, cache_read, output) in [
+        ("claude-fable-5-2", 8.0, 0.20, 40.0),
+        ("claude-mythos-5-2", 8.0, 0.20, 40.0),
+        ("claude-opus-5-6", 4.0, 0.20, 20.0),
+        ("claude-sonnet-5-6", 2.0, 0.10, 10.0),
+        ("gpt-6.3-astra", 8.0, 0.40, 40.0),
+        ("gpt-6.2-astra", 8.0, 0.40, 40.0),
+        ("gpt-6.2-sol", 2.0, 0.10, 10.0),
+        ("gpt-5.4-mini", 0.75, 0.075, 4.5),
+        ("gpt-5.4-nano", 0.20, 0.02, 1.25),
+        ("gpt-5.2", 1.75, 0.175, 14.0),
+        ("gpt-5.1", 1.25, 0.125, 10.0),
+        ("gpt-4.1", 2.0, 0.50, 8.0),
+        ("gpt-4.1-mini", 0.40, 0.10, 1.6),
+        ("gpt-4o", 2.5, 1.25, 10.0),
+        ("gpt-4o-mini", 0.15, 0.075, 0.6),
+        ("gemini-4-carbon", 4.0, 0.20, 20.0),
+        ("gemini-4-neon", 3.0, 0.15, 15.0),
+        ("gemini-helium", 1.5, 0.075, 7.5),
+        ("gemini-4-hydrogen", 1.5, 0.075, 7.5),
+    ] {
+        // 100K tokens of prompt, below every long-context threshold.
+        let tokens = TokenCounts {
+            input_uncached: Some(SHORT / 2),
+            cache_read: Some(SHORT / 2),
+            output_total: Some(SHORT),
+            ..TokenCounts::default()
+        };
+        let cost = price(model, "2026-12-24", tokens, ServiceTier::Standard);
+        assert_eq!(cost.status, CostStatus::Priced, "{model}");
+        assert_eq!(cost.breakdown.input, usd(input / 20.0), "{model}");
+        assert_eq!(cost.breakdown.cache_read, usd(cache_read / 20.0), "{model}");
+        assert_eq!(cost.breakdown.output, usd(output / 10.0), "{model}");
+    }
+}
+
+#[test]
+fn any_change_to_models_or_prices_changes_the_catalogue_version() {
+    let version = |sources: &Sources<'_>| {
+        let registry = Registry::parse(sources).unwrap();
+        registry.catalog().version().to_owned()
+    };
+    let original = version(&BUNDLED);
+    let alias = BUNDLED.models.replacen(
+        "id = \"claude-opus-5\"\n",
+        "id = \"claude-opus-5\"\naliases = [\"opus-five\"]\n",
+        1,
+    );
+    assert_ne!(
+        version(&Sources {
+            models: &alias,
+            ..BUNDLED
+        }),
+        original
+    );
+    let windows = BUNDLED.models.replace('\n', "\r\n");
+    assert_eq!(
+        version(&Sources {
+            models: &windows,
+            ..BUNDLED
+        }),
+        original,
+        "line endings do not matter"
+    );
+}
+
 #[test]
 fn haiku_5_5_switches_tier_above_100k_prompt_tokens() {
     let at = |n| {
@@ -210,7 +279,19 @@ fn promotional_prices_end_on_their_published_date() {
         )
     };
     assert_eq!(at("2026-11-30").breakdown.input, usd(0.40)); // 100K × $4
-    assert_eq!(at("2026-12-01").status, CostStatus::UnpricedModel);
+    assert_eq!(at("2026-12-01").breakdown.input, usd(0.50)); // 100K × $5
+
+    // GPT-6.2 Sol Ultrafast: 3× standard until the end of February 2027, then 6×.
+    let ultrafast = |date| {
+        price(
+            "gpt-6.2-sol",
+            date,
+            input_only(SHORT),
+            ServiceTier::Ultrafast,
+        )
+    };
+    assert_eq!(ultrafast("2027-02-28").breakdown.input, usd(0.60));
+    assert_eq!(ultrafast("2027-03-01").breakdown.input, usd(1.20));
 }
 
 #[test]

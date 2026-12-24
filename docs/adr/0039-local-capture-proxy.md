@@ -51,4 +51,4 @@ Constraints:
 - Proxied requests carry no session or project, and are shown under the API application of their provider.
 - The proxy adds one local hop. Bodies are not buffered, except non-streamed responses that are read for usage, up to 16 MiB.
 - A request in progress when the proxy is turned off is allowed to finish.
-- Deleting an API application's data is accepted by the deletion command. The Storage page lists only file sources, so its picker cannot choose one yet.
+- API applications can be chosen on the Storage page when deleting stored usage, once they have some (ADR-037).

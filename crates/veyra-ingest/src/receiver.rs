@@ -256,7 +256,8 @@ impl Shared {
                 .find(|c| c.telemetry_service() == Some(record.service.as_str()))?;
             Some((connector.telemetry_usage(record)?, connector.descriptor()))
         });
-        let (stored, report) = store_usage(&self.store, &self.registry, usage)?;
+        let (stored, report) =
+            store_usage(&self.store, &self.registry, usage, Store::write_events)?;
         if stored == 0 {
             return Ok(());
         }
