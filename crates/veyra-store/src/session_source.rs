@@ -105,9 +105,12 @@ pub(crate) fn session_source(
     ];
     for (dimension, allowed) in filters.iter() {
         let (_, column, integer) = dimension_info(dimension);
-        if let Some(clause) = filter_clause(&format!("e.{column}"), integer, allowed, values) {
-            clauses.push(clause);
-        }
+        clauses.push(filter_clause(
+            &format!("e.{column}"),
+            integer,
+            allowed,
+            values,
+        ));
     }
     (rollup_source(), clauses)
 }

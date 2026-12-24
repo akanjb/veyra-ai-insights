@@ -138,6 +138,8 @@ impl Session {
             raw.tool_calls = std::mem::take(&mut calls);
             self.usage.push(raw);
         }
+        // Without usage in this run, they go with the next.
+        self.pending_calls = calls;
         self.previous = if cumulative {
             summary
         } else {

@@ -31,8 +31,9 @@ const BACKUPS: &str = "backups";
 const LOGS: &str = "logs";
 /// Short-lived copies of the databases of other applications (ADR-015).
 const SNAPSHOTS: &str = "snapshots";
-/// The first daily backup waits so the startup scan runs first; then it is checked hourly.
-const FIRST_BACKUP_DELAY: Duration = Duration::from_mins(10);
+/// The first daily backup lets the window open first, but also happens when Veyra is only
+/// used for a few minutes at a time; then it is checked hourly.
+const FIRST_BACKUP_DELAY: Duration = Duration::from_mins(1);
 const BACKUP_CHECK: Duration = Duration::from_hours(1);
 
 /// Restarts the application (to apply a restored backup).

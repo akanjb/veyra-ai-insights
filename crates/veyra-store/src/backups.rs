@@ -182,7 +182,10 @@ impl BackupFolder {
         fs::rename(&partial, &path)?;
         let same = self.backups()?.into_iter().filter(|b| b.reason == reason);
         for old in same.skip(keep) {
-            fs::remove_file(self.backups.join(&old.name))?;
+            // The new backup is there either way.
+            if let Err(error) = remove(&self.backups.join(&old.name)) {
+                log::warn!("cannot delete an old backup: {error}");
+            }
         }
         Ok(Backup {
             bytes: file_bytes(&path),

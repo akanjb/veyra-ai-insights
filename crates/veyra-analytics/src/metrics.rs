@@ -88,7 +88,8 @@ impl MetricId {
     /// This metric's definition.
     #[must_use]
     pub fn definition(self) -> &'static MetricDefinition {
-        METRICS.iter().find(|m| m.id == self).unwrap_or(&METRICS[0])
+        // Definitions are in the order of the ids, checked when compiling.
+        &METRICS[self as usize]
     }
 
     #[must_use]
@@ -162,6 +163,16 @@ pub fn net_cache_benefit_nano_usd(sums: &BaseSums) -> Option<i64> {
         _ => None,
     }
 }
+
+/// Every id has its definition at its own place.
+const _: () = {
+    assert!(METRICS.len() == MetricId::CostPerMillionOutputTokens as usize + 1);
+    let mut index = 0;
+    while index < METRICS.len() {
+        assert!(METRICS[index].id as usize == index);
+        index += 1;
+    }
+};
 
 /// The registry. Token totals reuse the domain's canonical formulas (`TokenCounts`).
 pub const METRICS: &[MetricDefinition] = &[

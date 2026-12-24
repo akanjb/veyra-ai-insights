@@ -66,9 +66,12 @@ fn rollup_sql(query: &RangeQuery, values: &mut Vec<Value>) -> String {
     ];
     for (dimension, allowed) in query.filters.iter() {
         let (_, column, integer) = dimension_info(dimension);
-        if let Some(clause) = filter_clause(&format!("p.{column}"), integer, allowed, values) {
-            clauses.push(clause);
-        }
+        clauses.push(filter_clause(
+            &format!("p.{column}"),
+            integer,
+            allowed,
+            values,
+        ));
     }
     uses_sql(
         "rollup_15m_pricing p",

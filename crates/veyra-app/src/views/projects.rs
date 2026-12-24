@@ -198,7 +198,8 @@ pub(crate) fn list(data: &DataServices, scope: &Resolved) -> Result<ProjectList,
     Ok(ProjectList { dates, rows })
 }
 
-/// One project over the scope: the Overview's figures restricted to it.
+/// One project over the scope: the Overview's figures restricted to it. The id of a merged
+/// project gives the project it was merged into.
 pub(crate) fn detail(
     data: &DataServices,
     scope: &Resolved,
@@ -206,10 +207,18 @@ pub(crate) fn detail(
     rank_by: RankBy,
 ) -> Result<ProjectDetail, ApiError> {
     let names = ProjectNames::read(data)?;
-    let record = names.records().get(&id).ok_or_else(|| ApiError::NotFound {
-        message: format!("project {id} does not exist"),
-    })?;
-    let project_scope = scope.for_project(id);
+    // Usage of a merged project counts toward the one it is part of now.
+    let record = names
+        .records()
+        .get(&id)
+        .and_then(|p| {
+            p.merged_into
+                .map_or(Some(p), |into| names.records().get(&into))
+        })
+        .ok_or_else(|| ApiError::NotFound {
+            message: format!("project {id} does not exist"),
+        })?;
+    let project_scope = scope.for_project(record.id);
     let totals = evaluated(data, &project_scope.spec(vec![], TimeGrain::Total, true))?;
     let current = &totals.totals;
     let previous = totals.previous_totals.as_ref();

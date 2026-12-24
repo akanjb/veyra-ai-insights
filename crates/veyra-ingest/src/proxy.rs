@@ -37,6 +37,8 @@ pub const PROXY_PORT: u16 = 4320;
 const MAX_REQUEST: u64 = 64 * 1024 * 1024;
 /// Connections answered at once; further ones are told to retry.
 pub const MAX_CONNECTIONS: usize = 32;
+/// How often a silent connection to a provider is checked.
+const KEEPALIVE: Duration = Duration::from_secs(30);
 /// How long the client may take to send its whole request, and to read each part of the
 /// reply.
 const CLIENT_TIMEOUT: Duration = Duration::from_secs(60);
@@ -46,7 +48,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const PIECE: usize = 16 * 1024;
 /// Headers that describe one connection rather than the request, plus those the proxy
 /// sets itself.
-const NOT_FORWARDED: [&str; 12] = [
+const NOT_FORWARDED: [&str; 13] = [
     "connection",
     "keep-alive",
     "proxy-authenticate",
@@ -59,6 +61,8 @@ const NOT_FORWARDED: [&str; 12] = [
     "host",
     "content-length",
     "expect",
+    // API clients use none; one could only come from a browser.
+    "cookie",
 ];
 
 /// Everything the proxy needs to relay requests and store their usage.
@@ -171,6 +175,8 @@ fn client() -> reqwest::Result<Client> {
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(None::<Duration>)
+        // A long answer may take its time, but a connection that is gone must be noticed.
+        .tcp_keepalive(KEEPALIVE)
         .build()
 }
 
@@ -233,7 +239,7 @@ fn forwarded_headers(request: &Request) -> HeaderMap {
 fn relay(mut stream: TcpStream, shared: &Shared, client: &Client, port: u16) {
     let _ = stream.set_write_timeout(Some(CLIENT_TIMEOUT));
     let mut reader = BufReader::new(Timed::new(&stream, CLIENT_TIMEOUT));
-    let request = match read_request(&mut reader, MAX_REQUEST) {
+    let mut request = match read_request(&mut reader, MAX_REQUEST) {
         Ok(request) => request,
         Err(status) => {
             let _ = write_response(&mut stream, status);
@@ -266,7 +272,7 @@ fn relay(mut stream: TcpStream, shared: &Shared, client: &Client, port: u16) {
     let sent = client
         .request(method, url)
         .headers(forwarded_headers(&request))
-        .body(request.body.clone())
+        .body(std::mem::take(&mut request.body))
         .send();
     let response = match sent {
         Ok(response) => response,
@@ -283,7 +289,8 @@ fn relay(mut stream: TcpStream, shared: &Shared, client: &Client, port: u16) {
         }
     };
     let recording = response.status().is_success() && route.records(&request.method, rest);
-    let relayed = pass_on(&mut stream, response, recording.then_some(route));
+    let bodiless = request.method == "HEAD" || matches!(response.status().as_u16(), 204 | 304);
+    let relayed = pass_on(&mut stream, response, bodiless, recording.then_some(route));
     let complete = relayed.cut.is_none();
     // Usage is stored also when the response was cut off: the provider charges for it.
     match relayed.cut {
@@ -324,6 +331,7 @@ struct Relayed {
 fn pass_on(
     stream: &mut TcpStream,
     mut response: Response,
+    bodiless: bool,
     recording: Option<&dyn CaptureRoute>,
 ) -> Relayed {
     let header = |name: &str| {
@@ -335,7 +343,13 @@ fn pass_on(
     };
     let request_id = header("request-id").or_else(|| header("x-request-id"));
     let mut scanner = recording.map(|route| route.scanner(header("content-type").as_deref()));
-    let cut = copy(stream, &mut response, &mut scanner).err();
+    let cut = if bodiless {
+        // Framing a body here is forbidden, even an empty one.
+        write_head(stream, &response, "").map_err(|_| Cut::Client)
+    } else {
+        copy(stream, &mut response, &mut scanner)
+    }
+    .err();
     Relayed {
         scanner,
         request_id,
@@ -348,7 +362,7 @@ fn copy(
     response: &mut Response,
     scanner: &mut Option<Box<dyn UsageScan>>,
 ) -> Result<(), Cut> {
-    write_head(stream, response).map_err(|_| Cut::Client)?;
+    write_head(stream, response, "Transfer-Encoding: chunked\r\n").map_err(|_| Cut::Client)?;
     let mut piece = vec![0; PIECE];
     loop {
         let read = match response.read(&mut piece) {
@@ -374,8 +388,9 @@ fn copy(
         .map_err(|_| Cut::Client)
 }
 
-/// The status line and the provider's headers, except those describing its connection.
-fn write_head(stream: &mut TcpStream, response: &Response) -> io::Result<()> {
+/// The status line and the provider's headers, except those describing its connection,
+/// which `framing` replaces.
+fn write_head(stream: &mut TcpStream, response: &Response, framing: &str) -> io::Result<()> {
     let status = response.status();
     let mut head = format!(
         "HTTP/1.1 {} {}\r\n",
@@ -392,7 +407,8 @@ fn write_head(stream: &mut TcpStream, response: &Response) -> io::Result<()> {
         head.extend_from_slice(value.as_bytes());
         head.extend_from_slice(b"\r\n");
     }
-    head.extend_from_slice(b"Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n");
+    head.extend_from_slice(framing.as_bytes());
+    head.extend_from_slice(b"Connection: close\r\n\r\n");
     stream.write_all(&head)
 }
 

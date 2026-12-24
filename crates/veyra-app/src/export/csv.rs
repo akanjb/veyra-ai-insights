@@ -1,4 +1,4 @@
-//! RFC 4180 CSV: comma-separated, CRLF line ends, fields quoted when they hold a comma, a
+//! RFC 4180 CSV: comma-separated, CRLF line ends, fields quoted when they hold a separator, a
 //! quote or a line break, and quotes doubled.
 
 use super::{Cell, Table};
@@ -40,7 +40,11 @@ fn cell(value: &Cell) -> String {
 /// Text a spreadsheet would run as a formula, prefixed with an apostrophe so it stays
 /// text. Project names come from folder names, which anyone can choose.
 fn neutralised(text: &str) -> String {
-    if text.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+    let starts_formula = |c: char| {
+        // Spreadsheets also accept the full-width forms, and skip white space before them.
+        matches!(c, '=' | '+' | '-' | '@' | '＝' | '＋' | '－' | '＠')
+    };
+    if text.starts_with(['\t', '\r', '\n']) || text.trim_start().starts_with(starts_formula) {
         format!("'{text}")
     } else {
         text.to_owned()
@@ -48,7 +52,8 @@ fn neutralised(text: &str) -> String {
 }
 
 fn field(text: &str) -> String {
-    if text.contains([',', '"', '\r', '\n']) {
+    // A semicolon or tab separates fields in some languages and when pasting.
+    if text.contains([',', ';', '\t', '"', '\r', '\n']) {
         format!("\"{}\"", text.replace('"', "\"\""))
     } else {
         text.to_owned()
@@ -113,6 +118,15 @@ mod tests {
             text(&bytes),
             "Name,\"Cost, USD\"\r\n\"'=HYPERLINK(\"\"x\"\")\",-0.000000001\r\n"
         );
+    }
+
+    #[test]
+    fn disguised_formulas_stay_text_and_other_separators_are_quoted() {
+        for text in ["\n=1+1", " =1+1", "＝1+1", "＠SUM(1)", "-2"] {
+            assert_eq!(super::neutralised(text), format!("'{text}"));
+        }
+        assert_eq!(super::neutralised("a-b"), "a-b");
+        assert_eq!(super::field("a;=1+1"), "\"a;=1+1\"");
     }
 
     #[test]

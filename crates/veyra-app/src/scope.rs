@@ -1,6 +1,7 @@
 //! Resolves a dashboard [`Scope`] into analytics terms: a time zone, a period of local
 //! days, an optional comparison period and dimension filters.
 
+use jiff::ToSpan;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use veyra_analytics::dimension::{Dimension, Filters};
@@ -9,6 +10,10 @@ use veyra_analytics::query::{Period, QuerySpec, TimeGrain};
 
 use crate::dto::{Comparison, Scope};
 use crate::error::ApiError;
+
+/// The most values one filter may list, and the longest one may be.
+const MAX_FILTER_VALUES: usize = 200;
+const MAX_FILTER_CHARS: usize = 200;
 
 /// The longest range a view may cover.
 const MAX_DAYS: i32 = 731;
@@ -33,9 +38,33 @@ fn validation(message: impl Into<String>) -> ApiError {
 }
 
 pub(crate) fn date(value: &str, what: &str) -> Result<Date, ApiError> {
+    // The parser also reads other ISO 8601 forms, such as `20261107` or a date with a time.
     value
         .parse::<Date>()
-        .map_err(|_| validation(format!("{what} `{value}` is not a YYYY-MM-DD date")))
+        .ok()
+        .filter(|date| date.to_string() == value)
+        .ok_or_else(|| validation(format!("{what} `{value}` is not a YYYY-MM-DD date")))
+}
+
+/// Refuses filter values that no stored usage can have.
+fn check_filter(dimension: Dimension, values: &[String]) -> Result<(), ApiError> {
+    if values.len() > MAX_FILTER_VALUES {
+        return Err(validation(format!(
+            "a filter can list at most {MAX_FILTER_VALUES} values, not {}",
+            values.len()
+        )));
+    }
+    let is_valid = |value: &&String| match dimension {
+        Dimension::Project => value.parse::<i64>().is_ok(),
+        _ => value.chars().count() <= MAX_FILTER_CHARS,
+    };
+    match values.iter().find(|value| !is_valid(value)) {
+        Some(value) => {
+            let shown: String = value.chars().take(40).collect();
+            Err(validation(format!("`{shown}` cannot be filtered by")))
+        }
+        None => Ok(()),
+    }
 }
 
 /// Validates a scope.
@@ -62,7 +91,17 @@ pub(crate) fn resolve(scope: &Scope) -> Result<Resolved, ApiError> {
         Period::local_days(start, days, &time_zone).map_err(|e| validation(e.to_string()))?;
     let previous = match scope.comparison {
         Comparison::None => None,
-        Comparison::Previous => Some(period.previous()),
+        // As many local days, so that days are compared with days also when the clock
+        // changed in between.
+        Comparison::Previous => {
+            let first = start
+                .checked_sub(days.days())
+                .map_err(|e| validation(e.to_string()))?;
+            Some(
+                Period::local_days(first, days, &time_zone)
+                    .map_err(|e| validation(e.to_string()))?,
+            )
+        }
     };
     let f = &scope.filters;
     let mut filters = Filters::new();
@@ -73,6 +112,7 @@ pub(crate) fn resolve(scope: &Scope) -> Result<Resolved, ApiError> {
         (Dimension::Interface, &f.interfaces),
         (Dimension::Project, &f.projects),
     ] {
+        check_filter(dimension, values)?;
         if !values.is_empty() {
             filters = filters.with(dimension, values.iter().cloned().map(Some));
         }
@@ -153,6 +193,32 @@ mod tests {
         assert!(!resolved.filters.is_empty());
     }
 
+    fn with_projects(projects: Vec<String>) -> Scope {
+        Scope {
+            filters: ScopeFilters {
+                projects,
+                ..ScopeFilters::default()
+            },
+            ..scope("2026-11-01", "2026-11-02", "UTC")
+        }
+    }
+
+    #[test]
+    fn the_previous_period_has_as_many_local_days_across_a_clock_change() {
+        // New York set its clocks back on 1 November 2026, a day of 25 hours.
+        let resolved = resolve(&scope("2026-11-02", "2026-11-08", "America/New_York")).unwrap();
+        let previous = resolved.previous.unwrap();
+        assert_eq!(previous.until(), resolved.period.from());
+        assert_eq!(
+            previous.until().0 - previous.from().0,
+            (7 * 24 + 1) * 3_600_000
+        );
+        assert_eq!(
+            resolve(&with_projects(vec!["12".to_owned()])).unwrap().days,
+            2
+        );
+    }
+
     #[test]
     fn rejects_invalid_scopes() {
         for bad in [
@@ -160,6 +226,10 @@ mod tests {
             scope("2026-13-01", "2026-13-02", "UTC"),
             scope("2026-11-01", "2026-11-02", "Mars/Olympus"),
             scope("2020-01-01", "2026-01-01", "UTC"),
+            scope("20261101", "2026-11-02", "UTC"),
+            scope("2026-11-01T10:00", "2026-11-02", "UTC"),
+            with_projects(vec!["demo".to_owned()]),
+            with_projects((0..500).map(|id| id.to_string()).collect()),
         ] {
             assert!(
                 matches!(resolve(&bad), Err(ApiError::Validation { .. })),

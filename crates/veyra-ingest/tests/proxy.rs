@@ -274,6 +274,25 @@ fn relays_other_requests_without_recording_them() {
 }
 
 #[test]
+fn an_answer_without_a_body_gets_none_and_cookies_stay_here() {
+    let head_only = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\n";
+    let (upstream, seen, _provider) = provider(head_only.to_owned());
+    let fixture = Fixture::new(upstream);
+    let port = fixture.port();
+    let (code, body) = fixture.send(
+        &format!(
+            "HEAD /openai/v1/models HTTP/1.1\r\nHost: localhost:{port}\r\nCookie: session=VEYRA-CANARY"
+        ),
+        "",
+    );
+    assert_eq!((code, body.as_str()), (200, ""));
+    assert_eq!(fixture.proxy.status().failure, None);
+    let seen = seen.lock().unwrap();
+    assert!(seen[0].0.starts_with("HEAD "));
+    assert!(seen[0].1.iter().all(|(name, _)| name != "cookie"));
+}
+
+#[test]
 fn provider_errors_are_relayed_and_record_nothing() {
     let error = r#"{"type":"error","error":{"type":"authentication_error"}}"#;
     let (upstream, _seen, _provider) = provider(reply(
@@ -300,6 +319,9 @@ fn refuses_web_pages_other_hosts_and_unknown_providers() {
             .0,
         403
     );
+    // Sent by a browser, also where it leaves out the origin.
+    let embedded = fixture.post("/anthropic/v1/messages", "Sec-Fetch-Site: cross-site\r\n");
+    assert_eq!(embedded.0, 403);
     let (code, _) = fixture.send(
         &format!("POST /anthropic/v1/messages HTTP/1.1\r\nHost: attacker.example:{port}"),
         "{}",

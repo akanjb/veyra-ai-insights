@@ -121,6 +121,20 @@ fn counts_follow_late_calls_and_outcomes() {
 }
 
 #[test]
+fn a_write_reports_calls_added_to_a_stored_request() {
+    let db = TempDb::new();
+    let write = |calls| {
+        let events = [request("a", NOV_8, calls, false)];
+        db.store.write_events(&events, UtcMillis(NOV_8)).unwrap()
+    };
+    write(vec![call("t1", "Bash")]);
+    let late = write(vec![call("t1", "Bash"), call("t2", "Read")]);
+    assert_eq!((late.unchanged, late.tools), (1, 1));
+    let again = write(vec![call("t1", "Bash"), call("t2", "Read")]);
+    assert_eq!((again.unchanged, again.tools), (1, 0));
+}
+
+#[test]
 fn filters_apply_to_tool_counts() {
     let db = TempDb::new();
     commit(

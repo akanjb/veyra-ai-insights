@@ -50,7 +50,8 @@ impl Period {
         Self::new(millis(start.timestamp()), millis(end.timestamp()))
     }
 
-    /// The equal-length period immediately before this one.
+    /// The equal-length period immediately before this one. For local days use
+    /// [`Self::local_days`] twice, since days differ in length when the clock changes.
     #[must_use]
     pub fn previous(&self) -> Self {
         let length = self.until.0 - self.from.0;

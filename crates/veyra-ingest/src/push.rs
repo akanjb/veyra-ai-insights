@@ -21,17 +21,20 @@ pub type Write = fn(&Store, &[PricedEvent], UtcMillis) -> Result<WriteSummary, S
 
 /// Normalises, prices and writes `usage`, each with the application it belongs to.
 /// Returns how many records were written and what changed; records that cannot be
-/// normalised are skipped. `write` is how the store takes them.
+/// normalised are skipped and counted as issues. `write` is how the store takes them.
 pub fn store_usage<'a>(
     store: &Store,
     registry: &Registry,
     usage: impl IntoIterator<Item = (RawUsage, &'a ConnectorDescriptor)>,
     write: Write,
 ) -> Result<(u64, ScanReport), StoreError> {
+    let mut issues = 0;
     let events: Vec<PricedEvent> = usage
         .into_iter()
         .filter_map(|(raw, descriptor)| {
-            let event = normalize(&raw, descriptor, registry).ok()?;
+            let event = normalize(&raw, descriptor, registry)
+                .inspect_err(|_| issues += 1)
+                .ok()?;
             let cost = price_event(&event, registry.catalog());
             Some(PricedEvent {
                 event,
@@ -41,8 +44,17 @@ pub fn store_usage<'a>(
             })
         })
         .collect();
+    if issues > 0 {
+        log::warn!("{issues} usage records with implausible values were left out");
+    }
     if events.is_empty() {
-        return Ok((0, ScanReport::default()));
+        return Ok((
+            0,
+            ScanReport {
+                issues,
+                ..ScanReport::default()
+            },
+        ));
     }
     let summary = write(store, &events, UtcMillis::now())?;
     let report = ScanReport {
@@ -50,6 +62,8 @@ pub fn store_usage<'a>(
         updated: count(summary.updated),
         unchanged: count(summary.unchanged),
         superseded: count(summary.superseded),
+        tools: count(summary.tools),
+        issues,
         ..ScanReport::default()
     };
     Ok((count(events.len()), report))
@@ -58,7 +72,9 @@ pub fn store_usage<'a>(
 /// Refuses requests from web pages (they carry an `Origin` header) and requests naming
 /// a host other than this computer on `port`, which blocks DNS rebinding.
 pub fn local_only(request: &Request, port: u16) -> Result<(), Status> {
-    if request.header("origin").is_some() {
+    // A browser leaves out `Origin` in some requests, but always says where they come from.
+    // Other clients may send further `Sec-Fetch` headers, but not this one.
+    if request.header("origin").is_some() || request.header("sec-fetch-site").is_some() {
         return Err(Status::new(403, "requests from web pages are refused"));
     }
     let host = request.header("host").unwrap_or_default();

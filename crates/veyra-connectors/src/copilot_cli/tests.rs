@@ -171,3 +171,21 @@ fn a_session_resumed_by_a_newer_version_counts_no_run_twice() {
         ]
     );
 }
+
+/// A run can end without usage; the tools it called are counted with the next run.
+#[test]
+fn tool_calls_of_a_run_without_usage_are_kept() {
+    let log = [
+        r#"{"id":"1","type":"session.start","data":{"sessionId":"s","copilotVersion":"1.0.100"}}"#,
+        r#"{"id":"2","type":"tool.execution_start","data":{"toolCallId":"tc","toolName":"bash"}}"#,
+        r#"{"id":"3","timestamp":"2026-11-08T10:00:00Z","type":"session.shutdown","data":{"modelMetrics":{}}}"#,
+        r#"{"id":"4","timestamp":"2026-11-08T11:00:00Z","type":"session.shutdown","data":{"modelMetrics":{"gpt-5.5":{"requests":{"count":1},"usage":{"inputTokens":10,"outputTokens":5}}}}}"#,
+    ]
+    .join("\n");
+    let parsed = parse_data(NEW, log.as_bytes());
+    let [run] = parsed.usage.as_slice() else {
+        panic!("one run has usage: {:?}", parsed.usage);
+    };
+    assert_eq!(run.tool_calls.len(), 1);
+    assert_eq!(run.tool_calls[0].name, "bash");
+}

@@ -231,6 +231,9 @@ fn filters_select_values_and_unknowns() {
         read(Filters::new().with(Dimension::App, [Some("claude-code".to_owned())])),
         2
     );
+    // Restricted to nothing is not the same as unrestricted.
+    let none = Filters::new().with(Dimension::Model, []);
+    assert_eq!(read(none), 0);
 }
 
 #[test]
@@ -561,6 +564,21 @@ mod ingestion {
             }
             assert_eq!(all_time(&db.store).tokens.output_total, Some(7));
         }
+    }
+
+    #[test]
+    fn a_repeated_observation_can_only_become_more_authoritative() {
+        let db = TempDb::new();
+        let write = |precedence, output| {
+            let written = observation(precedence, NOV_8, output);
+            db.store.write_events(&[written], now()).unwrap()
+        };
+        write(1, 50);
+        assert_eq!(write(3, 50).unchanged, 1);
+        assert_eq!(write(2, 40).superseded, 1);
+        assert_eq!(all_time(&db.store).tokens.output_total, Some(50));
+        write(1, 50);
+        assert_eq!(write(2, 40).superseded, 1, "it never becomes less so");
     }
 
     /// Claude Code's telemetry has final counts but no project; its log has the project.

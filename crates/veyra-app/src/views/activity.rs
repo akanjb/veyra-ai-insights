@@ -10,14 +10,14 @@ use veyra_analytics::activity::{
 };
 use veyra_analytics::engine::period_starts;
 use veyra_analytics::metrics::MetricValue;
-use veyra_analytics::query::{Period, TimeGrain};
+use veyra_analytics::query::{Period, QuerySpec, TimeGrain};
 use veyra_analytics::sessions::{SessionQuery, SessionSort};
 use veyra_domain::time::UtcMillis;
 
 use super::kpis::kpi;
 use super::project_names::ProjectNames;
 use super::time_grids::{calendar, hours};
-use super::{internal, joined, local_date};
+use super::{evaluated, internal, joined, local_date};
 use crate::DataServices;
 use crate::dto::{Activity, ActivityDay, ActivityKpis, LengthBin, LongSession};
 use crate::error::ApiError;
@@ -33,6 +33,7 @@ const ACTIVE_DAYS_DEFINITION: &str = "Local days with at least one request.";
 struct PeriodTimes {
     spans: Vec<Span>,
     days: Vec<engine::Activity>,
+    active_days: u64,
 }
 
 fn period_times(
@@ -48,7 +49,13 @@ fn period_times(
         period_starts(&period, TimeGrain::Day, &scope.time_zone).map_err(|e| internal(&e))?;
     let days =
         engine::activity_by_period(&spans, DEFAULT_IDLE_THRESHOLD_MS, &starts, period.until());
-    Ok((PeriodTimes { spans, days }, starts))
+    let active_days = active_days(data, scope, period)?;
+    let times = PeriodTimes {
+        spans,
+        days,
+        active_days,
+    };
+    Ok((times, starts))
 }
 
 const fn count(n: u64) -> MetricValue {
@@ -59,8 +66,15 @@ fn millis(ms: i64) -> MetricValue {
     count(u64::try_from(ms).unwrap_or(0))
 }
 
-fn active_days(days: &[engine::Activity]) -> u64 {
-    u64::try_from(days.iter().filter(|d| d.sessions > 0).count()).unwrap_or(u64::MAX)
+/// Local days with a request, also those of sources that record no sessions.
+fn active_days(data: &DataServices, scope: &Resolved, period: Period) -> Result<u64, ApiError> {
+    let spec = QuerySpec {
+        period,
+        ..scope.spec(vec![], TimeGrain::Day, false)
+    };
+    let days = evaluated(data, &spec)?.series;
+    let active = days.iter().filter(|day| day.sums.events > 0).count();
+    Ok(u64::try_from(active).unwrap_or(u64::MAX))
 }
 
 fn kpis(now: &PeriodTimes, before: Option<&PeriodTimes>) -> ActivityKpis {
@@ -87,8 +101,8 @@ fn kpis(now: &PeriodTimes, before: Option<&PeriodTimes>) -> ActivityKpis {
             SESSIONS_DEFINITION,
         ),
         active_days: kpi(
-            Some(count(active_days(&now.days))),
-            earlier.map(|(_, b)| count(active_days(&b.days))),
+            Some(count(now.active_days)),
+            earlier.map(|(_, b)| count(b.active_days)),
             None,
             ACTIVE_DAYS_DEFINITION,
         ),

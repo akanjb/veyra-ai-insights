@@ -3,7 +3,7 @@
 use crate::DataServices;
 use crate::dto::{CaptureProvider, CaptureProxyInfo};
 use crate::error::ApiError;
-use crate::views::internal;
+use crate::views::{internal, switching};
 
 /// Settings key of the user's choice; the value is `true` or `false`.
 const ENABLED_KEY: &str = "capture_proxy_enabled";
@@ -49,6 +49,7 @@ pub fn info(data: &DataServices) -> Result<CaptureProxyInfo, ApiError> {
 
 /// Keeps the user's choice and applies it at once.
 pub fn set(data: &DataServices, on: bool) -> Result<CaptureProxyInfo, ApiError> {
+    let _switching = switching();
     data.settings
         .set_setting(ENABLED_KEY, if on { "true" } else { "false" })
         .map_err(|e| internal(&e))?;

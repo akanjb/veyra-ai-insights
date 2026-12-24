@@ -335,6 +335,35 @@ fn source_health_reports_files_and_the_latest_issues() {
 }
 
 #[test]
+fn a_file_that_comes_back_unchanged_is_no_longer_missing() {
+    let fixture = Fixture::new().enabled();
+    fixture.scan();
+    let (log, away) = (
+        fixture.projects().join(SUBAGENT),
+        fixture.dir.path().join("away.jsonl"),
+    );
+    std::fs::rename(&log, &away).unwrap();
+    assert_eq!(fixture.scan().files_missing, 1);
+    std::fs::rename(&away, &log).unwrap();
+    assert_eq!(fixture.scan().files_read, 0, "its content is known");
+    let health = fixture.store.source_health(UtcMillis(0)).unwrap();
+    assert_eq!((health[0].files_active, health[0].files_missing), (2, 0));
+}
+
+/// Links are not followed while reading, so a linked folder is registered as its target.
+#[cfg(unix)]
+#[test]
+fn a_linked_folder_is_read_where_it_is() {
+    let fixture = Fixture::new();
+    let target = fixture.dir.path().join("elsewhere");
+    std::fs::rename(fixture.projects(), &target).unwrap();
+    std::os::unix::fs::symlink(&target, fixture.projects()).unwrap();
+    let fixture = fixture.enabled();
+    fixture.scan();
+    assert_fixture_totals(&fixture.totals(), 0);
+}
+
+#[test]
 fn a_disabled_source_is_not_read_again() {
     let fixture = Fixture::new().enabled();
     fixture.scan();

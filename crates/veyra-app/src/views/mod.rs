@@ -26,6 +26,7 @@ pub(crate) mod tools;
 pub(crate) mod usage;
 pub(crate) mod what_if;
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::ScopedJoinHandle;
 
 use jiff::tz::TimeZone;
@@ -151,4 +152,11 @@ pub(crate) fn local_time(at: UtcMillis, time_zone: &TimeZone) -> Result<Zoned, A
     Timestamp::from_millisecond(at.0)
         .map(|t| t.to_zoned(time_zone.clone()))
         .map_err(|e| internal(&e))
+}
+
+/// Held while a listener is switched, so that two requests at once cannot leave the kept
+/// choice and the listener different.
+pub(crate) fn switching() -> MutexGuard<'static, ()> {
+    static SWITCHING: Mutex<()> = Mutex::new(());
+    SWITCHING.lock().unwrap_or_else(PoisonError::into_inner)
 }

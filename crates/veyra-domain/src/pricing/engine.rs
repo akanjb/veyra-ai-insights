@@ -347,8 +347,11 @@ fn compute(
     let cache_read = price(tokens.cache_read, rates.cache_read, factors.cache_read);
     let output = match (rates.reasoning, tokens.reasoning, tokens.output_total) {
         (Some(reasoning_rate), Some(reasoning), Some(output)) => {
-            price(Some(output - reasoning), Some(rates.output), m)
-                + price(Some(reasoning), Some(reasoning_rate), m)
+            price(
+                Some(output.saturating_sub(reasoning)),
+                Some(rates.output),
+                m,
+            ) + price(Some(reasoning), Some(reasoning_rate), m)
         }
         _ => price(tokens.output_total, Some(rates.output), m),
     };

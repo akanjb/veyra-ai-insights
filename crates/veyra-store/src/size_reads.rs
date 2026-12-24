@@ -21,9 +21,7 @@ fn request_sizes(connection: &Connection, query: &RangeQuery) -> Result<Vec<Size
     ];
     for (dimension, allowed) in query.filters.iter() {
         let (_, column, integer) = dimension_info(dimension);
-        if let Some(clause) = filter_clause(column, integer, allowed, &mut values) {
-            clauses.push(clause);
-        }
+        clauses.push(filter_clause(column, integer, allowed, &mut values));
     }
     // Without filters, the totals across every dimension answer from far fewer rows.
     let table = if query.filters.is_empty() {

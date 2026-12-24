@@ -272,8 +272,9 @@ impl Store {
         })
     }
 
-    /// Marks files that no longer exist as missing. Their events are kept: Veyra retains
-    /// history after a tool deletes its own logs (FR-ING-12). Returns files newly marked.
+    /// Marks files that no longer exist as missing, and those that are back as present.
+    /// Their events are kept: Veyra retains history after a tool deletes its own logs
+    /// (FR-ING-12). Returns files newly marked as missing.
     ///
     /// # Errors
     /// Returns [`StoreError`] on database failure.
@@ -284,16 +285,21 @@ impl Store {
     ) -> Result<usize, StoreError> {
         let mut writer = self.lock_writer();
         let transaction = writer.transaction()?;
-        let tracked: Vec<String> = transaction
-            .prepare("SELECT path FROM source_files WHERE source_id = ?1 AND state = 'active'")?
-            .query_map([source_id], |row| row.get(0))?
+        let tracked: Vec<(String, bool)> = transaction
+            .prepare("SELECT path, state = 'active' FROM source_files WHERE source_id = ?1")?
+            .query_map([source_id], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<Result<_, _>>()?;
         let mut marked = 0;
-        for path in tracked.iter().filter(|p| !present.contains(*p)) {
-            marked += transaction.execute(
-                "UPDATE source_files SET state = 'missing' WHERE source_id = ?1 AND path = ?2",
-                params![source_id, path],
+        for (path, active) in &tracked {
+            let exists = present.contains(path);
+            if exists == *active {
+                continue;
+            }
+            transaction.execute(
+                "UPDATE source_files SET state = ?3 WHERE source_id = ?1 AND path = ?2",
+                params![source_id, path, if exists { "active" } else { "missing" }],
             )?;
+            marked += usize::from(!exists);
         }
         transaction.commit()?;
         Ok(marked)

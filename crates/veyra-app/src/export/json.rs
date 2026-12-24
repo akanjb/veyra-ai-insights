@@ -25,6 +25,7 @@ pub(super) fn write(table: &Table, info: &ReportInfo) -> Vec<u8> {
         "start": info.start,
         "end": info.end,
         "timeZone": info.time_zone,
+        "filters": filters(info),
         "amounts": "billionths of a US dollar",
         "redaction": {
             "hashProjectNames": info.redaction.hash_project_names,
@@ -35,6 +36,19 @@ pub(super) fn write(table: &Table, info: &ReportInfo) -> Vec<u8> {
     let mut bytes = serde_json::to_vec_pretty(&document).unwrap_or_default();
     bytes.push(b'\n');
     bytes
+}
+
+/// The filters behind the report. Projects are given by number, because the report may
+/// leave their names out.
+fn filters(info: &ReportInfo) -> Value {
+    let f = &info.filters;
+    json!({
+        "providers": f.providers,
+        "models": f.models,
+        "applications": f.apps,
+        "interfaces": f.interfaces,
+        "projects": f.projects,
+    })
 }
 
 fn value(cell: &Cell) -> Value {
@@ -51,7 +65,7 @@ mod tests {
     use veyra_domain::money::NanoUsd;
 
     use super::write;
-    use crate::dto::ExportRedaction;
+    use crate::dto::{ExportRedaction, ScopeFilters};
     use crate::export::{Cell, Column, ReportInfo, Table};
 
     #[test]
@@ -83,6 +97,7 @@ mod tests {
             end: "2026-11-30".to_owned(),
             time_zone: "UTC".to_owned(),
             redaction: ExportRedaction::default(),
+            filters: ScopeFilters::default(),
         };
         let parsed: serde_json::Value =
             serde_json::from_slice(&write(&table, &info)).unwrap_or_default();

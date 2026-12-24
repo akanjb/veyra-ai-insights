@@ -76,6 +76,8 @@ pub struct ScanReport {
     pub updated: u64,
     pub unchanged: u64,
     pub superseded: u64,
+    /// Tool calls and outcomes added to stored events.
+    pub tools: u64,
     pub issues: u64,
 }
 
@@ -87,7 +89,7 @@ impl ScanReport {
     /// Whether stored data changed.
     #[must_use]
     pub const fn changed(&self) -> bool {
-        self.inserted + self.updated > 0
+        self.inserted + self.updated + self.tools > 0
     }
 
     fn absorb(&mut self, other: &Self) {
@@ -101,6 +103,7 @@ impl ScanReport {
         self.updated += other.updated;
         self.unchanged += other.unchanged;
         self.superseded += other.superseded;
+        self.tools += other.tools;
         self.issues += other.issues;
     }
 
@@ -109,6 +112,7 @@ impl ScanReport {
         self.updated += count(summary.updated);
         self.unchanged += count(summary.unchanged);
         self.superseded += count(summary.superseded);
+        self.tools += count(summary.tools);
     }
 
     const fn stats(&self) -> RunStats {
@@ -373,12 +377,19 @@ impl FileReader<'_, '_> {
         report: &mut ScanReport,
     ) -> Result<(), IngestError> {
         let parser_version = self.parser_version();
+        let mut failure = None;
         let (plan, restart) = tail::plan(self.file, checkpoint, parser_version, |len| {
-            self.head(len)
-                .ok()
-                .filter(|head| head.1 == len)
-                .map(|head| head.0)
+            match self.head(len) {
+                Ok((hash, read)) => (read == len).then_some(hash),
+                Err(error) => {
+                    failure = Some(error);
+                    None
+                }
+            }
         });
+        if let Some(error) = failure {
+            return Err(error); // Tried again with the next scan.
+        }
         let ReadPlan::From(position) = plan else {
             return Ok(());
         };

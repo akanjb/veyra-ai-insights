@@ -54,9 +54,12 @@ pub(crate) fn range_clauses(
     ];
     for (dimension, allowed) in filters.iter() {
         let (_, column, integer) = dimension_info(dimension);
-        if let Some(clause) = filter_clause(&format!("e.{column}"), integer, allowed, values) {
-            clauses.push(clause);
-        }
+        clauses.push(filter_clause(
+            &format!("e.{column}"),
+            integer,
+            allowed,
+            values,
+        ));
     }
     clauses
 }
@@ -310,12 +313,12 @@ fn detail(connection: &Connection, id: i64) -> Result<Option<SessionDetail>, Sto
 
 impl SessionReader for Store {
     fn sessions(&self, query: &SessionQuery) -> Result<SessionPage, ReadError> {
-        self.with_reader(|connection| page(connection, query))
+        self.with_snapshot(|connection| page(connection, query))
             .map_err(|e| read_error(&e))
     }
 
     fn session(&self, id: i64) -> Result<Option<SessionDetail>, ReadError> {
-        self.with_reader(|connection| detail(connection, id))
+        self.with_snapshot(|connection| detail(connection, id))
             .map_err(|e| read_error(&e))
     }
 }

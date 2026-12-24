@@ -39,7 +39,8 @@ pub struct Cost {
     pub composition: Vec<CostMix>,
     /// Effective cost per million output tokens, highest first.
     pub rates: Vec<RateRow>,
-    /// Change from the previous period of the same length, by model and by project.
+    /// Change from the previous period of the same length, by model and by project; empty
+    /// when the scope compares with nothing.
     pub waterfalls: Vec<Waterfall>,
     pub definitions: CostDefinitions,
 }
@@ -68,8 +69,9 @@ pub struct CostDay {
     pub api_equivalent_nano_usd: i64,
     #[ts(type = "number")]
     pub cumulative_nano_usd: i64,
-    #[ts(type = "number")]
-    pub previous_cumulative_nano_usd: i64,
+    /// The previous period's running total on the same day; `null` without a comparison.
+    #[ts(type = "number | null")]
+    pub previous_cumulative_nano_usd: Option<i64>,
 }
 
 /// Month-to-date API-equivalent cost, the run rate and the forecast (a projection).

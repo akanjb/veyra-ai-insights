@@ -24,7 +24,7 @@ The database cannot be swapped while Veyra runs. The writer, four readers and th
 2. **Backups.**
    - **Location and names:** a backup is a `VACUUM INTO` copy in the `backups` folder beside the database, named `veyra-<UTC milliseconds>.db`. It is written under a temporary name and then renamed, so a listed backup is always complete. What an interrupted backup left is deleted before the next one.
    - **Retention:** the newest 7 are kept; older ones are deleted by exact name. Backups taken before a deletion of stored usage are named `veyra-<UTC milliseconds>-before-deletion.db` and counted apart: the newest 3 are kept. A few deletions in a row therefore cannot push out the daily backups that still hold the deleted usage.
-   - **Schedule:** a background thread takes a backup when the newest is more than a day old. It first runs ten minutes after start, so the startup scan comes first, then checks hourly. "Back up now" takes one at once.
+   - **Schedule:** a background thread takes a backup when the newest is more than a day old. It first runs one minute after start, so that Veyra is backed up also when it is only opened briefly, then checks hourly. "Back up now" takes one at once.
 
 3. **Names from the dashboard are checked.** A restore names a backup. The name must match the pattern exactly, without separators, and the file must exist in the backup folder, so a request can never reach another path.
 

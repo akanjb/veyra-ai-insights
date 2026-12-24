@@ -294,7 +294,10 @@ fn precedence(completed: bool, tokens: &TokenCounts) -> i64 {
 fn interface(entrypoint: Option<&str>) -> Interface {
     match entrypoint {
         Some("claude-desktop") => Interface::Desktop,
-        Some(e) if e.contains("vscode") || e.contains("jetbrains") || e.contains("ide") => {
+        Some(e)
+            if e.split('-')
+                .any(|part| matches!(part, "vscode" | "jetbrains" | "ide")) =>
+        {
             Interface::Ide
         }
         Some(e) if e.starts_with("sdk") => Interface::Api,

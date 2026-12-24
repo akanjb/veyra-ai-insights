@@ -311,9 +311,7 @@ fn plan(query: &BaseSumsQuery, split: Split<'_>, measure: Measure) -> Plan {
         // The by-dimension table stores every value as text.
         let integer =
             matches!(source, Source::Services | Source::Full) && dimension_info(dimension).2;
-        if let Some(clause) = filter_clause(column, integer, allowed, &mut values) {
-            clauses.push(clause);
-        }
+        clauses.push(filter_clause(column, integer, allowed, &mut values));
     }
     let filter = if clauses.is_empty() {
         String::new()
@@ -380,13 +378,17 @@ fn statement(
     )
 }
 
-/// `(column IN (…) OR column IS NULL)` for the allowed values; binds into `values`.
+/// `(column IN (…) OR column IS NULL)` for the allowed values; binds into `values`. Without
+/// allowed values nothing matches.
 pub(crate) fn filter_clause(
     column: &str,
     integer: bool,
     allowed: &BTreeSet<DimensionValue>,
     values: &mut Vec<Value>,
-) -> Option<String> {
+) -> String {
+    if allowed.is_empty() {
+        return "FALSE".to_owned();
+    }
     let mut alternatives = Vec::new();
     let mut placeholders = Vec::new();
     for value in allowed {
@@ -405,7 +407,7 @@ pub(crate) fn filter_clause(
     if !placeholders.is_empty() {
         alternatives.push(format!("{column} IN ({})", placeholders.join(", ")));
     }
-    (!alternatives.is_empty()).then(|| format!("({})", alternatives.join(" OR ")))
+    format!("({})", alternatives.join(" OR "))
 }
 
 /// Reads a row's bucket or period (when split in time) and grouping key, in plan order.

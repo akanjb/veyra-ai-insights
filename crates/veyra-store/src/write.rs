@@ -81,6 +81,8 @@ pub struct WriteSummary {
     pub superseded: usize,
     /// Events left out because the user deleted them earlier.
     pub deleted: usize,
+    /// Tool calls added to stored events, and outcomes recorded for stored calls.
+    pub tools: usize,
     pub buckets_rebuilt: usize,
 }
 
@@ -145,6 +147,10 @@ pub fn commit(
         let new_bucket = priced.event.occurred_at.bucket_start().0;
         let (event_id, bucket) = match existing(&mut statements.existing, priced)? {
             Some(e) if e.fingerprint == fp => {
+                // The precedence is no content, but it decides over later observations.
+                if priced.precedence > e.precedence {
+                    statements.precedence.execute([e.id, priced.precedence])?;
+                }
                 summary.unchanged += 1;
                 (e.id, e.bucket)
             }
@@ -191,12 +197,16 @@ pub fn commit(
         };
         // Tool calls accumulate across observations of the same request; a new call
         // changes its bucket's tool rollup even when the event itself is unchanged.
-        if insert_tool_calls(&mut statements.tool_call, event_id, &priced.tool_calls)? {
+        let added = insert_tool_calls(&mut statements.tool_call, event_id, &priced.tool_calls)?;
+        if added > 0 {
+            summary.tools += added;
             buckets.insert(bucket);
         }
     }
     drop(statements);
-    buckets.extend(apply_tool_outcomes(&transaction, tool_outcomes)?);
+    let (outcomes, changed) = apply_tool_outcomes(&transaction, tool_outcomes)?;
+    summary.tools += outcomes;
+    buckets.extend(changed);
     if deleted == Deleted::Restore {
         buckets.extend(remove_outdated(&transaction, events)?);
     }
@@ -223,6 +233,7 @@ struct EventStatements<'t> {
     insert: CachedStatement<'t>,
     update: CachedStatement<'t>,
     cost: CachedStatement<'t>,
+    precedence: CachedStatement<'t>,
     tool_call: CachedStatement<'t>,
     deleted: CachedStatement<'t>,
     restore: CachedStatement<'t>,
@@ -235,6 +246,8 @@ impl<'t> EventStatements<'t> {
             insert: transaction.prepare_cached(&INSERT_EVENT)?,
             update: transaction.prepare_cached(&UPDATE_EVENT)?,
             cost: transaction.prepare_cached(UPSERT_COST_SQL)?,
+            precedence: transaction
+                .prepare_cached("UPDATE usage_events SET precedence = ?2 WHERE id = ?1")?,
             tool_call: transaction.prepare_cached(INSERT_TOOL_CALL_SQL)?,
             deleted: transaction
                 .prepare_cached("SELECT 1 FROM deleted_events WHERE key_hash = ?1")?,
@@ -291,31 +304,32 @@ fn fill_context(
     Ok(())
 }
 
-/// Stores the calls not stored yet. Returns whether any was new.
+/// Stores the calls not stored yet. Returns how many were new.
 fn insert_tool_calls(
     insert: &mut Statement<'_>,
     event_id: i64,
     calls: &[ToolCall],
-) -> Result<bool, StoreError> {
-    let mut inserted = false;
+) -> Result<usize, StoreError> {
+    let mut inserted = 0;
     for call in calls {
         let (server, tool) = mcp_parts(&call.name).unzip();
-        inserted |= insert.execute(params![event_id, call.id, call.name, server, tool])? > 0;
+        inserted += insert.execute(params![event_id, call.id, call.name, server, tool])?;
     }
     Ok(inserted)
 }
 
-/// Records the outcomes of stored calls. Returns the buckets of the events whose calls
-/// changed, whose tool rollup must be rebuilt.
+/// Records the outcomes of stored calls. Returns how many changed, and the buckets of
+/// their events, whose tool rollup must be rebuilt.
 fn apply_tool_outcomes(
     transaction: &Transaction<'_>,
     outcomes: &[ToolOutcome],
-) -> Result<BTreeSet<i64>, StoreError> {
+) -> Result<(usize, BTreeSet<i64>), StoreError> {
     let mut update = transaction.prepare_cached(
         "UPDATE tool_calls SET is_error = ?2 WHERE tool_use_id = ?1 AND is_error IS NOT ?2 \
          RETURNING (SELECT bucket_start FROM usage_events WHERE id = event_id)",
     )?;
     let mut buckets = BTreeSet::new();
+    let mut count = 0;
     for outcome in outcomes {
         let changed = update
             .query_row(
@@ -323,9 +337,10 @@ fn apply_tool_outcomes(
                 |row| row.get::<_, i64>(0),
             )
             .optional()?;
+        count += usize::from(changed.is_some());
         buckets.extend(changed);
     }
-    Ok(buckets)
+    Ok((count, buckets))
 }
 
 /// Removes what an older parser stored for the sessions of `events` and the current one no

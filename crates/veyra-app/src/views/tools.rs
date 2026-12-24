@@ -5,13 +5,15 @@
 use std::cmp::Reverse;
 use std::thread;
 
-use veyra_analytics::engine::period_starts;
+use veyra_analytics::dimension::Dimension;
+use veyra_analytics::engine::{GroupResult, period_starts};
 use veyra_analytics::metrics::MetricValue;
 use veyra_analytics::query::{Period, TimeGrain};
 use veyra_analytics::tools::{
     self as engine, CALLS_PER_REQUEST_DEFINITION, FAILURE_RATE_DEFINITION, MCP_SHARE_DEFINITION,
     SUBAGENT_SHARE_DEFINITION, ToolCounts, ToolUse, share,
 };
+use veyra_domain::connector::Support;
 use veyra_domain::tooling::{ToolCategory, mcp_parts};
 
 use super::kpis::kpi;
@@ -187,20 +189,43 @@ fn daily(
         .collect()
 }
 
+/// The requests of applications whose sources record tool calls, now and before. Others
+/// would make every request seem to call fewer tools.
+fn requests(data: &DataServices, scope: &Resolved) -> Result<(Option<u64>, Option<u64>), ApiError> {
+    let records_tools = |app: Option<&str>| {
+        data.connectors
+            .iter()
+            .any(|d| Some(d.app.as_str()) == app && !matches!(d.capabilities.tools, Support::None))
+    };
+    let result = evaluated(
+        data,
+        &scope.spec(vec![Dimension::App], TimeGrain::Total, true),
+    )?;
+    let sum = |sums: &dyn Fn(&GroupResult) -> Option<u64>| {
+        result
+            .groups
+            .iter()
+            .filter(|g| records_tools(g.key.first().and_then(|app| app.as_deref())))
+            .filter_map(sums)
+            .fold(None, |total: Option<u64>, n| Some(total.unwrap_or(0) + n))
+    };
+    Ok((
+        sum(&|g| g.totals.requests),
+        sum(&|g| g.previous.as_ref().and_then(|p| p.requests)),
+    ))
+}
+
 /// Builds the Tools & Agents page for a scope.
 pub(crate) fn tools(data: &DataServices, scope: &Resolved) -> Result<Tools, ApiError> {
-    let totals = evaluated(data, &scope.spec(vec![], TimeGrain::Total, true))?;
+    let (requests, requests_before) = requests(data, scope)?;
     thread::scope(|s| {
         let before = s.spawn(|| {
             scope
                 .previous
-                .map(|period| {
-                    let requests = totals.previous_totals.as_ref().and_then(|t| t.requests);
-                    period_tools(data, scope, period, requests)
-                })
+                .map(|period| period_tools(data, scope, period, requests_before))
                 .transpose()
         });
-        let now = period_tools(data, scope, scope.period, totals.totals.requests)?;
+        let now = period_tools(data, scope, scope.period, requests)?;
         let by_kind = engine::by_category(&now.uses);
         let kinds: Vec<ToolCategory> = by_kind.iter().map(|(k, _)| *k).collect();
         let daily = s.spawn(move || daily(data, scope, &kinds));

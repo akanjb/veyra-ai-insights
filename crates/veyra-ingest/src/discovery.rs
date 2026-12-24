@@ -46,6 +46,25 @@ pub fn discovery_env() -> DiscoveryEnv {
     }
 }
 
+/// The folder at `root`, if there is one. A link to a folder gives the folder itself,
+/// because links are never followed when reading.
+fn folder(root: PathBuf) -> Option<PathBuf> {
+    if !root.is_dir() {
+        return None;
+    }
+    if std::fs::symlink_metadata(&root).is_ok_and(|m| m.is_dir()) {
+        return Some(root);
+    }
+    let target = std::fs::canonicalize(&root).ok()?;
+    // Windows gives the long form of the path, which is not how folders are shown.
+    let plain = target
+        .to_str()
+        .and_then(|t| t.strip_prefix(r"\\?\"))
+        .filter(|t| !t.starts_with("UNC"))
+        .map(PathBuf::from);
+    Some(plain.unwrap_or(target))
+}
+
 /// Registers every existing default root of every connector (new ones disabled) and
 /// returns all known sources.
 ///
@@ -58,7 +77,7 @@ pub fn discover(
 ) -> Result<Vec<SourceRecord>, IngestError> {
     for connector in connectors {
         for root in connector.default_roots(env) {
-            if root.is_dir()
+            if let Some(root) = folder(root)
                 && let Some(text) = root.to_str()
             {
                 store.register_source(

@@ -166,13 +166,10 @@ pub(crate) fn cost_assumptions(
     let rules = summary
         .rules
         .into_iter()
-        .map(|(id, t)| {
-            let rule = data
-                .catalog
-                .rule(&id)
-                .ok_or_else(|| internal(&format!("price rule `{id}` is not in the catalogue")))?;
-            rule_use(rule, t, &data.names, now)
-        })
+        // Usage priced with an earlier catalogue is priced again soon after the start; until
+        // then a rule of that catalogue has nothing to show here.
+        .filter_map(|(id, t)| Some((data.catalog.rule(&id)?, t)))
+        .map(|(rule, t)| rule_use(rule, t, &data.names, now))
         .collect::<Result<_, _>>()?;
     Ok(CostAssumptions {
         catalog_version: data.catalog.version().to_owned(),

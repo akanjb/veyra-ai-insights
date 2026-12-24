@@ -239,9 +239,13 @@ fn budgets_report_their_month_and_level() {
         page.month.month_to_date_nano_usd
     );
     assert_eq!(overall.forecast_nano_usd, page.month.forecast_nano_usd);
-    if overall.month_to_date_nano_usd > 0 {
-        assert_eq!(overall.level, BudgetLevel::Over);
-    }
+    // The logs are of a fixed month, which is not always the current one.
+    let expected = if overall.month_to_date_nano_usd > 0 {
+        BudgetLevel::Over
+    } else {
+        BudgetLevel::Within
+    };
+    assert_eq!(overall.level, expected);
     let scoped = budgets.iter().find(|b| b.id != tiny.id).unwrap();
     assert_eq!(scoped.project.as_ref().unwrap().key, project.to_string());
     assert_eq!(scoped.level, BudgetLevel::Within);

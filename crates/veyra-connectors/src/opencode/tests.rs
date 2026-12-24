@@ -173,3 +173,12 @@ fn reasoning_above_output_is_counted_apart_in_sessions_of_any_version() {
     assert_eq!(usage.tokens.output_total, Some(150));
     assert_eq!(usage.tokens.reasoning, Some(90));
 }
+
+#[test]
+fn a_count_that_cannot_be_is_corrected_instead_of_losing_the_reply() {
+    let odd = OLD_V1.replace("\"reasoning\":20", "\"reasoning\":-3");
+    let parsed = parse(&[&odd]);
+    assert_eq!(parsed.issues, []);
+    assert_eq!(parsed.usage[0].tokens.reasoning, Some(0));
+    assert_eq!(parsed.usage[0].accuracy.tokens, Accuracy::Partial);
+}

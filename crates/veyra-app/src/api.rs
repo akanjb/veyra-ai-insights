@@ -644,14 +644,11 @@ impl Api {
             )
             .map_err(|e| ApiError::internal(&e))?;
         if saved {
-            data.audit
-                .record(&AuditEntry {
-                    at: UtcMillis::now(),
-                    actor: AuditActor::User,
-                    action: AuditAction::Export,
-                    detail: export::audit_detail(&report.info, format, rows),
-                })
-                .map_err(|e| ApiError::internal(&e))?;
+            note(
+                data,
+                AuditAction::Export,
+                &export::audit_detail(&report.info, format, rows),
+            );
         }
         Ok(ExportSaved {
             saved,

@@ -150,3 +150,24 @@ fn imports_an_export_once_and_refuses_other_files() {
         Err(ImportError::NotRecognized)
     );
 }
+
+#[test]
+fn a_damaged_export_says_what_was_stored_before_the_damage() {
+    let dir = TempDir::new("veyra-import-damaged");
+    let store = Arc::new(Store::open(&dir.path().join("veyra.db")).unwrap());
+    let importer = Importer::new(ImportParts {
+        store: Arc::clone(&store),
+        registry: Arc::new(Registry::bundled().unwrap()),
+        importers: veyra_connectors::exports::all(),
+        on_change: Box::new(|_| {}),
+    });
+    let mut damaged = export();
+    assert_eq!(damaged.pop(), Some(b']'));
+    damaged.extend_from_slice(b",{\"id\":");
+    let error = importer.import(&mut Cursor::new(damaged)).unwrap_err();
+    assert!(
+        matches!(error, ImportError::Interrupted { stored: 1, .. }),
+        "{error}"
+    );
+    assert_eq!(totals(&store).events, 1);
+}

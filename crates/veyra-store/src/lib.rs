@@ -29,11 +29,11 @@ mod storage;
 mod tool_reads;
 mod write;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{LockResult, Mutex, MutexGuard, TryLockError};
 
-use rusqlite::{Connection, Row, Transaction};
+use rusqlite::{Connection, OpenFlags, Row, Transaction};
 use veyra_domain::source::PortError;
 
 pub use backups::{BackupFolder, apply_pending_restore};
@@ -53,6 +53,7 @@ const READERS: usize = 4;
 /// The Veyra database.
 #[derive(Debug)]
 pub struct Store {
+    path: PathBuf,
     writer: Mutex<Connection>,
     readers: Vec<Mutex<Connection>>,
     next_reader: AtomicUsize,
@@ -73,6 +74,7 @@ impl Store {
             .map(|_| connection::open_reader(path).map(Mutex::new))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
+            path: path.to_owned(),
             writer: Mutex::new(writer),
             readers,
             next_reader: AtomicUsize::new(0),
@@ -146,7 +148,8 @@ impl Store {
             deleted,
             now,
         )?;
-        if summary.inserted + summary.updated > 0 {
+        // Also set by late tool calls and removed records, which insert and update nothing.
+        if summary.buckets_rebuilt > 0 {
             self.data_version.fetch_add(1, Ordering::AcqRel);
         }
         Ok(summary)
@@ -157,8 +160,14 @@ impl Store {
     /// # Errors
     /// Returns [`StoreError`] if the copy fails (for example, the file exists).
     pub fn backup_to(&self, destination: &Path) -> Result<(), StoreError> {
+        // A connection of its own, so that nothing waits while a large database is copied.
+        // The store's readers cannot be used: they refuse to write, also to another file.
+        let connection = Connection::open_with_flags(
+            &self.path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
         let target = destination.to_string_lossy().into_owned();
-        self.lock_writer().execute("VACUUM INTO ?1", [target])?;
+        connection.execute("VACUUM INTO ?1", [target])?;
         Ok(())
     }
 
@@ -192,6 +201,19 @@ impl Store {
         transaction.commit().map_err(StoreError::from)?;
         self.data_version.fetch_add(1, Ordering::AcqRel);
         Ok(result)
+    }
+
+    /// Runs several statements on one state of the database, whatever is written meanwhile.
+    fn with_snapshot<T>(
+        &self,
+        f: impl FnOnce(&Connection) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        self.with_reader(|connection| {
+            let transaction = connection.unchecked_transaction()?;
+            let value = f(&transaction)?;
+            transaction.finish()?;
+            Ok(value)
+        })
     }
 
     /// Runs `f` on a read-only connection: the first free one, starting from the next in
@@ -238,6 +260,26 @@ mod tests {
     use veyra_testkit::TempDir;
 
     use super::Store;
+
+    #[test]
+    fn a_backup_does_not_wait_for_a_write() {
+        let dir = TempDir::new("store-backup");
+        let store = Store::open(&dir.path().join("busy.db")).unwrap();
+        let writing = store.lock_writer();
+        writing
+            .execute_batch(
+                "BEGIN; INSERT INTO settings (key, value_json, updated_at) VALUES ('half', '1', 1);",
+            )
+            .unwrap();
+        let copy = dir.path().join("copy.db");
+        store.backup_to(&copy).unwrap();
+        writing.execute_batch("ROLLBACK").unwrap();
+        let settings: i64 = rusqlite::Connection::open(&copy)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM settings", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(settings, 0, "what is not committed is not copied");
+    }
 
     #[test]
     fn a_panic_during_a_write_leaves_the_store_usable() {

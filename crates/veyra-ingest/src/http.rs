@@ -167,11 +167,13 @@ fn read_exact(reader: &mut impl Read, length: u64, max_body: u64) -> Result<Vec<
     if length > max_body {
         return Err(Status::TOO_LARGE);
     }
-    let mut body = vec![0; usize::try_from(length).map_err(|_| Status::TOO_LARGE)?];
-    reader
-        .read_exact(&mut body)
-        .map_err(|_| Status::BAD_REQUEST)?;
-    Ok(body)
+    // Grows with what arrives: the announced length alone reserves no memory.
+    let mut body = Vec::new();
+    let read = reader.take(length).read_to_end(&mut body);
+    match read.map(u64::try_from) {
+        Ok(Ok(read)) if read == length => Ok(body),
+        _ => Err(Status::BAD_REQUEST),
+    }
 }
 
 fn read_chunked(reader: &mut impl BufRead, max_body: u64) -> Result<Vec<u8>, Status> {

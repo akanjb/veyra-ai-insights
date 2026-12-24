@@ -169,17 +169,21 @@ fn daily(
     current: &[NanoUsd],
 ) -> Result<Vec<CostDay>, ApiError> {
     let first = days_after(scope.end, 1 - days)?;
-    let before = daily_cost(data, scope, &scope.filters, days_after(first, -days)?, days)?;
+    let before = scope
+        .previous
+        .map(|_| daily_cost(data, scope, &scope.filters, days_after(first, -days)?, days))
+        .transpose()?;
     let running = cumulative(current);
-    let previous_running = cumulative(&before);
+    let mut previous_running = before.map(|costs| cumulative(&costs).into_iter());
     (0..days)
-        .zip(current.iter().zip(running.iter().zip(&previous_running)))
-        .map(|(offset, (cost, (total, previous)))| {
+        .zip(current.iter().zip(&running))
+        .map(|(offset, (cost, total))| {
+            let previous = previous_running.as_mut().and_then(Iterator::next);
             Ok(CostDay {
                 date: days_after(first, offset)?.to_string(),
                 api_equivalent_nano_usd: cost.0,
                 cumulative_nano_usd: total.0,
-                previous_cumulative_nano_usd: previous.0,
+                previous_cumulative_nano_usd: previous.map(|cost| cost.0),
             })
         })
         .collect()
@@ -332,8 +336,10 @@ fn budgets(
             let budget = stored.budget;
             // A merged project's budget follows the project it is merged into.
             let project = budget.project_id.and_then(|id| projects.effective(id));
-            let filters = project.map_or_else(Filters::new, |p| {
-                Filters::new().only(Dimension::Project, [Some(p.id.to_string())])
+            // One whose project is unknown must not become a budget for all usage.
+            let filters = budget.project_id.map_or_else(Filters::new, |id| {
+                let id = project.map_or(id, |p| p.id);
+                Filters::new().only(Dimension::Project, [Some(id.to_string())])
             });
             let cost = MonthCost::of(data, scope, frame, &filters)?;
             let limit = NanoUsd(budget.limit_nano_usd);
@@ -390,14 +396,14 @@ impl Grouped {
         }
     }
 
-    /// The change in cost from the previous period, by group.
-    fn waterfall(&self, data: &DataServices, scope: &Resolved) -> Result<Waterfall, ApiError> {
-        let previous = costs_by(
-            data,
-            scope,
-            scope.period.previous(),
-            self.labeller.group_by(),
-        )?;
+    /// The change in cost from the `before` period, by group.
+    fn waterfall(
+        &self,
+        data: &DataServices,
+        scope: &Resolved,
+        before: Period,
+    ) -> Result<Waterfall, ApiError> {
+        let previous = costs_by(data, scope, before, self.labeller.group_by())?;
         let change: Contributions<Vec<DimensionValue>> = contributions(
             self.current
                 .iter()
@@ -549,15 +555,23 @@ pub(crate) fn cost(
             .map(joined)
             .collect::<Result<Vec<_>, _>>()?;
         let waterfalls = thread::scope(|w| {
-            let parts: Vec<_> = WATERFALLS
-                .iter()
-                .filter_map(|(shown, _)| grouped.iter().find(|g| g.dimension == *shown))
-                .map(|g| w.spawn(|| g.waterfall(data, scope)))
+            // Without a comparison there is no change to explain.
+            let parts: Vec<_> = scope
+                .previous
+                .into_iter()
+                .flat_map(|before| WATERFALLS.iter().map(move |(shown, _)| (before, shown)))
+                .filter_map(|(before, shown)| {
+                    let group = grouped.iter().find(|g| g.dimension == *shown)?;
+                    Some(w.spawn(move || group.waterfall(data, scope, before)))
+                })
                 .collect();
             parts.into_iter().map(joined).collect::<Result<Vec<_>, _>>()
         })?;
         let scope_cost = RankBy::Cost.amount(&measures(totals));
-        let models = &grouped[0];
+        let models = grouped
+            .iter()
+            .find(|g| g.dimension == BreakdownDimension::Model)
+            .ok_or_else(|| internal(&"the cost breakdowns have no models"))?;
         let month = joined(month)?;
         Ok(Cost {
             kpis: kpis(
