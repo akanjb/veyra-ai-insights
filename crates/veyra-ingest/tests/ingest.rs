@@ -16,7 +16,10 @@ use std::time::{Duration, Instant};
 use veyra_analytics::dimension::Filters;
 use veyra_analytics::port::{BaseSumsQuery, BaseSumsReader};
 use veyra_analytics::sums::BaseSums;
-use veyra_domain::source::{DiscoveryEnv, SourceConnector};
+use veyra_domain::connector::Reading;
+use veyra_domain::source::{
+    ConnectorDescriptor, DiscoveryEnv, FileContext, ParsedRecords, SourceConnector,
+};
 use veyra_domain::time::UtcMillis;
 use veyra_ingest::{
     DEFAULT_CHUNK_BYTES, IngestContext, IngestWorker, ScanReport, WorkerConfig, discover, reprice,
@@ -71,6 +74,7 @@ impl Fixture {
             cancel: &self.cancel,
             chunk_bytes,
             throttle: None,
+            scratch: self.dir.path(),
         }
     }
 
@@ -410,8 +414,9 @@ fn worker(fixture: &Fixture, watch: bool, changes: mpsc::Sender<u64>) -> IngestW
     IngestWorker {
         store: Arc::new(Store::open(&fixture.dir.path().join("veyra.db")).unwrap()),
         registry: Arc::new(Registry::bundled().unwrap()),
-        connectors: veyra_connectors::all(),
+        connectors: veyra_connectors::all().into(),
         env: fixture.env(),
+        scratch: fixture.dir.path().join("snapshots"),
         config: WorkerConfig {
             periodic: Duration::from_hours(1),
             debounce: Duration::from_millis(100),
@@ -448,6 +453,65 @@ fn the_worker_picks_up_changes_without_being_asked() {
     fixture.append(SUBAGENT, &request_line("N", "2026-11-08T11:00:00.000Z"));
     assert_eq!(changes.recv_timeout(Duration::from_secs(30)).unwrap(), 1);
     handle.shutdown();
+}
+
+#[test]
+fn a_source_turned_off_during_a_scan_is_not_read_any_further() {
+    let fixture = Fixture::new().enabled();
+    let source = fixture.store.sources().unwrap().remove(0);
+    // As if the user turned it off just after the scan had listed the sources.
+    fixture
+        .store
+        .set_source_enabled(source.id, false, UtcMillis(2))
+        .unwrap();
+    let run = fixture.store.start_run("test", UtcMillis(2)).unwrap();
+    let context = fixture.context(DEFAULT_CHUNK_BYTES);
+    let report = scan_source(&context, &source, run).unwrap();
+    assert_eq!((report.inserted, report.files_read), (0, 0));
+    assert_eq!(fixture.totals().events, 0);
+}
+
+/// A connector whose parser has a defect.
+struct Defective(Box<dyn SourceConnector>);
+
+impl SourceConnector for Defective {
+    fn descriptor(&self) -> &ConnectorDescriptor {
+        self.0.descriptor()
+    }
+
+    fn default_roots(&self, env: &DiscoveryEnv) -> Vec<PathBuf> {
+        self.0.default_roots(env)
+    }
+
+    fn is_source_file(&self, relative: &Path) -> bool {
+        self.0.is_source_file(relative)
+    }
+
+    fn reading(&self, relative: &Path) -> Reading {
+        self.0.reading(relative)
+    }
+
+    fn parse(&self, _: &FileContext<'_>, _: &[u8]) -> ParsedRecords {
+        panic!("a defect in a parser")
+    }
+}
+
+#[test]
+fn a_panic_in_a_reader_fails_only_its_source() {
+    let mut fixture = Fixture::new().enabled();
+    let working = std::mem::take(&mut fixture.connectors);
+    fixture.connectors = working
+        .into_iter()
+        .map(|connector| Box::new(Defective(connector)) as Box<dyn SourceConnector>)
+        .collect();
+    assert_eq!(fixture.scan().inserted, 0, "the scan itself ends normally");
+    assert!(fixture.source().last_error.is_some());
+
+    // Nothing was marked as read, so a repaired parser reads everything.
+    fixture.connectors = veyra_connectors::all();
+    fixture.scan();
+    assert_fixture_totals(&fixture.totals(), 0);
+    assert_eq!(fixture.source().last_error, None);
 }
 
 /// Throughput budget (ADR-023): at least 35,000 events per second end to end on one

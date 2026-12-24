@@ -13,6 +13,7 @@ mod error;
 mod fs;
 mod http;
 mod import;
+mod listener;
 mod normalize;
 mod otlp;
 mod pipeline;
@@ -27,7 +28,7 @@ mod worker;
 
 pub use discovery::{discover, discovery_env};
 pub use error::IngestError;
-pub use fs::{FoundFile, ScopedFs};
+pub use fs::{FoundFile, ScopedFs, create_private_dir};
 pub use import::{ImportParts, Importer};
 pub use normalize::{NormalizeError, normalize, project_key};
 pub use pipeline::{DEFAULT_CHUNK_BYTES, IngestContext, ScanReport, scan_all, scan_source};

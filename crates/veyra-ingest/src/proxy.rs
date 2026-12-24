@@ -13,10 +13,9 @@
 //!   request in progress when the proxy is turned off is allowed to finish.
 
 use std::io::{self, BufReader, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::thread::JoinHandle;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use reqwest::blocking::{Client, Response};
@@ -29,6 +28,7 @@ use veyra_store::Store;
 
 use crate::ChangeListener;
 use crate::http::{Request, Status, read_request, write_response};
+use crate::listener::{LocalListener, Timed, accept, lock};
 use crate::push::{local_only, store_usage};
 
 /// The proxy's port, next to the OpenTelemetry receiver's.
@@ -37,7 +37,8 @@ pub const PROXY_PORT: u16 = 4320;
 const MAX_REQUEST: u64 = 64 * 1024 * 1024;
 /// Connections answered at once; further ones are told to retry.
 pub const MAX_CONNECTIONS: usize = 32;
-/// How long the client may take to send its request or to read each part of the reply.
+/// How long the client may take to send its whole request, and to read each part of the
+/// reply.
 const CLIENT_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long reaching a provider may take. Responses themselves may stream for minutes.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -72,8 +73,7 @@ pub struct ProxyParts {
 /// The capture proxy. Stopped until [`CaptureProxy::set_enabled`] turns it on.
 pub struct Proxy {
     shared: Arc<Shared>,
-    port: u16,
-    running: Mutex<Option<Running>>,
+    listener: LocalListener,
 }
 
 struct Shared {
@@ -95,14 +95,20 @@ struct Stats {
     failure: Option<String>,
 }
 
-struct Running {
-    address: SocketAddr,
-    stop: Arc<AtomicBool>,
-    thread: JoinHandle<()>,
+/// One of the [`MAX_CONNECTIONS`] places, free again when dropped, also after a panic.
+struct Place(Arc<Shared>);
+
+impl Place {
+    fn take(shared: &Arc<Shared>) -> Option<Self> {
+        let place = Self(Arc::clone(shared));
+        (shared.active.fetch_add(1, Ordering::AcqRel) < MAX_CONNECTIONS).then_some(place)
+    }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.active.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 impl Proxy {
@@ -119,83 +125,42 @@ impl Proxy {
                 active: AtomicUsize::new(0),
                 sequence: AtomicU64::new(0),
             }),
-            port,
-            running: Mutex::new(None),
-        }
-    }
-
-    fn start(&self, running: &mut Option<Running>) {
-        if running.is_some() {
-            return;
-        }
-        let result = TcpListener::bind((Ipv4Addr::LOCALHOST, self.port)).and_then(|listener| {
-            let address = listener.local_addr()?;
-            let stop = Arc::new(AtomicBool::new(false));
-            let (shared, flag) = (Arc::clone(&self.shared), Arc::clone(&stop));
-            let thread = std::thread::Builder::new()
-                .name("veyra-proxy".to_owned())
-                .spawn(move || serve(&listener, &shared, address.port(), &flag))?;
-            Ok(Running {
-                address,
-                stop,
-                thread,
-            })
-        });
-        lock(&self.shared.stats).error = match result {
-            Ok(started) => {
-                *running = Some(started);
-                None
-            }
-            Err(error) => Some(format!("Cannot listen on 127.0.0.1:{}: {error}", self.port)),
-        };
-    }
-
-    fn stop(running: &mut Option<Running>) {
-        if let Some(Running {
-            address,
-            stop,
-            thread,
-        }) = running.take()
-        {
-            stop.store(true, Ordering::Release);
-            // Wakes the blocking accept so the thread sees the flag.
-            let _ = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT);
-            let _ = thread.join();
+            listener: LocalListener::new(port),
         }
     }
 }
 
 impl CaptureProxy for Proxy {
     fn set_enabled(&self, enabled: bool) {
-        let mut running = lock(&self.running);
+        // Cleared first: the listener's thread may report an error of its own.
+        lock(&self.shared.stats).error = None;
         if enabled {
-            self.start(&mut running);
+            let shared = Arc::clone(&self.shared);
+            let started = self
+                .listener
+                .start("veyra-proxy", move |listener, port, stop| {
+                    serve(listener, &shared, port, stop);
+                });
+            if let Err(error) = started {
+                lock(&self.shared.stats).error = Some(error);
+            }
         } else {
-            Self::stop(&mut running);
-            lock(&self.shared.stats).error = None;
+            self.listener.stop();
         }
     }
 
     fn status(&self) -> ProxyStatus {
-        let running = lock(&self.running);
         let stats = lock(&self.shared.stats);
-        let port = running.as_ref().map_or(self.port, |r| r.address.port());
         ProxyStatus {
             // The thread ends early only when the HTTPS client could not be built.
-            listening: running.as_ref().is_some_and(|r| !r.thread.is_finished()),
-            endpoint: format!("http://127.0.0.1:{port}"),
+            listening: self.listener.is_listening(),
+            endpoint: self.listener.endpoint(),
             error: stats.error.clone(),
             relayed: stats.relayed,
             records: stats.records,
             last_relayed_at: stats.last_relayed_at,
             failure: stats.failure.clone(),
         }
-    }
-}
-
-impl Drop for Proxy {
-    fn drop(&mut self) {
-        Self::stop(&mut lock(&self.running));
     }
 }
 
@@ -221,30 +186,20 @@ fn serve(listener: &TcpListener, shared: &Arc<Shared>, port: u16, stop: &AtomicB
             return;
         }
     };
-    for stream in listener.incoming() {
-        if stop.load(Ordering::Acquire) {
-            break;
-        }
-        let Ok(mut stream) = stream else { continue };
-        if shared.active.fetch_add(1, Ordering::AcqRel) >= MAX_CONNECTIONS {
-            shared.active.fetch_sub(1, Ordering::AcqRel);
+    accept(listener, stop, |mut stream| {
+        let Some(place) = Place::take(shared) else {
             let _ = write_response(
                 &mut stream,
                 Status::new(503, "too many requests at once; try again"),
             );
-            continue;
-        }
-        let (own, own_client) = (Arc::clone(shared), client.clone());
-        let spawned = std::thread::Builder::new()
+            return;
+        };
+        let client = client.clone();
+        // When no thread can be started, the connection closes and its place is free again.
+        let _ = std::thread::Builder::new()
             .name("veyra-proxy-request".to_owned())
-            .spawn(move || {
-                relay(stream, &own, &own_client, port);
-                own.active.fetch_sub(1, Ordering::AcqRel);
-            });
-        if spawned.is_err() {
-            shared.active.fetch_sub(1, Ordering::AcqRel);
-        }
-    }
+            .spawn(move || relay(stream, &place.0, &client, port));
+    });
 }
 
 /// The route named by the first path segment, and the path after it.
@@ -276,9 +231,9 @@ fn forwarded_headers(request: &Request) -> HeaderMap {
 /// Answers one connection: checks the request, forwards it, relays the response and
 /// stores its usage.
 fn relay(mut stream: TcpStream, shared: &Shared, client: &Client, port: u16) {
-    let _ = stream.set_read_timeout(Some(CLIENT_TIMEOUT));
     let _ = stream.set_write_timeout(Some(CLIENT_TIMEOUT));
-    let request = match read_request(&mut BufReader::new(&stream), MAX_REQUEST) {
+    let mut reader = BufReader::new(Timed::new(&stream, CLIENT_TIMEOUT));
+    let request = match read_request(&mut reader, MAX_REQUEST) {
         Ok(request) => request,
         Err(status) => {
             let _ = write_response(&mut stream, status);

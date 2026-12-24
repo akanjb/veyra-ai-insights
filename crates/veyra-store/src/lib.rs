@@ -5,6 +5,7 @@
 //! (WAL mode). The store persists what it is given: pricing and normalisation happen
 //! upstream, and analytics derives metrics from the additive sums it returns.
 
+mod backups;
 mod billing;
 mod connection;
 mod deletion;
@@ -30,16 +31,17 @@ mod write;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Mutex, MutexGuard, TryLockError};
+use std::sync::{LockResult, Mutex, MutexGuard, TryLockError};
 
 use rusqlite::{Connection, Row, Transaction};
 use veyra_domain::source::PortError;
 
+pub use backups::{BackupFolder, apply_pending_restore};
 pub use error::StoreError;
 pub use migrations::LATEST_SCHEMA_VERSION;
 pub use reprice::StoredEvent;
 pub use sources::{RunStats, StoredCheckpoint};
-pub use storage::{KEPT_BACKUPS, Storage, apply_pending_restore};
+pub use storage::{KEPT_BACKUPS, KEPT_BEFORE_DELETION, Storage};
 pub use veyra_domain::source::SourceRecord;
 use write::Deleted;
 pub use write::{FileCheckpoint, IngestBatch, PricedEvent, WriteSummary};
@@ -137,7 +139,7 @@ impl Store {
         now: veyra_domain::time::UtcMillis,
     ) -> Result<WriteSummary, StoreError> {
         let summary = write::commit(
-            &mut *self.lock_writer()?,
+            &mut self.lock_writer(),
             events,
             tool_outcomes,
             checkpoint,
@@ -156,12 +158,13 @@ impl Store {
     /// Returns [`StoreError`] if the copy fails (for example, the file exists).
     pub fn backup_to(&self, destination: &Path) -> Result<(), StoreError> {
         let target = destination.to_string_lossy().into_owned();
-        self.lock_writer()?.execute("VACUUM INTO ?1", [target])?;
+        self.lock_writer().execute("VACUUM INTO ?1", [target])?;
         Ok(())
     }
 
-    fn lock_writer(&self) -> Result<MutexGuard<'_, Connection>, StoreError> {
-        self.writer.lock().map_err(|_| StoreError::Poisoned)
+    /// The writing connection, once no other write is running.
+    fn lock_writer(&self) -> MutexGuard<'_, Connection> {
+        recovered(&self.writer, self.writer.lock())
     }
 
     /// Every row of a query without parameters.
@@ -183,7 +186,7 @@ impl Store {
         &self,
         change: impl FnOnce(&Transaction<'_>) -> Result<T, PortError>,
     ) -> Result<T, PortError> {
-        let mut writer = self.lock_writer()?;
+        let mut writer = self.lock_writer();
         let transaction = writer.transaction().map_err(StoreError::from)?;
         let result = change(&transaction)?;
         transaction.commit().map_err(StoreError::from)?;
@@ -200,15 +203,61 @@ impl Store {
         let count = self.readers.len();
         let first = self.next_reader.fetch_add(1, Ordering::Relaxed) % count;
         for offset in 0..count {
-            match self.readers[(first + offset) % count].try_lock() {
-                Ok(reader) => return f(&reader),
+            let reader = &self.readers[(first + offset) % count];
+            match reader.try_lock() {
+                Ok(connection) => return f(&connection),
                 Err(TryLockError::WouldBlock) => {}
-                Err(TryLockError::Poisoned(_)) => return Err(StoreError::Poisoned),
+                Err(TryLockError::Poisoned(error)) => return f(&recovered(reader, Err(error))),
             }
         }
-        let reader = self.readers[first]
-            .lock()
-            .map_err(|_| StoreError::Poisoned)?;
-        f(&reader)
+        let reader = &self.readers[first];
+        f(&recovered(reader, reader.lock()))
+    }
+}
+
+/// The locked connection, also after a panic while it was in use. The panic left it
+/// usable: SQLite's own state is consistent, and what it had begun is rolled back.
+fn recovered<'c>(
+    connection: &'c Mutex<Connection>,
+    locked: LockResult<MutexGuard<'c, Connection>>,
+) -> MutexGuard<'c, Connection> {
+    locked.unwrap_or_else(|poisoned| {
+        connection.clear_poison();
+        let guard = poisoned.into_inner();
+        if !guard.is_autocommit() {
+            let _ = guard.execute_batch("ROLLBACK");
+        }
+        guard
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    use veyra_testkit::TempDir;
+
+    use super::Store;
+
+    #[test]
+    fn a_panic_during_a_write_leaves_the_store_usable() {
+        let dir = TempDir::new("store-panic");
+        let store = Store::open(&dir.path().join("panic.db")).unwrap();
+        let panicked = catch_unwind(AssertUnwindSafe(|| {
+            let writer = store.lock_writer();
+            writer
+                .execute_batch(
+                    "BEGIN; INSERT INTO settings (key, value_json, updated_at) VALUES ('half', '1', 1);",
+                )
+                .unwrap();
+            panic!("synthetic");
+        }));
+        assert!(panicked.is_err());
+        let writer = store.lock_writer();
+        assert!(writer.is_autocommit(), "what it had begun is undone");
+        let settings: i64 = writer
+            .query_row("SELECT COUNT(*) FROM settings", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(settings, 0);
     }
 }

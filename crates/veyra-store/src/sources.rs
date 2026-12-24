@@ -83,7 +83,7 @@ impl Store {
         root: &str,
         now: UtcMillis,
     ) -> Result<SourceRecord, StoreError> {
-        let writer = self.lock_writer()?;
+        let writer = self.lock_writer();
         writer.execute(
             "INSERT INTO sources (connector_id, root, discovered_at) VALUES (?1, ?2, ?3) \
              ON CONFLICT (connector_id, root) DO NOTHING",
@@ -166,6 +166,20 @@ impl Store {
         })
     }
 
+    /// Whether the user allows a source to be read. `false` when it does not exist.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database failure.
+    pub fn is_source_enabled(&self, id: i64) -> Result<bool, StoreError> {
+        self.with_reader(|connection| {
+            Ok(connection
+                .prepare_cached("SELECT enabled FROM sources WHERE id = ?1")?
+                .query_row([id], |row| row.get(0))
+                .optional()?
+                .unwrap_or(false))
+        })
+    }
+
     /// Enables or disables a source. Enabling records consent the first time.
     /// Returns `None` when the source does not exist.
     ///
@@ -177,7 +191,7 @@ impl Store {
         enabled: bool,
         now: UtcMillis,
     ) -> Result<Option<SourceRecord>, StoreError> {
-        let writer = self.lock_writer()?;
+        let writer = self.lock_writer();
         writer.execute(
             "UPDATE sources SET enabled = ?2, \
              consented_at = CASE WHEN ?2 = 1 THEN COALESCE(consented_at, ?3) ELSE consented_at END \
@@ -203,7 +217,7 @@ impl Store {
         now: UtcMillis,
         error: Option<&str>,
     ) -> Result<(), StoreError> {
-        self.lock_writer()?.execute(
+        self.lock_writer().execute(
             "UPDATE sources SET last_scan_at = ?2, last_error = ?3, \
              last_success_at = CASE WHEN ?3 IS NULL THEN ?2 ELSE last_success_at END WHERE id = ?1",
             params![id, now.0, error],
@@ -268,7 +282,7 @@ impl Store {
         source_id: i64,
         present: &HashSet<String>,
     ) -> Result<usize, StoreError> {
-        let mut writer = self.lock_writer()?;
+        let mut writer = self.lock_writer();
         let transaction = writer.transaction()?;
         let tracked: Vec<String> = transaction
             .prepare("SELECT path FROM source_files WHERE source_id = ?1 AND state = 'active'")?
@@ -290,7 +304,7 @@ impl Store {
     /// # Errors
     /// Returns [`StoreError`] on database failure.
     pub fn start_run(&self, trigger: &str, now: UtcMillis) -> Result<i64, StoreError> {
-        let writer = self.lock_writer()?;
+        let writer = self.lock_writer();
         writer.execute(
             "INSERT INTO ingest_runs (trigger, started_at) VALUES (?1, ?2)",
             params![trigger, now.0],
@@ -298,7 +312,8 @@ impl Store {
         Ok(writer.last_insert_rowid())
     }
 
-    /// Completes an ingest run record.
+    /// Completes an ingest run record. A run that found nothing new and no problem leaves
+    /// no record: there can be one every few seconds.
     ///
     /// # Errors
     /// Returns [`StoreError`] on database failure or out-of-range totals.
@@ -309,7 +324,12 @@ impl Store {
         outcome: &str,
         now: UtcMillis,
     ) -> Result<(), StoreError> {
-        self.lock_writer()?.execute(
+        if outcome == "ok" && stats.files_read == 0 && stats.issues == 0 {
+            self.lock_writer()
+                .execute("DELETE FROM ingest_runs WHERE id = ?1", [run_id])?;
+            return Ok(());
+        }
+        self.lock_writer().execute(
             "UPDATE ingest_runs SET finished_at = ?2, files_read = ?3, lines_read = ?4, \
              events_inserted = ?5, events_updated = ?6, events_unchanged = ?7, issues = ?8, \
              outcome = ?9 WHERE id = ?1",
@@ -328,6 +348,16 @@ impl Store {
         Ok(())
     }
 
+    /// Deletes the records of runs started before `before`, with their issues.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database failure.
+    pub fn prune_runs(&self, before: UtcMillis) -> Result<usize, StoreError> {
+        Ok(self
+            .lock_writer()
+            .execute("DELETE FROM ingest_runs WHERE started_at < ?1", [before.0])?)
+    }
+
     /// Adds parse issues of one file to a run (counted per kind; no content stored).
     ///
     /// # Errors
@@ -342,7 +372,7 @@ impl Store {
         if issues.is_empty() {
             return Ok(());
         }
-        let mut writer = self.lock_writer()?;
+        let mut writer = self.lock_writer();
         let transaction = writer.transaction()?;
         {
             let mut upsert = transaction.prepare_cached(

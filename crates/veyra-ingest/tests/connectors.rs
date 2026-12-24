@@ -70,6 +70,7 @@ impl Fixture {
             cancel: &self.cancel,
             chunk_bytes: DEFAULT_CHUNK_BYTES,
             throttle: None,
+            scratch: self.dir.path(),
         };
         scan_all(&context, "manual").unwrap()
     }

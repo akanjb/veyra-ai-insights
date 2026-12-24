@@ -13,6 +13,7 @@ mod export;
 mod names;
 mod scope;
 mod shell;
+mod start;
 mod views;
 
 pub use api::{AnalyticsReader, Api, AppMetadata, DataServices};
@@ -21,3 +22,4 @@ pub use error::ApiError;
 pub use export::FileSaver;
 pub use names::DisplayNames;
 pub use shell::{AppControl, FilePicker};
+pub use start::{Recovery, StartFailure};

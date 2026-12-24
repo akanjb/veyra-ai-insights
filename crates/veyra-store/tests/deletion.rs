@@ -7,6 +7,7 @@ mod support;
 
 use std::sync::Arc;
 
+use veyra_domain::audit::{AuditAction, AuditActor, AuditEntry, AuditLog};
 use veyra_domain::identity::ConnectorId;
 use veyra_domain::storage::{DeletionChanged, DeletionScope, StorageRepository};
 use veyra_domain::time::UtcMillis;
@@ -46,6 +47,16 @@ fn stored(dir: &TempDb) -> (Arc<Store>, Storage) {
     (store, storage)
 }
 
+/// The record of a deletion.
+fn entry() -> AuditEntry {
+    AuditEntry {
+        at: UtcMillis(NOV_8),
+        actor: AuditActor::User,
+        action: AuditAction::Delete,
+        detail: "synthetic".to_owned(),
+    }
+}
+
 #[test]
 fn deletes_only_the_events_in_scope_and_their_summaries() {
     let dir = TempDb::new();
@@ -59,7 +70,7 @@ fn deletes_only_the_events_in_scope_and_their_summaries() {
     assert_eq!(preview.events, 1);
     assert_eq!(preview.first_event_at, Some(UtcMillis(NOV_8)));
 
-    storage.delete_events(&first_day, 1).unwrap();
+    storage.delete_events(&first_day, 1, &entry()).unwrap();
     assert_eq!(storage.deletion_preview(&first_day).unwrap().events, 0);
     // The summaries the pages read agree with the events left.
     let footprint = storage.footprint().unwrap();
@@ -68,7 +79,7 @@ fn deletes_only_the_events_in_scope_and_their_summaries() {
 
     let everything = DeletionScope::default();
     assert_eq!(storage.deletion_preview(&everything).unwrap().events, 3);
-    storage.delete_events(&everything, 3).unwrap();
+    storage.delete_events(&everything, 3, &entry()).unwrap();
     let footprint = storage.footprint().unwrap();
     assert_eq!((footprint.events, footprint.first_event_at), (0, None));
 }
@@ -89,7 +100,7 @@ fn open_bounds_widen_the_scope() {
         connector: Some("two".to_owned()),
         ..DeletionScope::default()
     };
-    storage.delete_events(&connector_two, 2).unwrap();
+    storage.delete_events(&connector_two, 2, &entry()).unwrap();
     assert_eq!(storage.footprint().unwrap().events, 2);
 }
 
@@ -103,7 +114,7 @@ fn deleted_events_stay_deleted_when_read_again() {
         connector: Some("one".to_owned()),
         ..DeletionScope::default()
     };
-    storage.delete_events(&one, 2).unwrap();
+    storage.delete_events(&one, 2, &entry()).unwrap();
 
     let mut again = STORED.to_vec();
     again.push(("e", "one", NOV_8 + DAY));
@@ -125,11 +136,11 @@ fn deleted_events_stay_deleted_when_read_again() {
 }
 
 #[test]
-fn nothing_is_deleted_when_the_count_is_not_the_one_confirmed() {
+fn a_deletion_and_its_record_happen_together_or_not_at_all() {
     let dir = TempDb::new();
-    let (_, storage) = stored(&dir);
+    let (store, storage) = stored(&dir);
     let error = storage
-        .delete_events(&DeletionScope::default(), 3)
+        .delete_events(&DeletionScope::default(), 3, &entry())
         .unwrap_err();
     assert_eq!(
         error.downcast_ref::<DeletionChanged>(),
@@ -139,4 +150,10 @@ fn nothing_is_deleted_when_the_count_is_not_the_one_confirmed() {
         })
     );
     assert_eq!(storage.footprint().unwrap().events, 4);
+    assert_eq!(store.audit_entries(5).unwrap(), []);
+
+    storage
+        .delete_events(&DeletionScope::default(), 4, &entry())
+        .unwrap();
+    assert_eq!(store.audit_entries(5).unwrap(), [entry()]);
 }

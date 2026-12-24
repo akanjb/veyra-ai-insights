@@ -1,7 +1,7 @@
 # 0033. Storage page, daily backups and restore at start
 
 - **Status:** Accepted
-- **Date:** 2026-11-12
+- **Date:** 2026-11-12, amended 2026-12-24 (backups before deletions, recovery, one running copy)
 
 ## Context
 
@@ -22,8 +22,8 @@ The database cannot be swapped while Veyra runs. The writer, four readers and th
    - **Events per month** come from the analytics engine in the user's time zone and stand in for growth. Veyra keeps no history of its file size.
 
 2. **Backups.**
-   - **Location and names:** a backup is a `VACUUM INTO` copy in the `backups` folder beside the database, named `veyra-<UTC milliseconds>.db`. It is written under a temporary name and then renamed, so a listed backup is always complete.
-   - **Retention:** the newest 7 are kept; older ones are deleted by exact name.
+   - **Location and names:** a backup is a `VACUUM INTO` copy in the `backups` folder beside the database, named `veyra-<UTC milliseconds>.db`. It is written under a temporary name and then renamed, so a listed backup is always complete. What an interrupted backup left is deleted before the next one.
+   - **Retention:** the newest 7 are kept; older ones are deleted by exact name. Backups taken before a deletion of stored usage are named `veyra-<UTC milliseconds>-before-deletion.db` and counted apart: the newest 3 are kept. A few deletions in a row therefore cannot push out the daily backups that still hold the deleted usage.
    - **Schedule:** a background thread takes a backup when the newest is more than a day old. It first runs ten minutes after start, so the startup scan comes first, then checks hourly. "Back up now" takes one at once.
 
 3. **Names from the dashboard are checked.** A restore names a backup. The name must match the pattern exactly, without separators, and the file must exist in the backup folder, so a request can never reach another path.
@@ -31,7 +31,14 @@ The database cannot be swapped while Veyra runs. The writer, four readers and th
 4. **Restore is staged and applied at start.**
    - **Preview:** `preview_restore` opens the backup read-only. It refuses a schema newer than this build, and shows the backup's events and date range beside the events stored now.
    - **Restore:** `restore_backup` checks the backup the same way, copies it beside the database as `veyra.db.restore`, records the restore in the audit log and asks the shell to restart.
-   - **At start:** before opening the database, the shell calls `apply_pending_restore`. It folds the old write-ahead log into the old file, keeps that file as `veyra.db.replaced` until the next restore, removes the old log files and moves the restore into place. Migrations then bring an older backup up to date.
+   - **At start:** before opening the database, the shell calls `apply_pending_restore`. It folds the old write-ahead log into the old file, keeps that file as `veyra.db.replaced` until the next restore, removes the old log files and moves the restore into place. When a step fails, the files are moved back and the start is reported as failed. Migrations then bring an older backup up to date.
+   - **Audit log:** it continues across a restore. The entries of the replaced database, including the one of the restore, are copied into the restored one.
+
+5. **A database that cannot be opened does not leave the user stuck.** Listing and restoring backups work on files alone, so they are available when the database does not open. The window then shows why (another copy is running, a newer version wrote the file, the file is damaged, or something else), a reference that leads to the log, and the backups to restore. "Start with an empty database" renames the unusable file, never deletes it; usage is then read again from the enabled sources.
+
+6. **One running copy per database.** Veyra holds an operating-system lock on `veyra.lock` in its data folder until it ends. A second copy reports that Veyra is already running and opens nothing. The system releases the lock when a process ends, however it ends.
+
+7. **Starting does not block the window.** The database is opened, migrated and restored on a thread of its own, and commands run outside the thread that draws the window.
 
 ## Alternatives considered
 

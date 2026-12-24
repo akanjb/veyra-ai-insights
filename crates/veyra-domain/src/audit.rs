@@ -26,6 +26,14 @@ pub enum AuditAction {
     Delete,
     /// Usage was read from a data export the user chose.
     Import,
+    /// A source was allowed to be read, or no longer.
+    Source,
+    /// The receiver or the capture proxy was turned on or off.
+    Capture,
+    /// A billing entry or a budget was changed.
+    Billing,
+    /// A project was renamed, merged or separated again.
+    Project,
 }
 
 impl AuditAction {
@@ -37,6 +45,10 @@ impl AuditAction {
             Self::Restore => "restore",
             Self::Delete => "delete",
             Self::Import => "import",
+            Self::Source => "source",
+            Self::Capture => "capture",
+            Self::Billing => "billing",
+            Self::Project => "project",
         }
     }
 
@@ -48,6 +60,10 @@ impl AuditAction {
             "restore" => Some(Self::Restore),
             "delete" => Some(Self::Delete),
             "import" => Some(Self::Import),
+            "source" => Some(Self::Source),
+            "capture" => Some(Self::Capture),
+            "billing" => Some(Self::Billing),
+            "project" => Some(Self::Project),
             _ => None,
         }
     }

@@ -4150,6 +4150,7 @@ version = "0.1.0"
 dependencies = [
  "getrandom 0.3.4",
  "jiff",
+ "log",
  "rust_xlsxwriter",
  "serde",
  "serde_json",
@@ -4190,6 +4191,8 @@ dependencies = [
 name = "veyra-desktop"
 version = "0.1.0"
 dependencies = [
+ "jiff",
+ "log",
  "serde_json",
  "tauri",
  "tauri-build",
@@ -4213,6 +4216,7 @@ dependencies = [
 name = "veyra-ingest"
 version = "0.1.0"
 dependencies = [
+ "log",
  "notify",
  "reqwest",
  "rusqlite",
@@ -4254,11 +4258,13 @@ name = "veyra-store"
 version = "0.1.0"
 dependencies = [
  "jiff",
+ "log",
  "rusqlite",
  "thiserror 2.0.21",
  "veyra-analytics",
  "veyra-domain",
  "veyra-registry",
+ "veyra-testkit",
 ]
 
 [[package]]

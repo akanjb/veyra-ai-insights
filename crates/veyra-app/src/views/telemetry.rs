@@ -45,6 +45,6 @@ pub fn set(data: &DataServices, on: bool) -> Result<TelemetryReceiverInfo, ApiEr
 pub fn restore(data: &DataServices) {
     match enabled(data) {
         Ok(on) => data.telemetry.set_enabled(on),
-        Err(error) => eprintln!("veyra: cannot read the receiver setting: {error}"),
+        Err(error) => log::error!("cannot read the receiver setting: {error}"),
     }
 }

@@ -125,6 +125,8 @@ Veyra answers the questions no single tool can:
 | CSV / JSON / XLSX reports with presets, redaction (hashed names, no paths) and an audit log | **Available** |
 | Storage page: sizes, daily rotating backups, restore at the next start | **Available** |
 | Deleting stored usage by application and date range, after an automatic backup | **Available** |
+| Recovery at start: when the database cannot be opened, Veyra says why and offers the backups or an empty database | **Available** |
+| Local problem log (two files of 1 MiB at most, no names, paths or usage), copied with the version and system for a problem report | **Available** |
 | What-if repricing: what a period would have cost on another model | **Available** |
 | Opt-in local OpenTelemetry receiver (Claude Code), with refusal diagnostics ([ADR-038](docs/adr/0038-local-opentelemetry-receiver.md)) | **Available** |
 | Opt-in local capture proxy for the OpenAI, Anthropic, Gemini and OpenRouter APIs ([ADR-039](docs/adr/0039-local-capture-proxy.md)) | **Available** |
@@ -132,7 +134,7 @@ Veyra answers the questions no single tool can:
 | Importing Claude.ai and Gemini app data exports | Planned |
 | Billing pullers: Anthropic and OpenAI admin APIs, OpenRouter activity | Planned |
 | Quotas & Limits (Claude statusline, Codex rate limits), deterministic Optimization recommendations | Planned (M7) |
-| Retention policy, remaining settings (time zone, week start, pricing overrides), diagnostic bundle | Planned (M6) |
+| Retention policy, remaining settings (time zone, week start, pricing overrides) | Planned (M6) |
 | Installers, opt-in updater, checksums and SBOMs | Planned (M8) |
 | Optional self-hosted organisation hub | Planned (M10) |
 

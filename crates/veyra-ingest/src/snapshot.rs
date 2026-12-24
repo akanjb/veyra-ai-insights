@@ -16,6 +16,10 @@ use serde_json::{Map, Value};
 use veyra_domain::connector::DatabaseQuery;
 
 use crate::IngestError;
+use crate::fs::create_private_dir;
+
+/// How the folder of each snapshot starts.
+const PREFIX: &str = "veyra-snapshot-";
 
 /// Every row of every applicable query, one JSON object line per row (column name to
 /// value; binary columns are left out).
@@ -23,11 +27,7 @@ use crate::IngestError;
 /// # Errors
 /// Returns [`IngestError::Snapshot`] when the database cannot be opened, copied or
 /// queried.
-pub fn database_rows(path: &Path, queries: &[DatabaseQuery]) -> Result<Vec<u8>, IngestError> {
-    database_rows_in(path, queries, &std::env::temp_dir())
-}
-
-fn database_rows_in(
+pub fn database_rows(
     path: &Path,
     queries: &[DatabaseQuery],
     scratch: &Path,
@@ -36,7 +36,9 @@ fn database_rows_in(
         path: path.into(),
         message: error.to_string(),
     };
-    let dir = SnapshotDir::create(scratch).map_err(IngestError::io(scratch))?;
+    let dir = create_private_dir(scratch)
+        .and_then(|()| SnapshotDir::create(scratch))
+        .map_err(IngestError::io(scratch))?;
     let snapshot = copy(path, &dir.path().join("snapshot.db")).map_err(failed)?;
     let mut out = Vec::new();
     for query in queries {
@@ -110,13 +112,28 @@ fn json_value(value: ValueRef<'_>) -> Option<Value> {
 }
 
 /// A private directory for one snapshot, removed with its contents when dropped.
+/// Deletes snapshots that an earlier process left in `scratch`, Veyra's own folder, when it
+/// ended without cleaning up. No other process may be using the folder.
+pub fn remove_leftovers(scratch: &Path) {
+    let Ok(entries) = std::fs::read_dir(scratch) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(PREFIX)
+            && let Err(error) = std::fs::remove_dir_all(entry.path())
+        {
+            log::warn!("cannot delete an old database snapshot: {error}");
+        }
+    }
+}
+
 struct SnapshotDir(PathBuf);
 
 impl SnapshotDir {
     fn create(parent: &Path) -> std::io::Result<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let name = format!(
-            "veyra-snapshot-{}-{}",
+            "{PREFIX}{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         );

@@ -54,7 +54,7 @@ fn a_backup_is_previewed_then_restored_on_restart() {
         .unwrap();
     assert_eq!(preview.backup, backup);
     assert_eq!(preview.events, 4);
-    assert_eq!(preview.current_events, 4);
+    assert_eq!(preview.current_events, Some(4));
     assert_eq!(
         restarts.load(Ordering::Relaxed),
         0,

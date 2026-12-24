@@ -62,5 +62,7 @@ test("deleting usage asks for exactly the events it counted", async ({ page }) =
   await page.clock.resume();
   await expect(dialog.getByRole("status")).toHaveText(`Deleted ${events} events.`);
   await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByText(/stored events deleted after a backup/)).toBeVisible();
+  await expect(page.getByText("Before a deletion")).toBeVisible();
   await expect(count).toHaveText("Nothing stored matches.");
 });

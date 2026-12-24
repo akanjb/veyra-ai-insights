@@ -2,6 +2,7 @@
 //! own; every metric comes from the analytics crate.
 
 pub(crate) mod activity;
+pub(crate) mod audit;
 pub(crate) mod billing;
 pub(crate) mod cache;
 pub(crate) mod capture;

@@ -10,11 +10,13 @@ use std::collections::BTreeSet;
 
 use rusqlite::types::Value;
 use rusqlite::{Connection, params_from_iter};
+use veyra_domain::audit::AuditEntry;
 use veyra_domain::source::PortError;
 use veyra_domain::storage::{BackupContents, DeletionChanged, DeletionScope};
 use veyra_domain::time::UtcMillis;
 
 use crate::fingerprint::key_hash;
+use crate::settings::insert_entry;
 use crate::{Store, StoreError, rollup};
 
 /// The `WHERE` clause selecting the events of `scope`, and its parameters. Bounds are
@@ -85,11 +87,12 @@ impl Store {
     }
 
     /// Deletes the events `scope` covers, if there are `expected` of them, and rebuilds
-    /// their buckets.
+    /// their buckets. The audit entry is part of the same transaction.
     pub(crate) fn delete_events(
         &self,
         scope: &DeletionScope,
         expected: u64,
+        entry: &AuditEntry,
     ) -> Result<(), PortError> {
         self.change(|transaction| {
             let found = preview(transaction, scope)?.events;
@@ -116,6 +119,7 @@ impl Store {
                 )
                 .map_err(StoreError::from)?;
             rollup::rebuild(transaction, &buckets)?;
+            insert_entry(transaction, entry)?;
             Ok(())
         })
     }

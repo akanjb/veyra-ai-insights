@@ -6,8 +6,10 @@
 mod commands;
 mod data;
 mod files;
+mod instance;
+mod logging;
 
-use tauri::{Context, PackageInfo, Runtime};
+use tauri::{Context, Manager, PackageInfo, RunEvent, Runtime};
 use veyra_app::dto::BuildProfile;
 use veyra_app::{Api, AppMetadata};
 
@@ -38,7 +40,13 @@ pub fn run() -> Result<(), tauri::Error> {
             data::start(app.handle());
             Ok(())
         })
-        .run(context)
+        .build(context)?
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                app.state::<Api>().shut_down();
+            }
+        });
+    Ok(())
 }
 
 fn app_metadata(info: &PackageInfo) -> AppMetadata {

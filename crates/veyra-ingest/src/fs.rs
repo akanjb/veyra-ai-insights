@@ -26,6 +26,21 @@ const DENIED_NAMES: [&str; 8] = [
     ".env",
 ];
 
+/// Creates a folder that only the user can enter, with any missing parents, or closes an
+/// existing one to others. On Windows the folders of a user's profile already are.
+///
+/// # Errors
+/// The I/O error when the folder cannot be created or closed.
+pub fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
 /// A file found under a source root.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoundFile {

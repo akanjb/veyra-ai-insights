@@ -11,4 +11,8 @@ name: string,
 /**
  * UTC epoch milliseconds.
  */
-createdAt: number, bytes: number, };
+createdAt: number, bytes: number, 
+/**
+ * Taken just before stored usage was deleted, rather than daily or on request.
+ */
+beforeDeletion: boolean, };

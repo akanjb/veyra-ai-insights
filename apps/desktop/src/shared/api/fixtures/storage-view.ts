@@ -3,6 +3,7 @@
  * commands. Sizes are illustrative; the core measures the real database.
  */
 import type {
+  AuditedAction,
   BackupInfo,
   DeletePreview,
   PreviewDeleteRequest,
@@ -18,6 +19,16 @@ const BYTES_PER_EVENT = 900;
 
 export class FixtureStorage {
   private backups: BackupInfo[] = [];
+  private readonly log: AuditedAction[] = [];
+
+  list(): BackupInfo[] {
+    return this.backups;
+  }
+
+  /** Records something in the audit log. */
+  note(detail: string): void {
+    this.log.unshift({ at: Date.now(), detail });
+  }
 
   overview(flat: readonly Flat[], timeZone: string): StorageOverview {
     const times = flat.map((f) => f.event.at).sort((a, b) => a - b);
@@ -41,14 +52,16 @@ export class FixtureStorage {
       months: [...counts].map(([month, n]) => ({ month, events: n })),
       backups: this.backups,
       keptBackups: KEPT,
+      auditLog: this.log,
     };
   }
 
-  create(flat: readonly Flat[], now: number): BackupInfo {
+  create(flat: readonly Flat[], now: number, beforeDeletion = false): BackupInfo {
     const backup = {
       name: `veyra-${String(now)}.db`,
       createdAt: now,
       bytes: flat.length * BYTES_PER_EVENT,
+      beforeDeletion,
     };
     this.backups = [backup, ...this.backups].slice(0, KEPT);
     return backup;

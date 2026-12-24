@@ -17,6 +17,7 @@ mod pricing;
 mod projects;
 mod sessions;
 mod sources;
+mod start;
 mod storage;
 mod telemetry;
 mod tools;
@@ -64,10 +65,14 @@ pub use sources::{
     Capability, DataChanged, IssueCount, ListSourcesRequest, RescanAccepted, RescanRequest,
     SetSourceEnabledRequest, SourceList, SourceSummary, SupportLevel,
 };
+pub use start::{
+    Diagnostics, DiagnosticsRequest, FreshStart, FreshStartRequest, StartPhase, StartProblem,
+    StartStatus, StartStatusRequest,
+};
 pub use storage::{
-    BackupInfo, CreateBackupRequest, DataDeleted, DeleteDataRequest, DeletePreview, MonthEvents,
-    PreviewDeleteRequest, RestorePreview, RestoreRequest, RestoreScheduled, StorageOverview,
-    StorageRequest, TableBytes,
+    AuditedAction, BackupInfo, CreateBackupRequest, DataDeleted, DeleteDataRequest, DeletePreview,
+    MonthEvents, PreviewDeleteRequest, RestorePreview, RestoreRequest, RestoreScheduled,
+    StorageOverview, StorageRequest, TableBytes,
 };
 pub use telemetry::{SetTelemetryReceiverRequest, TelemetryReceiverInfo, TelemetryReceiverRequest};
 pub use tools::{

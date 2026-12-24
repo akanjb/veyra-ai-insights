@@ -656,9 +656,18 @@ mod ingestion {
         db.store
             .record_issues(run, source.id, "p/s.jsonl", &[issue, issue])
             .unwrap();
+        let with_issues = RunStats {
+            issues: 2,
+            ..RunStats::default()
+        };
+        db.store.finish_run(run, with_issues, "ok", now()).unwrap();
+        // A run that found nothing new leaves no record.
+        let idle = db.store.start_run("test", now()).unwrap();
         db.store
-            .finish_run(run, RunStats::default(), "ok", now())
+            .finish_run(idle, RunStats::default(), "ok", now())
             .unwrap();
+        assert_eq!(db.store.prune_runs(now()).unwrap(), 0, "not old enough");
+        assert_eq!(db.store.prune_runs(UtcMillis(now().0 + 1)).unwrap(), 1);
     }
 }
 

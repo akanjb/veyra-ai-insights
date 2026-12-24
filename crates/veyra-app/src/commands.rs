@@ -13,6 +13,9 @@ macro_rules! for_each_command {
     ($callback:ident) => {
         $callback! {
             get_app_info($crate::dto::AppInfoRequest) -> $crate::dto::AppInfo;
+            get_start_status($crate::dto::StartStatusRequest) -> $crate::dto::StartStatus;
+            start_fresh($crate::dto::FreshStartRequest) -> $crate::dto::FreshStart;
+            get_diagnostics($crate::dto::DiagnosticsRequest) -> $crate::dto::Diagnostics;
             list_sources($crate::dto::ListSourcesRequest) -> $crate::dto::SourceList;
             set_source_enabled($crate::dto::SetSourceEnabledRequest) -> $crate::dto::SourceSummary;
             request_rescan($crate::dto::RescanRequest) -> $crate::dto::RescanAccepted;

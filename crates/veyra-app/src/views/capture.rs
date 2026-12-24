@@ -60,6 +60,6 @@ pub fn set(data: &DataServices, on: bool) -> Result<CaptureProxyInfo, ApiError> 
 pub fn restore(data: &DataServices) {
     match enabled(data) {
         Ok(on) => data.proxy.set_enabled(on),
-        Err(error) => eprintln!("veyra: cannot read the capture proxy setting: {error}"),
+        Err(error) => log::error!("cannot read the capture proxy setting: {error}"),
     }
 }

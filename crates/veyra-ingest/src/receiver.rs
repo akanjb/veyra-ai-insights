@@ -10,10 +10,9 @@
 //!   the same natural keys, so a request seen both ways is stored once.
 
 use std::io::BufReader;
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::thread::JoinHandle;
+use std::net::TcpStream;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use veyra_domain::source::SourceConnector;
@@ -23,7 +22,8 @@ use veyra_registry::Registry;
 use veyra_store::{Store, StoreError};
 
 use crate::ChangeListener;
-use crate::http::{MAX_BODY, Request, Status, read_request, write_response};
+use crate::http::{MAX_BODY, Request, Status, read_body, read_head, write_response};
+use crate::listener::{LocalListener, Timed, accept, lock};
 use crate::otlp::decode_logs;
 use crate::push::{local_only, store_usage};
 
@@ -31,7 +31,9 @@ use crate::push::{local_only, store_usage};
 pub const DEFAULT_PORT: u16 = 4318;
 /// The OTLP/HTTP path of log exports.
 const LOGS_PATH: &str = "/v1/logs";
-/// How long a connection may take to send its request or read the response.
+/// What the paths of all OTLP/HTTP exports start with.
+const OTLP_PATHS: &str = "/v1/";
+/// How long a connection may take to send its whole request, and then to read the response.
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Everything the receiver needs to turn records into stored usage.
@@ -45,9 +47,7 @@ pub struct ReceiverParts {
 /// The receiver; dropping it stops listening.
 pub struct Receiver {
     shared: Arc<Shared>,
-    /// The port asked for; 0 lets the system choose one (tests).
-    port: u16,
-    running: Mutex<Option<Running>>,
+    listener: LocalListener,
 }
 
 struct Shared {
@@ -67,18 +67,8 @@ struct Stats {
     refusal: Option<String>,
 }
 
-struct Running {
-    address: SocketAddr,
-    stop: Arc<AtomicBool>,
-    thread: JoinHandle<()>,
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 impl Receiver {
-    /// A stopped receiver for `port`.
+    /// A stopped receiver for `port`; 0 lets the system choose one (tests).
     #[must_use]
     pub fn new(parts: ReceiverParts, port: u16) -> Self {
         Self {
@@ -89,70 +79,40 @@ impl Receiver {
                 on_change: Mutex::new(parts.on_change),
                 stats: Mutex::new(Stats::default()),
             }),
-            port,
-            running: Mutex::new(None),
-        }
-    }
-
-    fn start(&self, running: &mut Option<Running>) {
-        if running.is_some() {
-            return;
-        }
-        let result = TcpListener::bind((Ipv4Addr::LOCALHOST, self.port)).and_then(|listener| {
-            let address = listener.local_addr()?;
-            let stop = Arc::new(AtomicBool::new(false));
-            let (shared, flag) = (Arc::clone(&self.shared), Arc::clone(&stop));
-            let thread = std::thread::Builder::new()
-                .name("veyra-otlp".to_owned())
-                .spawn(move || serve(&listener, &shared, address.port(), &flag))?;
-            Ok(Running {
-                address,
-                stop,
-                thread,
-            })
-        });
-        lock(&self.shared.stats).error = match result {
-            Ok(started) => {
-                *running = Some(started);
-                None
-            }
-            Err(error) => Some(format!("Cannot listen on 127.0.0.1:{}: {error}", self.port)),
-        };
-    }
-
-    fn stop(running: &mut Option<Running>) {
-        if let Some(Running {
-            address,
-            stop,
-            thread,
-        }) = running.take()
-        {
-            stop.store(true, Ordering::Release);
-            // Wakes the blocking accept so the thread sees the flag.
-            let _ = TcpStream::connect_timeout(&address, IO_TIMEOUT);
-            let _ = thread.join();
+            listener: LocalListener::new(port),
         }
     }
 }
 
 impl TelemetryReceiver for Receiver {
     fn set_enabled(&self, enabled: bool) {
-        let mut running = lock(&self.running);
-        if enabled {
-            self.start(&mut running);
+        let error = if enabled {
+            let shared = Arc::clone(&self.shared);
+            self.listener
+                .start("veyra-otlp", move |listener, port, stop| {
+                    // Connections are answered one at a time.
+                    accept(listener, stop, |stream| {
+                        // A request that makes it panic must not end the listening.
+                        let handled =
+                            catch_unwind(AssertUnwindSafe(|| handle(stream, &shared, port)));
+                        if handled.is_err() {
+                            log::error!("a telemetry export could not be handled");
+                        }
+                    });
+                })
+                .err()
         } else {
-            Self::stop(&mut running);
-            lock(&self.shared.stats).error = None;
-        }
+            self.listener.stop();
+            None
+        };
+        lock(&self.shared.stats).error = error;
     }
 
     fn status(&self) -> ReceiverStatus {
-        let running = lock(&self.running);
         let stats = lock(&self.shared.stats);
-        let port = running.as_ref().map_or(self.port, |r| r.address.port());
         ReceiverStatus {
-            listening: running.is_some(),
-            endpoint: format!("http://127.0.0.1:{port}"),
+            listening: self.listener.is_listening(),
+            endpoint: self.listener.endpoint(),
             error: stats.error.clone(),
             exports: stats.exports,
             records: stats.records,
@@ -162,32 +122,27 @@ impl TelemetryReceiver for Receiver {
     }
 }
 
-impl Drop for Receiver {
-    fn drop(&mut self) {
-        Self::stop(&mut lock(&self.running));
-    }
-}
-
-/// Answers connections one at a time until `stop` is set.
-fn serve(listener: &TcpListener, shared: &Shared, port: u16, stop: &AtomicBool) {
-    for stream in listener.incoming() {
-        if stop.load(Ordering::Acquire) {
-            break;
-        }
-        if let Ok(stream) = stream {
-            handle(stream, shared, port);
-        }
-    }
-}
-
 fn handle(mut stream: TcpStream, shared: &Shared, port: u16) {
-    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
-    let status = match read_request(&mut BufReader::new(&stream), MAX_BODY) {
-        Ok(request) => respond(&request, shared, port),
+    let mut reader = BufReader::new(Timed::new(&stream, IO_TIMEOUT));
+    let status = match read_head(&mut reader) {
+        Ok(mut request) => {
+            let status = match read_body(&mut reader, &request, MAX_BODY) {
+                Ok(body) => {
+                    request.body = body;
+                    respond(&request, shared, port)
+                }
+                Err(status) => status,
+            };
+            // Anything on this computer can knock on the port. Only what a tool that
+            // exports telemetry sent says something about that tool's settings.
+            if request.path.starts_with(OTLP_PATHS) {
+                shared.note(status);
+            }
+            status
+        }
         Err(status) => status,
     };
-    shared.note(status);
     let _ = write_response(&mut stream, status);
 }
 

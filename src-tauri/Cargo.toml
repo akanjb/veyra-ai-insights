@@ -17,6 +17,8 @@ tauri-build.workspace = true
 veyra-app.workspace = true
 
 [dependencies]
+jiff.workspace = true
+log = { workspace = true, features = ["std"] }
 tauri.workspace = true
 tauri-plugin-dialog.workspace = true
 veyra-app.workspace = true

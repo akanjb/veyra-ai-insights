@@ -66,7 +66,7 @@ impl Store {
     /// # Errors
     /// Returns [`StoreError`] on database failure; nothing is written in that case.
     pub fn apply_costs(&self, updates: &[(StoredEvent, EventCost)]) -> Result<usize, StoreError> {
-        let mut writer = self.lock_writer()?;
+        let mut writer = self.lock_writer();
         let transaction = writer.transaction()?;
         let mut buckets = BTreeSet::new();
         let mut count = 0;

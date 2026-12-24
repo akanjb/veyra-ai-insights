@@ -7,7 +7,7 @@ use veyra_analytics::dimension::{Dimension, Filters};
 use veyra_analytics::engine::QueryResult;
 use veyra_analytics::query::{Period, QuerySpec, TimeGrain};
 use veyra_domain::source::ConnectorDescriptor;
-use veyra_domain::storage::{Backup, BackupContents, DeletionScope, Footprint};
+use veyra_domain::storage::{Backup, BackupContents, BackupReason, DeletionScope, Footprint};
 use veyra_domain::time::UtcMillis;
 
 use super::{evaluated, internal, local_time};
@@ -24,6 +24,7 @@ pub(crate) fn backup_info(backup: Backup) -> BackupInfo {
         name: backup.name,
         created_at: backup.created_at.0,
         bytes: backup.bytes,
+        before_deletion: backup.reason == BackupReason::BeforeDeletion,
     }
 }
 
@@ -137,6 +138,7 @@ pub(crate) fn overview(
         last_event_at: footprint.last_event_at.map(|at| at.0),
         backups: backups.into_iter().map(backup_info).collect(),
         kept_backups: data.storage.kept_backups(),
+        audit_log: super::audit::latest(data)?,
     })
 }
 

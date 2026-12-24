@@ -33,6 +33,7 @@ struct NoIngest;
 impl IngestControl for NoIngest {
     fn request_scan(&self) {}
     fn sources_changed(&self) {}
+    fn stop(&self) {}
 }
 
 /// No receiver runs while pages are timed.

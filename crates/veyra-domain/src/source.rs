@@ -171,8 +171,12 @@ pub struct SourceHealth {
 pub trait IngestControl: Send + Sync {
     /// Scan every enabled source now.
     fn request_scan(&self);
-    /// Sources were enabled or disabled: re-watch the enabled ones and scan.
+    /// Sources were enabled or disabled: re-watch the enabled ones and scan. A disabled
+    /// source is not read any further, even by a scan that is running.
     fn sources_changed(&self);
+    /// Stop reading for good, because Veyra is closing. Returns once reading has stopped,
+    /// or after a few seconds.
+    fn stop(&self);
 }
 
 /// A usage source parser.

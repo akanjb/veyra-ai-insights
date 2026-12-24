@@ -128,6 +128,7 @@ impl Fixture {
             cancel: &cancel,
             chunk_bytes: DEFAULT_CHUNK_BYTES,
             throttle: None,
+            scratch: &self.dir.path().join("scratch"),
         };
         scan_all(&context, "manual").unwrap();
     }
@@ -240,6 +241,10 @@ fn refuses_anything_but_local_json_log_exports() {
         status.refusal.as_deref(),
         Some("the body is not an OTLP JSON log export (HTTP 400)")
     );
+    // What else knocks on the port says nothing about the tool's settings.
+    assert_eq!(fixture.send(&format!("GET / HTTP/1.1\r\n{host}"), ""), 404);
+    drop(TcpStream::connect(("127.0.0.1", port)).unwrap());
+    assert_eq!(fixture.receiver.status().refusal, status.refusal);
     assert_eq!(fixture.post(&export("req_X")), 200);
     assert_eq!(
         fixture.receiver.status().refusal,

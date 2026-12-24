@@ -4,12 +4,14 @@
  * user consents, rescans emit `data-changed`, and errors use the same typed union.
  */
 import type {
+  AppInfo,
   Capability,
   CommandName,
   EventMap,
   EventName,
   SessionDetail,
   SourceSummary,
+  StartProblem,
 } from "@veyra/contracts";
 
 import type { ApiClient, CommandRequest, CommandResponse } from "../api-client";
@@ -22,6 +24,7 @@ import { listenerHandlers } from "./listeners-view";
 import { cache } from "./cache-view";
 import { costView } from "./cost-view";
 import { exportPreview } from "./export-view";
+import { startStatus } from "./start-view";
 import { FixtureStorage, deletePreview, deletionMatches } from "./storage-view";
 import { models } from "./models-view";
 import { costAssumptions } from "./pricing-view";
@@ -45,6 +48,14 @@ const CAPABILITIES: Capability[] = [
   { label: "Projects", support: "full", note: null },
 ];
 
+const APP_INFO: AppInfo = {
+  productName: "Veyra",
+  version: "0.1.0",
+  buildProfile: "debug",
+  os: "fixture",
+  arch: "web",
+};
+
 /** The other tools of this build, none of which the fixture device has. */
 const NOT_FOUND = ["Codex", "Gemini CLI", "OpenCode", "GitHub Copilot CLI"];
 
@@ -52,6 +63,8 @@ export interface FixtureOptions {
   /** Start like a first run: the source is detected but not yet enabled. */
   fresh?: boolean;
   now?: number;
+  /** Start as if the database could not be opened. */
+  startProblem?: StartProblem | null;
 }
 
 class FixtureState {
@@ -71,6 +84,10 @@ class FixtureState {
   readonly projects = new FixtureProjects();
   readonly billing = new FixtureBilling();
   readonly storage = new FixtureStorage();
+
+  get startProblem(): StartProblem | null {
+    return this.options.startProblem;
+  }
 
   get now(): number {
     return this.options.now;
@@ -196,6 +213,17 @@ function exportHandlers(state: FixtureState): Pick<Handlers, "preview_export" | 
   };
 }
 
+function startHandlers(
+  state: FixtureState,
+): Pick<Handlers, "get_start_status" | "start_fresh" | "get_diagnostics"> {
+  if (state.startProblem !== null) state.storage.create(state.flat(), state.now - 86_400_000);
+  return {
+    get_start_status: () => startStatus(state.startProblem, state.storage.list()),
+    start_fresh: () => ({}),
+    get_diagnostics: () => ({ text: "Veyra 0.1.0 (Debug)\n\nLog:\n(empty)\n" }),
+  };
+}
+
 type StorageCommand =
   | "get_storage"
   | "create_backup"
@@ -208,7 +236,10 @@ function storageHandlers(state: FixtureState): Pick<Handlers, StorageCommand> {
   return {
     get_storage: (r) => state.storage.overview(state.flat(), r.timeZone),
     create_backup: () => state.storage.create(state.flat(), Date.now()),
-    preview_restore: (r) => state.storage.preview(state.flat(), r.name),
+    preview_restore: (r) => {
+      const preview = state.storage.preview(state.flat(), r.name);
+      return state.startProblem === null ? preview : { ...preview, currentEvents: null };
+    },
     // A browser cannot restart Veyra; the restore is only checked.
     restore_backup: (r) => {
       state.storage.preview(state.flat(), r.name);
@@ -223,7 +254,8 @@ function storageHandlers(state: FixtureState): Pick<Handlers, StorageCommand> {
           message: `the stored usage changed: ${String(matched.length)} events match now`,
         });
       }
-      const backup = state.storage.create(state.flat(), Date.now());
+      const backup = state.storage.create(state.flat(), Date.now(), true);
+      state.storage.note(`${String(matched.length)} stored events deleted after a backup`);
       state.delete(matched);
       return { events: matched.length, backup };
     },
@@ -248,18 +280,17 @@ function projectChanges(
 
 /** Creates the fixture client. */
 export function createFixtureApiClient(options: FixtureOptions = {}): ApiClient {
-  const state = new FixtureState({ fresh: options.fresh ?? false, now: options.now ?? Date.now() });
+  const state = new FixtureState({
+    fresh: options.fresh ?? false,
+    now: options.now ?? Date.now(),
+    startProblem: options.startProblem ?? null,
+  });
   const handlers: Handlers = {
-    get_app_info: () => ({
-      productName: "Veyra",
-      version: "0.1.0",
-      buildProfile: "debug",
-      os: "fixture",
-      arch: "web",
-    }),
+    get_app_info: () => APP_INFO,
     list_sources: () => ({ sources: [state.source()], notFound: NOT_FOUND }),
     set_source_enabled: (r) => state.setEnabled(r.enabled),
     ...listenerHandlers(),
+    ...startHandlers(state),
     request_rescan: () => {
       setTimeout(() => {
         state.emit("data-changed", { inserted: 0, updated: 0 });

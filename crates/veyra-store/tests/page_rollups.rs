@@ -12,6 +12,7 @@
 mod support;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use jiff::tz::TimeZone;
 use veyra_analytics::dimension::{Dimension, DimensionValue, Filters};
@@ -23,10 +24,12 @@ use veyra_analytics::port::{
 use veyra_analytics::query::{Period, TimeGrain};
 use veyra_analytics::sessions::{SessionQuery, SessionReader, SessionSort};
 use veyra_analytics::sums::BaseSums;
+use veyra_domain::audit::{AuditAction, AuditActor, AuditEntry};
 use veyra_domain::identity::{AppId, ModelId};
 use veyra_domain::project::ProjectRepository;
+use veyra_domain::storage::{DeletionScope, StorageRepository};
 use veyra_domain::time::UtcMillis;
-use veyra_store::{PricedEvent, Store};
+use veyra_store::{PricedEvent, Storage, Store};
 
 use support::{HOUR, NOV_8, Rng, TempDb, bundled_catalog, event, priced, tokens};
 
@@ -178,6 +181,27 @@ fn every_page_read_matches_the_events() {
     let id = |path: &str| projects.iter().find(|p| p.path == path).unwrap().id;
     db.store.merge_project(id("/p/9"), id("/p/1")).unwrap();
     assert_rollups_match_events(&db.store);
+
+    // A deletion takes its requests out of the rollups, also from the middle of the range.
+    let database = db.path().join("veyra.db");
+    let store = Arc::new(Store::open(&database).unwrap());
+    let storage = Storage::new(Arc::clone(&store), database, db.path().join("backups"));
+    let scope = DeletionScope {
+        from: Some(UtcMillis(NOV_8 + 2 * HOUR)),
+        until: Some(UtcMillis(NOV_8 + 3 * HOUR)),
+        connector: None,
+    };
+    let expected = storage.deletion_preview(&scope).unwrap().events;
+    assert!(expected > 0);
+    let entry = AuditEntry {
+        at: UtcMillis(NOV_8),
+        actor: AuditActor::User,
+        action: AuditAction::Delete,
+        detail: "synthetic".to_owned(),
+    };
+    storage.delete_events(&scope, expected, &entry).unwrap();
+    assert_eq!(storage.deletion_preview(&scope).unwrap().events, 0);
+    assert_rollups_match_events(&store);
 }
 
 #[test]
@@ -203,6 +227,7 @@ fn the_migration_fills_the_page_rollups_like_the_rebuild() {
     connection
         .execute_batch(
             "DROP TABLE settings; DROP TABLE audit_log; DROP TABLE deleted_events; \
+             DROP INDEX ingest_runs_started_at; \
              DROP TABLE rollup_15m_sessions; DROP TABLE rollup_15m_services; \
              DROP TABLE rollup_15m_pricing; DROP TABLE rollup_15m_size_totals; \
              DROP TABLE rollup_15m_tools; \

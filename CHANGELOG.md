@@ -5,6 +5,9 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 ## [Unreleased]
 
 ### Added
+- **A way out when the database cannot be opened.** The window says why, and offers to restore a backup or to start with an empty database; the unusable file is kept under another name. It also tells when another copy of Veyra is already running, which no longer opens the same database twice.
+- **A problem log.** `logs/veyra.log` in the app-data folder holds Veyra's own messages, at most about 2 MB of them, without file names, projects or usage. "Copy diagnostics" on the Storage page copies the version, the system and the latest lines for a problem report.
+- **Recent changes** on the Storage page: turning sources, the receiver and the proxy on or off, billing and project changes, exports, imports, restores and deletions are recorded in the audit log and shown there.
 - **Current model prices.** The registry covers the current Claude, GPT and Gemini models with prices checked on 2026-12-24, including announced changes that take effect later.
 - **Stored usage is priced again when prices change.** After an update brings new prices or models, Veyra re-prices the stored events once at start. A model that was unknown gets its name and price. The catalogue version now follows the content of the registry files, so no change can go unnoticed.
 - **Rankings follow the chosen measure.** The Overview and project rankings are ordered by tokens, cost or requests as selected, over all groups rather than among the ones that lead by tokens.
@@ -114,6 +117,16 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
   - Connector documentation and ADR-023.
 
 ### Fixed
+- Backups taken before deletions are kept apart from the daily ones (the newest three), so deleting several times no longer pushes out the backups that hold the deleted usage.
+- A deletion and its entry in the audit log are written together, and the audit log continues across a restore.
+- A restore that cannot be completed puts the files back instead of leaving no database.
+- Turning a source off takes effect at once, also while it is being read.
+- The last line of a log that is still being written is read when it is complete, also in logs that are read as a whole.
+- One damaged source or an unexpected error in a reader no longer stops the reading of the others.
+- Files that a tool writes beside its logs no longer cause scans. A folder that appears later is watched from then on.
+- Scans that found nothing are no longer recorded, and records of older ones are deleted after 30 days; they made the database grow by themselves.
+- A slow or interrupted request can no longer block the OpenTelemetry receiver, and a panic in a request no longer uses up the proxy's capacity.
+- The window stays usable while a large database is opened, updated or restored.
 - **Numbers.**
   - Cost per request and per million output tokens divide by the usage that has a price, not by all usage.
   - Usage without any price is shown as "no price" everywhere, never as $0.
@@ -129,6 +142,8 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - **Filters and navigation.** Changing a filter returns to the first page of a list, page-specific settings no longer leak into other pages, and unknown addresses show a not-found page. The theme button changes the theme on screen.
 
 ### Security
+- The short-lived copies of other applications' databases are written to Veyra's own private folder instead of the shared temporary folder, and what a crash left is deleted at the next start.
+- On macOS and Linux only the user can enter Veyra's data folder.
 - Dependencies are updated past the known advisories of the previous versions, and Dependabot proposes updates weekly. CI also checks licences and advisories on a schedule.
 
 ### Changed
