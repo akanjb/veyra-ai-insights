@@ -30,7 +30,8 @@ export function highlightText(highlight: Highlight): HighlightText {
       return { label: "Cache saved", value: MEASURE.cost.format(highlight.netNanoUsd) };
     case "costChange":
       return {
-        label: highlight.change >= 0 ? "Cost up" : "Cost down",
+        label:
+          highlight.change > 0 ? "Cost up" : highlight.change < 0 ? "Cost down" : "Cost unchanged",
         value: `${fmt.change(highlight.change)} vs previous period`,
       };
   }

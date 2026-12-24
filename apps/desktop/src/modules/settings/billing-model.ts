@@ -8,6 +8,7 @@ import type {
   BillingKind,
   BillingRecurrence,
   BudgetInput,
+  ProjectInfo,
 } from "@veyra/contracts";
 
 const NANO_DIGITS = 9;
@@ -71,4 +72,13 @@ export function scheduleOf(entry: BillingEntryInput, day: (iso: string) => strin
   if (entry.recurrence === "once") return `Once on ${day(entry.startsOn)}`;
   const until = entry.endsOn === null ? "" : ` until ${day(entry.endsOn)}`;
   return `${RECURRENCE_LABEL[entry.recurrence]} from ${day(entry.startsOn)}${until}`;
+}
+
+/** The project a budget covers, following merges; `null` for all usage or none found. */
+export function coveredProject(
+  id: number | null,
+  projects: readonly ProjectInfo[],
+): ProjectInfo | null {
+  if (id === null) return null;
+  return projects.find((p) => p.id === id || p.aliases.some((a) => a.id === id)) ?? null;
 }

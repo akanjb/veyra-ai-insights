@@ -4,7 +4,14 @@
  */
 import type { Measures, RankRow } from "@veyra/contracts";
 
-import { categoryColor, modelColors, otherColor, type ChartTheme, type RankItem } from "../charts";
+import {
+  categoryColor,
+  modelColors,
+  modelKey,
+  otherColor,
+  type ChartTheme,
+  type RankItem,
+} from "../charts";
 
 /** Models take tints of their provider's hue; anything else takes category colours. */
 export type RankColoring = "model" | "category";
@@ -31,7 +38,9 @@ function colorsOf(
     rows.filter((r) => r.key !== null).map((r) => ({ id: r.key ?? "", provider: r.provider })),
   );
   return (row) =>
-    row.key === null ? otherColor(theme) : (colors.get(row.key) ?? otherColor(theme));
+    row.key === null
+      ? otherColor(theme)
+      : (colors.get(modelKey({ id: row.key, provider: row.provider })) ?? otherColor(theme));
 }
 
 export function rankItems(

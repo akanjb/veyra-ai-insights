@@ -6,12 +6,13 @@ import type {
   BudgetInput,
   ProjectInfo,
 } from "@veyra/contracts";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 
 import { useCommandMutation } from "@/shared/api";
-import { FormActions, FormError, Modal, SelectField, TextField } from "@/shared/ui";
+import { SelectField, TextField } from "@/shared/ui";
 
-import { KIND_LABEL, RECURRENCE_LABEL, fromNano, toNano } from "./billing-model";
+import { KIND_LABEL, RECURRENCE_LABEL, coveredProject, fromNano, toNano } from "./billing-model";
+import { FormDialog } from "./form-dialog";
 
 const options = <T extends string>(labels: Readonly<Record<T, string>>) =>
   (Object.keys(labels) as T[]).map((value) => ({ value, label: labels[value] }));
@@ -20,56 +21,13 @@ const RECURRENCES = options<BillingRecurrence>(RECURRENCE_LABEL);
 
 type Amount = ReturnType<typeof useAmount>;
 
-/** An amount typed as text, read exactly; invalid text submits as zero (refused). */
+/** An amount typed as text, read exactly; `problem` says why it cannot be saved. */
 function useAmount(nano: number) {
   const [text, setText] = useState(nano === 0 ? "" : fromNano(nano));
   const value = toNano(text);
-  return { text, setText, value, invalid: text !== "" && value === null };
-}
-
-/** A dialog holding one form: its fields, an explanation, the error and the actions. */
-function FormDialog({
-  title,
-  submit = "Save",
-  note,
-  error,
-  busy,
-  onSubmit,
-  onClose,
-  children,
-}: {
-  title: string;
-  submit?: string;
-  note: string;
-  error: Error | null;
-  busy: boolean;
-  onSubmit: () => void;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Modal
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      title={title}
-      showTitle
-    >
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          onSubmit();
-        }}
-        className="grid gap-3 p-5"
-      >
-        {children}
-        <p className="text-xs text-muted">{note}</p>
-        <FormError error={error} />
-        <FormActions busy={busy} submit={submit} onCancel={onClose} />
-      </form>
-    </Modal>
-  );
+  const problem =
+    value === null ? new Error("Enter the amount as digits, such as 20 or 12.50.") : null;
+  return { text, setText, value, problem: text === "" ? null : problem };
 }
 
 function ScheduleFields({
@@ -135,7 +93,7 @@ function EntryFields({
         label="Amount"
         inputMode="decimal"
         value={amount.text}
-        aria-invalid={amount.invalid}
+        aria-invalid={amount.problem !== null}
         placeholder="20.00"
         onChange={amount.setText}
       />
@@ -171,9 +129,10 @@ export function EntryDialog({
     <FormDialog
       title={id === null ? "Add billing entry" : "Edit billing entry"}
       note="Subscriptions count as subscription spend and charges as actual charges. Neither is ever added to the API-equivalent estimate. Only US dollar entries are totalled."
-      error={save.error}
+      error={amount.problem ?? save.error}
       busy={save.isPending}
       onSubmit={() => {
+        if (amount.problem !== null) return;
         save.mutate(
           { id, entry: { ...entry, amountNano: amount.value ?? 0 } },
           { onSuccess: onClose },
@@ -210,7 +169,7 @@ function BudgetFields({
         label="Monthly limit (USD)"
         inputMode="decimal"
         value={limit.text}
-        aria-invalid={limit.invalid}
+        aria-invalid={limit.problem !== null}
         placeholder="100.00"
         onChange={limit.setText}
       />
@@ -236,7 +195,8 @@ export function BudgetDialog({
 }: {
   id: number | null;
   initial: BudgetInput;
-  projects: readonly ProjectInfo[];
+  /** `null` while they load; what a budget covers cannot be told before. */
+  projects: readonly ProjectInfo[] | null;
   onClose: () => void;
 }) {
   const save = useCommandMutation("save_budget");
@@ -247,15 +207,17 @@ export function BudgetDialog({
   };
   const covers = [
     { value: "", label: "All usage" },
-    ...projects.map((p) => ({ value: String(p.id), label: p.label })),
+    ...(projects ?? []).map((p) => ({ value: String(p.id), label: p.label })),
   ];
+  const covered = coveredProject(budget.projectId, projects ?? []);
   return (
     <FormDialog
       title={id === null ? "Add budget" : "Edit budget"}
       note="A budget is a monthly limit on API-equivalent cost, an estimate rather than a bill."
-      error={save.error}
-      busy={save.isPending}
+      error={limit.problem ?? save.error}
+      busy={save.isPending || projects === null}
       onSubmit={() => {
+        if (limit.problem !== null) return;
         save.mutate(
           { id, budget: { ...budget, limitNanoUsd: limit.value ?? 0 } },
           { onSuccess: onClose },
@@ -275,8 +237,9 @@ export function BudgetDialog({
       <BudgetFields budget={budget} set={set} limit={limit} />
       <SelectField
         label="Covers"
-        value={budget.projectId === null ? "" : String(budget.projectId)}
-        options={covers}
+        value={covered === null ? "" : String(covered.id)}
+        options={projects === null ? [{ value: "", label: "Loading projects…" }] : covers}
+        disabled={projects === null}
         onChange={(value) => {
           set({ projectId: value === "" ? null : Number(value) });
         }}
@@ -285,28 +248,32 @@ export function BudgetDialog({
   );
 }
 
-/** Confirms deleting a record the user created; nothing recorded by a source changes. */
+/**
+ * Confirms deleting a record the user created; nothing recorded by a source changes. Each
+ * opening has its own request, so an earlier failure never shows for another record.
+ */
 export function DeleteDialog({
+  command,
+  id,
   what,
-  busy,
-  error,
-  onConfirm,
   onClose,
 }: {
+  command: "delete_billing_entry" | "delete_budget";
+  id: number;
   what: string;
-  busy: boolean;
-  error: Error | null;
-  onConfirm: () => void;
   onClose: () => void;
 }) {
+  const remove = useCommandMutation(command);
   return (
     <FormDialog
       title={`Delete ${what}?`}
       submit="Delete"
       note="This removes it permanently. Usage recorded by your tools is not affected."
-      error={error}
-      busy={busy}
-      onSubmit={onConfirm}
+      error={remove.error}
+      busy={remove.isPending}
+      onSubmit={() => {
+        remove.mutate({ id }, { onSuccess: onClose });
+      }}
       onClose={onClose}
     >
       {null}

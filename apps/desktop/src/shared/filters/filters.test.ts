@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { addDays, daysInclusive, isIsoDate, todayIn } from "./dates";
 import {
+  rangeLabel,
   clearDimensions,
   filterState,
   rangeDates,
@@ -51,6 +52,23 @@ describe("validateSearch", () => {
 
   it("omits defaults", () => {
     expect(validateSearch({ range: "30d", m: "tokens" })).toEqual({});
+  });
+});
+
+describe("addresses written by hand", () => {
+  it("keeps a single numeric value, which the router reads as a number", () => {
+    expect(validateSearch({ project: 12 })).toEqual({ project: "12" });
+    expect(validateSearch({ project: ["12"], model: null })).toEqual({});
+  });
+});
+
+describe("rangeLabel", () => {
+  it("writes custom periods as dates", () => {
+    const days = (from: string, to: string) =>
+      rangeLabel(filterState({ range: "custom", from, to }), "en-US");
+    expect(days("2026-11-01", "2026-11-07")).toBe("Nov 1, 2026 – Nov 7, 2026");
+    expect(days("2026-11-07", "2026-11-07")).toBe("Nov 7, 2026");
+    expect(rangeLabel(filterState({}))).toBe("Last 30 days");
   });
 });
 

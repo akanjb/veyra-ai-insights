@@ -61,6 +61,9 @@ export function Sparkline({
   );
 }
 
+/** The columns of a KPI strip the hero tile takes. */
+export const HERO_SPAN = "col-span-2 md:col-span-3 xl:col-span-2";
+
 interface KpiTileProps {
   label: string;
   kpi: Kpi;
@@ -86,7 +89,7 @@ export function KpiTile({
     <div
       className={cn(
         "flex min-w-0 flex-col gap-1 rounded-card border border-border bg-surface p-4",
-        hero && "col-span-2 md:col-span-3 xl:col-span-1",
+        hero && HERO_SPAN,
       )}
     >
       <Tip content={kpi.definition}>

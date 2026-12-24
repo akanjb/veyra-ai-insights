@@ -76,6 +76,7 @@ export function KindsCard({
           series={series}
           format={exactCount}
           caption="Daily tool calls by kind"
+          onSelectDate={onSelectDate}
         />
       }
     />

@@ -183,7 +183,8 @@ export function ExportDialog({
         </div>
         {namesProjects(preset) ? <Privacy redaction={redaction} onChange={setRedaction} /> : null}
         <Preview request={request} />
-        <SaveActions request={request} onClose={onClose} />
+        {/* Starts afresh with other options, so it never reports an earlier report as saved. */}
+        <SaveActions key={JSON.stringify(request)} request={request} onClose={onClose} />
       </div>
     </Modal>
   );

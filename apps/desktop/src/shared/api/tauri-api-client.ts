@@ -13,6 +13,9 @@ export type ListenFn = (
   handler: (event: { payload: unknown }) => void,
 ) => Promise<() => void>;
 
+/** How long to wait before subscribing again after it failed, doubling up to the limit. */
+const RETRY_MS = { first: 1_000, limit: 60_000 };
+
 /** Whether the page runs inside the Tauri webview (rather than a plain browser). */
 export function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -37,13 +40,28 @@ export function createTauriApiClient(
     subscribe(event, handler) {
       let stop: (() => void) | undefined;
       let stopped = false;
-      void listenFn(event, ({ payload }) => {
-        // Trusted boundary: payloads are produced by the generated Rust contract.
-        handler(payload as Parameters<typeof handler>[0]);
-      }).then((unlisten) => {
-        if (stopped) unlisten();
-        else stop = unlisten;
-      });
+      const listenOrRetry = (wait: number) => {
+        listenFn(event, ({ payload }) => {
+          // Trusted boundary: payloads are produced by the generated Rust contract.
+          handler(payload as Parameters<typeof handler>[0]);
+        }).then(
+          (unlisten) => {
+            if (stopped) unlisten();
+            else stop = unlisten;
+          },
+          (reason: unknown) => {
+            if (stopped) return;
+            console.error(`Live updates (${event}) are off; trying again.`, reason);
+            const timer = setTimeout(() => {
+              listenOrRetry(Math.min(wait * 2, RETRY_MS.limit));
+            }, wait);
+            stop = () => {
+              clearTimeout(timer);
+            };
+          },
+        );
+      };
+      listenOrRetry(RETRY_MS.first);
       return () => {
         stopped = true;
         stop?.();

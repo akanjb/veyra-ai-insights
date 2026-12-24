@@ -58,3 +58,8 @@ export function toolItems(tools: Tools, theme: ChartTheme): RankItem[] {
     detail: KIND_LABEL[row.kind],
   }));
 }
+
+/** Whether the period has requests, which may have made no tool call. */
+export function hasRequests(tools: Tools): boolean {
+  return tools.kpis.callsPerRequest.value !== null;
+}

@@ -15,6 +15,7 @@ import type {
 
 import {
   modelColors,
+  modelKey,
   otherColor,
   type ChartTheme,
   type LineSeries,
@@ -190,7 +191,9 @@ export function rateItems(cost: Cost, theme: ChartTheme): RankItem[] {
     label: r.label,
     value: r.costPerMillionOutputNanoUsd,
     share: 0,
-    color: (r.key === null ? undefined : colors.get(r.key)) ?? otherColor(theme),
+    color:
+      (r.key === null ? undefined : colors.get(modelKey({ id: r.key, provider: r.provider }))) ??
+      otherColor(theme),
   }));
 }
 

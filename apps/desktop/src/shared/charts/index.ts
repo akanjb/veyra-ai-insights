@@ -9,7 +9,15 @@ export {
 } from "./chart";
 export { RankTable, Ranking, Treemap, type BarLabel, type RankItem } from "./ranking";
 export { DataTable, type Column } from "./table";
-export { categoryColor, modelColors, otherColor, providerColor, readableOn, tint } from "./colors";
+export {
+  categoryColor,
+  modelColors,
+  modelKey,
+  otherColor,
+  providerColor,
+  readableOn,
+  tint,
+} from "./colors";
 export { useChartTheme, type ChartTheme } from "./theme";
 export { Timeline, type TimelinePoint } from "./timeline";
 export { StackedTrend, TrendTable, type OverlayAxis, type TrendSeries } from "./trend";

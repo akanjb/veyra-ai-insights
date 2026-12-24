@@ -16,7 +16,7 @@ import { hasActivity } from "./activity-model";
 export function ActivityPage() {
   const filters = useFilters();
   const activity = useCommand("get_activity", { scope: filters.scope });
-  if (activity.isPending) return <PageSkeleton label="Loading activity" />;
+  if (activity.isPending) return <PageSkeleton label="Loading activity" tiles={4} />;
   if (activity.isError)
     return <ErrorState error={activity.error} onRetry={() => void activity.refetch()} />;
 

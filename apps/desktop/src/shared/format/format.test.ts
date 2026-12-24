@@ -50,6 +50,8 @@ describe("format", () => {
     expect(usd(4_412_300_000_000, { locale: L })).toBe("$4,412.30");
     expect(usd(4_412_300_000_000, { estimated: true, locale: L })).toBe("≈$4,412.30");
     expect(usd(5_000_000, { locale: L })).toBe("<$0.01");
+    expect(usd(-4_000_000, { locale: L })).toBe("-<$0.01");
+    expect(usd(-4_000_000, { estimated: true, locale: L })).toBe("≈-<$0.01");
     expect(usd(0, { locale: L })).toBe("$0.00");
     expect(usd(25_400_000_000_000, { compact: true, locale: L })).toBe("$25.4K");
   });

@@ -33,10 +33,10 @@ import { AssumptionsButton } from "./assumptions-sheet";
 import { WhatIfCard } from "./what-if-card";
 
 /** The value framing, and the way into how the cost was estimated. */
-function FramingRow({ data, scope }: { data: Cost; scope: Scope }) {
+function FramingRow({ data, scope, filtered }: { data: Cost; scope: Scope; filtered: boolean }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <ValueFraming data={data} />
+      <ValueFraming data={data} filtered={filtered} />
       <div className="ml-auto">
         <AssumptionsButton scope={scope} />
       </div>
@@ -70,10 +70,12 @@ export function CostPage() {
   const data = query.data;
   const { state, setState } = filters;
   const filter = BREAKDOWN[dimension]?.filter;
+  // Billing entries belong to no model, application or project.
+  const filtered = Object.values(state.dimensions).some((values) => values.length > 0);
   return (
     <PageBody refreshing={query.isPlaceholderData}>
-      <CostKpiStrip data={data} />
-      <FramingRow data={data} scope={filters.scope} />
+      <CostKpiStrip data={data} filtered={filtered} />
+      <FramingRow data={data} scope={filters.scope} filtered={filtered} />
       <CardGrid>
         <MonthOutlookCard data={data} />
         <BudgetsCard data={data} />
@@ -87,7 +89,7 @@ export function CostPage() {
                 setState(withDay(state, date));
               }}
             />
-            <CumulativeCard data={data} />
+            {data.waterfalls.length === 0 ? null : <CumulativeCard data={data} />}
           </CardGrid>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-muted">Break down by</span>

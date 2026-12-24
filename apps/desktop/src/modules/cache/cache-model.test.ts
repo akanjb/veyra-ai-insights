@@ -78,6 +78,6 @@ describe("cache model", () => {
   it("shows only the lifetimes some model reported, and always the reads", () => {
     const { groups, series } = ttlInput(cache, theme);
     expect(groups).toEqual({ kind: "names", names: ["Claude Opus 5.5"] });
-    expect(series.map((s) => s.name)).toEqual(["5-minute writes", "Cache reads"]);
+    expect(series.map((s) => s.name)).toEqual(["Short-lifetime writes", "Cache reads"]);
   });
 });

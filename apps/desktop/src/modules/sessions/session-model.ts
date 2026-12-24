@@ -1,7 +1,7 @@
 /** Maps a session detail to chart and list inputs. Pure. */
 import type { Labelled, SessionDetail, TimelineEvent } from "@veyra/contracts";
 
-import { modelColors, type ChartTheme, type TimelinePoint } from "@/shared/charts";
+import { modelColors, modelKey, type ChartTheme, type TimelinePoint } from "@/shared/charts";
 import { fmt } from "@/shared/format";
 
 const UNKNOWN_MODEL = { key: "unknown", label: "Unknown model" } as const;
@@ -18,7 +18,7 @@ export function timelinePoints(detail: SessionDetail, theme: ChartTheme): Timeli
       at: e.at,
       tokens: e.tokens.total,
       group: model.label,
-      color: colors.get(model.key) ?? theme.subtle,
+      color: colors.get(modelKey({ id: model.key, provider: e.provider })) ?? theme.subtle,
       detail: describe(e),
     };
   });

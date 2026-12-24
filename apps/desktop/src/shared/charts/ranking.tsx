@@ -198,17 +198,27 @@ export function RankTable({
   format,
   caption,
   header,
+  onSelect,
 }: {
   items: readonly RankItem[];
   format: ValueFormat;
   caption: string;
   header: string;
+  onSelect?: ((key: string) => void) | undefined;
 }) {
   return (
     <DataTable
       caption={caption}
       rows={items}
       rowKey={(r, i) => `${r.key ?? "none"}-${String(i)}`}
+      isActionable={(r) => r.key !== null}
+      onRowClick={
+        onSelect === undefined
+          ? undefined
+          : (r) => {
+              if (r.key !== null) onSelect(r.key);
+            }
+      }
       columns={[
         { header, cell: (r) => <span className="break-all">{r.label}</span> },
         { header: "Value", numeric: true, cell: (r) => format(r.value) },

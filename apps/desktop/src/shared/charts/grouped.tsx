@@ -133,20 +133,30 @@ export function GroupedTable({
   format,
   caption,
   header,
+  onSelectDate,
 }: {
   groups: Groups;
   series: readonly GroupSeries[];
   format: Format;
   caption: string;
   header: string;
+  onSelectDate?: (date: string) => void;
 }) {
   const rows = groupTitles(groups).map((title, i) => ({ title, i }));
   if (groups.kind === "days") rows.reverse();
+  const select =
+    onSelectDate === undefined || groups.kind !== "days"
+      ? undefined
+      : (row: { i: number }) => {
+          const date = groups.dates[row.i];
+          if (date !== undefined) onSelectDate(date);
+        };
   return (
     <DataTable
       caption={caption}
       rows={rows}
       rowKey={(r) => String(r.i)}
+      onRowClick={select}
       columns={[
         { header, cell: (r) => <span className="break-all">{r.title}</span> },
         ...series.map((s) => ({

@@ -107,16 +107,22 @@ function RatioTable({
   rows,
   caption,
   header,
+  onSelect,
 }: {
   rows: readonly RatioRow[];
   caption: string;
   header: string;
+  onSelect: (key: string) => void;
 }) {
   return (
     <DataTable
       caption={caption}
       rows={rows}
       rowKey={(r, i) => `${r.key ?? "none"}-${String(i)}`}
+      isActionable={(r) => r.key !== null && !r.isOther}
+      onRowClick={(r) => {
+        if (r.key !== null) onSelect(r.key);
+      }}
       columns={[
         { header, cell: (r) => <span className="break-all">{r.label}</span> },
         { header: "Hit ratio", numeric: true, cell: (r) => fmt.percent(r.hitRatio) },
@@ -155,7 +161,12 @@ export function HitRatioCard({
         />
       }
       table={
-        <RatioTable rows={rows} caption={title} header={by === "model" ? "Model" : "Project"} />
+        <RatioTable
+          rows={rows}
+          caption={title}
+          header={by === "model" ? "Model" : "Project"}
+          onSelect={onSelect}
+        />
       }
     />
   );
@@ -167,7 +178,7 @@ export function TtlCard({ cache }: { cache: Cache }) {
   return (
     <ChartCard
       title="Cache writes by lifetime"
-      definition="Tokens written with a 5-minute or 1-hour lifetime, next to the tokens read, for the models that write the most. Sources do not record which write a read used, so reads are not split by lifetime."
+      definition="Tokens written to be kept for a short or a long time, next to the tokens read, for the models that write the most. Each provider sets its own lifetimes: 5 minutes and 1 hour for Anthropic models. Sources do not record which write a read used, so reads are not split by lifetime."
       accuracy={cache.accuracy}
       chart={
         <GroupedBars

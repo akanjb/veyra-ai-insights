@@ -55,7 +55,7 @@ export function usd(
   if (isMissing(nanoUsd)) return MISSING;
   const dollars = nanoUsd / NANO_PER_USD;
   const prefix = options.estimated === true ? "≈" : "";
-  if (dollars !== 0 && Math.abs(dollars) < 0.01) return `${prefix}<$0.01`;
+  if (dollars !== 0 && Math.abs(dollars) < 0.01) return `${prefix}${dollars < 0 ? "-" : ""}<$0.01`;
   const formatter = new Intl.NumberFormat(options.locale, {
     style: "currency",
     currency: "USD",

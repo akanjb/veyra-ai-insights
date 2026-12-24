@@ -6,19 +6,26 @@ import type {
 } from "@veyra/contracts";
 import { useState } from "react";
 
-import { useCommand, useCommandMutation } from "@/shared/api";
+import { useCommand } from "@/shared/api";
 import { DataTable, type Column } from "@/shared/charts";
 import { todayIn, useFilters } from "@/shared/filters";
-import { RECORDED_MONEY, fmt } from "@/shared/format";
+import { MISSING, RECORDED_MONEY, fmt } from "@/shared/format";
 import { Button, Card, ErrorState, PageSkeleton } from "@/shared/ui";
 
 import { BudgetDialog, DeleteDialog, EntryDialog } from "./billing-dialogs";
-import { KIND_LABEL, emptyBudget, emptyEntry, fromNano, scheduleOf } from "./billing-model";
+import {
+  KIND_LABEL,
+  coveredProject,
+  emptyBudget,
+  emptyEntry,
+  fromNano,
+  scheduleOf,
+} from "./billing-model";
 
 type Editing =
   | { kind: "entry"; id: number | null; initial: BillingEntryInput }
   | { kind: "budget"; id: number | null; initial: BudgetInput }
-  | { kind: "delete-entry" | "delete-budget"; id: number; what: string }
+  | { kind: "delete_billing_entry" | "delete_budget"; id: number; what: string }
   | null;
 
 function RowButtons({
@@ -65,7 +72,7 @@ function entryColumns(edit: (e: Editing) => void): Column<BillingEntryInfo>[] {
             edit({ kind: "entry", id: r.id, initial: r.entry });
           }}
           onDelete={() => {
-            edit({ kind: "delete-entry", id: r.id, what: r.entry.label });
+            edit({ kind: "delete_billing_entry", id: r.id, what: r.entry.label });
           }}
         />
       ),
@@ -110,6 +117,42 @@ function EntriesCard({
   );
 }
 
+/** Every project, for the names of what budgets cover. */
+function useProjects(enabled: boolean) {
+  const { scope } = useFilters();
+  return useCommand("list_projects", { scope }, { enabled });
+}
+
+function budgetColumns(
+  covers: (projectId: number | null) => string,
+  edit: (e: Editing) => void,
+): Column<BillingSettings["budgets"][number]>[] {
+  return [
+    { header: "Name", cell: (r) => r.budget.label },
+    { header: "Covers", cell: (r) => covers(r.budget.projectId) },
+    {
+      header: "Monthly limit",
+      numeric: true,
+      cell: (r) => RECORDED_MONEY.exact(r.budget.limitNanoUsd),
+    },
+    { header: "Warn at", numeric: true, cell: (r) => `${String(r.budget.warnPercent)}%` },
+    {
+      header: "Actions",
+      cell: (r) => (
+        <RowButtons
+          label={r.budget.label}
+          onEdit={() => {
+            edit({ kind: "budget", id: r.id, initial: r.budget });
+          }}
+          onDelete={() => {
+            edit({ kind: "delete_budget", id: r.id, what: r.budget.label });
+          }}
+        />
+      ),
+    },
+  ];
+}
+
 function BudgetsCard({
   settings,
   edit,
@@ -117,6 +160,12 @@ function BudgetsCard({
   settings: BillingSettings;
   edit: (e: Editing) => void;
 }) {
+  const projects = useProjects(settings.budgets.some((b) => b.budget.projectId !== null));
+  const covers = (id: number | null) => {
+    if (id === null) return "All usage";
+    const rows = projects.data?.rows.map((r) => r.project) ?? [];
+    return coveredProject(id, rows)?.label ?? MISSING;
+  };
   return (
     <Card
       title="Budgets"
@@ -139,29 +188,7 @@ function BudgetsCard({
           caption="Budgets"
           rows={settings.budgets}
           rowKey={(r) => String(r.id)}
-          columns={[
-            { header: "Name", cell: (r) => r.budget.label },
-            {
-              header: "Monthly limit",
-              numeric: true,
-              cell: (r) => RECORDED_MONEY.exact(r.budget.limitNanoUsd),
-            },
-            { header: "Warn at", numeric: true, cell: (r) => `${String(r.budget.warnPercent)}%` },
-            {
-              header: "Actions",
-              cell: (r) => (
-                <RowButtons
-                  label={r.budget.label}
-                  onEdit={() => {
-                    edit({ kind: "budget", id: r.id, initial: r.budget });
-                  }}
-                  onDelete={() => {
-                    edit({ kind: "delete-budget", id: r.id, what: r.budget.label });
-                  }}
-                />
-              ),
-            },
-          ]}
+          columns={budgetColumns(covers, edit)}
         />
       )}
     </Card>
@@ -169,14 +196,7 @@ function BudgetsCard({
 }
 
 function Dialogs({ editing, onClose }: { editing: Editing; onClose: () => void }) {
-  const filters = useFilters();
-  const projects = useCommand(
-    "list_projects",
-    { scope: filters.scope },
-    { enabled: editing?.kind === "budget" },
-  );
-  const deleteEntry = useCommandMutation("delete_billing_entry");
-  const deleteBudget = useCommandMutation("delete_budget");
+  const projects = useProjects(editing?.kind === "budget");
   if (editing === null) return null;
   switch (editing.kind) {
     case "entry":
@@ -186,25 +206,20 @@ function Dialogs({ editing, onClose }: { editing: Editing; onClose: () => void }
         <BudgetDialog
           id={editing.id}
           initial={editing.initial}
-          projects={projects.data?.rows.map((r) => r.project) ?? []}
+          projects={projects.data?.rows.map((r) => r.project) ?? null}
           onClose={onClose}
         />
       );
-    case "delete-entry":
-    case "delete-budget": {
-      const mutation = editing.kind === "delete-entry" ? deleteEntry : deleteBudget;
+    case "delete_billing_entry":
+    case "delete_budget":
       return (
         <DeleteDialog
+          command={editing.kind}
+          id={editing.id}
           what={editing.what}
-          busy={mutation.isPending}
-          error={mutation.error}
-          onConfirm={() => {
-            mutation.mutate({ id: editing.id }, { onSuccess: onClose });
-          }}
           onClose={onClose}
         />
       );
-    }
   }
 }
 

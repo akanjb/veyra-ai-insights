@@ -72,14 +72,33 @@ describe("createTauriApiClient", () => {
   });
 });
 
+describe("live updates", () => {
+  it("subscribes again after a failure, until it is no longer wanted", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const listen = vi.fn<ListenFn>(() => Promise.reject(new Error("not allowed")));
+    const stop = createTauriApiClient(vi.fn<InvokeFn>(), listen).subscribe(
+      "data-changed",
+      () => undefined,
+    );
+    await vi.advanceTimersByTimeAsync(1_000 + 2_000);
+    expect(listen).toHaveBeenCalledTimes(3);
+    stop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(listen).toHaveBeenCalledTimes(3);
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+});
+
 describe("userMessage", () => {
-  it("shows the core's message for a refused input, and the summary otherwise", () => {
+  it("shows the core's message for a refused input, and one plain sentence otherwise", () => {
     const refused = new ApiCallError("save_budget", { kind: "validation", message: "too long" });
     expect(userMessage(refused)).toBe("too long");
     const internal = new ApiCallError("get_cost", { kind: "internal", correlationId: "c-1" });
-    expect(userMessage(internal)).toBe("get_cost failed: internal");
+    expect(userMessage(internal)).toBe("Something went wrong in the Veyra core (reference c-1).");
     expect(userMessage(new TransportError("get_cost", "closed"))).toBe(
-      "get_cost could not be delivered: closed",
+      "The Veyra core could not be reached.",
     );
   });
 });

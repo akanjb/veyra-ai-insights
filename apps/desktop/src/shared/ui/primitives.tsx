@@ -159,7 +159,7 @@ export function Stat({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="min-w-0">
       <dt className="text-xs text-subtle">{label}</dt>
-      <dd className="truncate text-sm font-medium" data-numeric>
+      <dd className="text-sm font-medium break-words" data-numeric>
         {value}
       </dd>
     </div>

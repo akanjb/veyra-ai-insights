@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Info, Table2, LineChart, TriangleAlert } from "lucide-react";
 
-import { ApiCallError } from "../api";
+import { userMessage } from "../api";
 import { AccuracyBadge, type AccuracyLabel } from "./accuracy";
 import { Button, Tip, cn } from "./primitives";
 
@@ -32,21 +32,28 @@ export function Card({
         className,
       )}
     >
-      <header className="flex min-h-11 items-center gap-2 border-b border-border px-4 py-2">
-        <h2 className="truncate text-sm font-medium">{title}</h2>
-        {definition === undefined ? null : (
-          <Tip content={definition}>
-            <button
-              type="button"
-              aria-label={`About ${title}`}
-              className="text-subtle hover:text-text"
-            >
-              <Info size={14} aria-hidden />
-            </button>
-          </Tip>
-        )}
-        <AccuracyBadge kind={accuracy} />
-        <div className="ml-auto flex items-center gap-1">{actions}</div>
+      {/* Actions that do not fit beside the title move below it. */}
+      <header className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-4 py-2">
+        <div className="flex max-w-full min-w-0 items-center gap-2">
+          <h2 className="truncate text-sm font-medium" title={title}>
+            {title}
+          </h2>
+          {definition === undefined ? null : (
+            <Tip content={definition}>
+              <button
+                type="button"
+                aria-label={`About ${title}`}
+                className="text-subtle hover:text-text"
+              >
+                <Info size={14} aria-hidden />
+              </button>
+            </Tip>
+          )}
+          <AccuracyBadge kind={accuracy} />
+        </div>
+        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">
+          {actions}
+        </div>
       </header>
       <div className="min-h-0 flex-1 p-4">{children}</div>
     </section>
@@ -103,16 +110,10 @@ export function EmptyState({ title, children }: { title: string; children?: Reac
 
 /** A card-level error with retry; shows the correlation id for support, never internals. */
 export function ErrorState({ error, onRetry }: { error: Error; onRetry?: () => void }) {
-  const detail =
-    error instanceof ApiCallError
-      ? error.error.kind === "internal"
-        ? `Something went wrong in the Veyra core (reference ${error.error.correlationId}).`
-        : error.error.message
-      : "The Veyra core could not be reached.";
   return (
     <div role="alert" className="grid place-items-center gap-2 py-8 text-center">
       <TriangleAlert size={18} className="text-warning" aria-hidden />
-      <p className="max-w-md text-sm text-muted">{detail}</p>
+      <p className="max-w-md text-sm text-muted">{userMessage(error)}</p>
       {onRetry === undefined ? null : (
         <Button size="sm" onClick={onRetry}>
           Retry

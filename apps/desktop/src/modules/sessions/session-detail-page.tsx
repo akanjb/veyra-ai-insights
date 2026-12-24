@@ -1,5 +1,5 @@
 import type { ProjectRef, SessionDetail, TimelineEvent } from "@veyra/contracts";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 
 import { useCommand } from "@/shared/api";
@@ -12,12 +12,13 @@ import {
   ChartCard,
   EmptyState,
   ErrorState,
+  NotFound,
   Skeleton,
   Stat,
 } from "@/shared/ui";
 
 import { SUBAGENT_COLUMNS } from "./session-columns";
-import { useOpenSession } from "@/shared/links";
+import { useOpenSession, useRecordId } from "@/shared/links";
 import { modelNames, timelinePoints, toolCounts, type ToolCount } from "./session-model";
 
 const EVENT_COLUMNS: readonly Column<TimelineEvent>[] = [
@@ -78,7 +79,7 @@ function Summary({ detail }: { detail: SessionDetail }) {
   );
   return (
     <Card title="Session" accuracy={s.accuracy}>
-      <dl className="grid grid-cols-2 gap-4 md:grid-cols-4 xl:grid-cols-8">
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-4">
         <Stat label="Started" value={fmt.dateTime(s.startedAt)} />
         <Stat label="Duration" value={fmt.duration(s.endedAt - s.startedAt)} />
         <Stat label="Active time" value={active} />
@@ -163,9 +164,12 @@ function Subagents({ detail }: { detail: SessionDetail }) {
 
 /** One session: totals, the request timeline, tools and subagents (no content, ever). */
 export function SessionDetailPage() {
-  const params: Record<string, string | undefined> = useParams({ strict: false });
-  const id = Number(params["sessionId"]);
-  const detail = useCommand("get_session", { id }, { enabled: Number.isInteger(id) });
+  const id = useRecordId("sessionId");
+  return id === null ? <NotFound what="session" /> : <SessionDetails id={id} />;
+}
+
+function SessionDetails({ id }: { id: number }) {
+  const detail = useCommand("get_session", { id });
   if (detail.isPending) return <Skeleton className="h-96" />;
   if (detail.isError)
     return <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />;

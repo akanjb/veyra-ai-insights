@@ -87,16 +87,19 @@ export function SelectField<T extends string>({
   value,
   options,
   onChange,
+  disabled = false,
 }: {
   label: string;
   value: T;
   options: readonly { value: T; label: string }[];
   onChange: (value: T) => void;
+  disabled?: boolean;
 }) {
   return (
     <Field label={label}>
       <select
         className={CONTROL}
+        disabled={disabled}
         value={value}
         onChange={(e) => {
           const option = options.find((o) => o.value === e.target.value);

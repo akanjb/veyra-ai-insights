@@ -23,7 +23,7 @@ import { hasCacheUse } from "./cache-model";
 export function CachePage() {
   const filters = useFilters();
   const cache = useCommand("get_cache", { scope: filters.scope });
-  if (cache.isPending) return <PageSkeleton label="Loading cache" />;
+  if (cache.isPending) return <PageSkeleton label="Loading cache" tiles={5} />;
   if (cache.isError) return <ErrorState error={cache.error} onRetry={() => void cache.refetch()} />;
 
   const data = cache.data;

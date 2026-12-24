@@ -125,8 +125,10 @@ export class FixtureProjects {
     return { dates, rows };
   }
 
-  detail(flat: readonly Flat[], scope: Scope, id: number, rankBy: RankBy): ProjectDetail {
-    this.check(id, "get_project");
+  /** A merged project's detail is that of the project it is part of. */
+  detail(flat: readonly Flat[], scope: Scope, asked: number, rankBy: RankBy): ProjectDetail {
+    this.check(asked, "get_project");
+    const id = this.effective(asked);
     const own = flat.filter((f) => f.session.project.id === id);
     const summary = overview(own, scope, rankBy);
     const selected = select(own, scope, scope.start, scope.end);

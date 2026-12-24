@@ -35,7 +35,16 @@ function ProjectCell({ project }: { project: ProjectInfo }) {
   );
 }
 
-function RowActions({ project, edit }: { project: ProjectInfo; edit: (e: Editing) => void }) {
+function RowActions({
+  project,
+  canMerge,
+  edit,
+}: {
+  project: ProjectInfo;
+  /** Merging takes a second project. */
+  canMerge: boolean;
+  edit: (e: Editing) => void;
+}) {
   // Buttons inside a clickable row: keep their clicks and keys from opening the project.
   const stop = (event: { stopPropagation: () => void }) => {
     event.stopPropagation();
@@ -52,25 +61,36 @@ function RowActions({ project, edit }: { project: ProjectInfo; edit: (e: Editing
       >
         Rename
       </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-label={`Merge ${project.label} into another project`}
-        onClick={() => {
-          edit({ kind: "merge", project });
-        }}
-      >
-        Merge
-      </Button>
+      {canMerge ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={`Merge ${project.label} into another project`}
+          onClick={() => {
+            edit({ kind: "merge", project });
+          }}
+        >
+          Merge
+        </Button>
+      ) : null}
     </div>
   );
 }
 
-function ProjectTable({ rows, edit }: { rows: readonly ProjectRow[]; edit: (e: Editing) => void }) {
+function ProjectTable({
+  rows,
+  canMerge,
+  edit,
+}: {
+  rows: readonly ProjectRow[];
+  canMerge: boolean;
+  edit: (e: Editing) => void;
+}) {
   const open = useOpenProject();
   return (
     <DataTable<ProjectRow>
       caption="Projects"
+      empty="No project matches the search"
       rows={rows}
       rowKey={(r) => String(r.project.id)}
       onRowClick={(r) => {
@@ -91,7 +111,10 @@ function ProjectTable({ rows, edit }: { rows: readonly ProjectRow[]; edit: (e: E
           header: "Last active",
           cell: (r) => (r.lastActiveAt === null ? MISSING : fmt.ago(r.lastActiveAt)),
         },
-        { header: "Actions", cell: (r) => <RowActions project={r.project} edit={edit} /> },
+        {
+          header: "Actions",
+          cell: (r) => <RowActions project={r.project} canMerge={canMerge} edit={edit} />,
+        },
       ]}
     />
   );
@@ -127,7 +150,7 @@ export function ProjectsPage() {
             onChange={(e) => {
               setSearch(e.target.value);
             }}
-            className="h-7 w-48 rounded-control border border-border bg-surface px-2 text-sm text-text"
+            className="h-7 w-48 min-w-0 rounded-control border border-border bg-surface px-2 text-sm text-text"
           />
         </label>
       }
@@ -139,7 +162,7 @@ export function ProjectsPage() {
       ) : (
         <PageBody refreshing={projects.isPlaceholderData}>
           <div className="overflow-x-auto">
-            <ProjectTable rows={shown} edit={setEditing} />
+            <ProjectTable rows={shown} canMerge={all.length > 1} edit={setEditing} />
           </div>
         </PageBody>
       )}

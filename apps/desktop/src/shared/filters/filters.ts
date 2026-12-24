@@ -5,6 +5,7 @@
  */
 import type { Comparison, Scope } from "@veyra/contracts";
 
+import { fmt } from "../format";
 import { addDays, daysInclusive, isIsoDate, monthStart, yearStart } from "./dates";
 
 export const RANGES = ["today", "7d", "30d", "90d", "mtd", "ytd", "custom"] as const;
@@ -71,11 +72,13 @@ const MAX_LIST = 50;
 const oneOf = <T extends string>(options: readonly T[], value: unknown): T | undefined =>
   options.find((o) => o === value);
 
+/** A comma-separated list; the router reads `?project=12` as a number. */
 function list(value: unknown): string[] {
-  if (typeof value !== "string" || value === "") return [];
+  if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean")
+    return [];
   return [
     ...new Set(
-      value
+      String(value)
         .split(",")
         .map((v) => v.trim())
         .filter((v) => v !== ""),
@@ -176,8 +179,8 @@ export function toScope(state: FilterState, today: string, timeZone: string): Sc
   return { timeZone, start, end, comparison, filters: { ...state.dimensions } };
 }
 
-/** A short label for the period: "Last 30 days", "Nov 1 – Nov 7, 2026". */
-export function rangeLabel(state: FilterState): string {
+/** A short label for the period: "Last 30 days", "Nov 1, 2026 – Nov 7, 2026". */
+export function rangeLabel(state: FilterState, locale?: string): string {
   switch (state.range) {
     case "today":
       return "Today";
@@ -193,8 +196,8 @@ export function rangeLabel(state: FilterState): string {
       return "Year to date";
     case "custom":
       return state.from === state.to
-        ? (state.from ?? "")
-        : `${state.from ?? ""} – ${state.to ?? ""}`;
+        ? fmt.day(state.from ?? "", locale)
+        : `${fmt.day(state.from ?? "", locale)} – ${fmt.day(state.to ?? "", locale)}`;
   }
 }
 

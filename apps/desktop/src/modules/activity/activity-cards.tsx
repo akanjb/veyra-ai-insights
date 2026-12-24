@@ -86,6 +86,7 @@ export function DailyTimeCard({
           format={durationBound}
           caption="Active and wall time per day"
           header="Day"
+          onSelectDate={onSelectDate}
         />
       }
     />

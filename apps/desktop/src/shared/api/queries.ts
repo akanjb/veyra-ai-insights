@@ -80,21 +80,34 @@ export function useCommandAction<C extends CommandName>(command: C) {
   });
 }
 
+/** The least time between two refreshes, so an active session does not reload every card. */
+const REFRESH_INTERVAL_MS = 5_000;
+
 /**
- * Refreshes every query when the core reports that stored usage changed. Returns when
- * that last happened (epoch ms), or `null` before the first change.
+ * Refreshes every query when the core reports that stored usage changed: at once, and
+ * then at most every {@link REFRESH_INTERVAL_MS} with all that changed meanwhile. Returns
+ * when usage last changed (epoch ms), or `null` before the first change.
  */
 export function useLiveRefresh(): number | null {
   const client = useApiClient();
   const queries = useQueryClient();
   const [lastChange, setLastChange] = useState<number | null>(null);
-  useEffect(
-    () =>
-      client.subscribe("data-changed", () => {
-        setLastChange(Date.now());
-        void queries.invalidateQueries();
-      }),
-    [client, queries],
-  );
+  useEffect(() => {
+    let refreshedAt = -Infinity;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = () => {
+      timer = undefined;
+      refreshedAt = Date.now();
+      void queries.invalidateQueries();
+    };
+    const stop = client.subscribe("data-changed", () => {
+      setLastChange(Date.now());
+      timer ??= setTimeout(refresh, Math.max(0, refreshedAt + REFRESH_INTERVAL_MS - Date.now()));
+    });
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
+  }, [client, queries]);
   return lastChange;
 }

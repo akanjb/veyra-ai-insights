@@ -28,6 +28,36 @@ function rowAction(action: (() => void) | undefined) {
   };
 }
 
+function Row<T>({
+  columns,
+  row,
+  onClick,
+}: {
+  columns: readonly Column<T>[];
+  row: T;
+  onClick: ((row: T) => void) | undefined;
+}) {
+  const { className, ...action } = rowAction(
+    onClick === undefined
+      ? undefined
+      : () => {
+          onClick(row);
+        },
+  );
+  return (
+    <tr className={cn("border-b border-border/60 last:border-0", className)} {...action}>
+      {columns.map((c) => (
+        <td
+          key={c.header}
+          className={cn("px-2 py-1.5", c.numeric === true && "text-right tabular-nums")}
+        >
+          {c.cell(row)}
+        </td>
+      ))}
+    </tr>
+  );
+}
+
 /** A plain, accessible table: the twin of every chart and the base of lists. */
 export function DataTable<T>({
   columns,
@@ -35,12 +65,19 @@ export function DataTable<T>({
   rowKey,
   caption,
   onRowClick,
+  isActionable = () => true,
+  empty = "Nothing to show",
 }: {
   columns: readonly Column<T>[];
   rows: readonly T[];
   rowKey: (row: T, index: number) => string;
   caption: string;
-  onRowClick?: (row: T) => void;
+  /** Opens or selects a row. */
+  onRowClick?: ((row: T) => void) | undefined;
+  /** Which rows `onRowClick` applies to; all by default. */
+  isActionable?: (row: T) => boolean;
+  /** Shown in place of the rows when there are none. */
+  empty?: string;
 }) {
   return (
     <table className="relative w-full border-collapse text-sm">
@@ -59,31 +96,21 @@ export function DataTable<T>({
         </tr>
       </thead>
       <tbody>
-        {rows.map((row, i) => {
-          const { className, ...action } = rowAction(
-            onRowClick === undefined
-              ? undefined
-              : () => {
-                  onRowClick(row);
-                },
-          );
-          return (
-            <tr
-              key={rowKey(row, i)}
-              className={cn("border-b border-border/60 last:border-0", className)}
-              {...action}
-            >
-              {columns.map((c) => (
-                <td
-                  key={c.header}
-                  className={cn("px-2 py-1.5", c.numeric === true && "text-right tabular-nums")}
-                >
-                  {c.cell(row)}
-                </td>
-              ))}
-            </tr>
-          );
-        })}
+        {rows.length === 0 ? (
+          <tr>
+            <td colSpan={columns.length} className="px-2 py-6 text-center text-muted">
+              {empty}
+            </td>
+          </tr>
+        ) : null}
+        {rows.map((row, i) => (
+          <Row
+            key={rowKey(row, i)}
+            columns={columns}
+            row={row}
+            onClick={isActionable(row) ? onRowClick : undefined}
+          />
+        ))}
       </tbody>
     </table>
   );

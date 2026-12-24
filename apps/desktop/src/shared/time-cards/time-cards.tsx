@@ -33,6 +33,9 @@ export function CalendarCard({
           caption="Tokens per day"
           rows={days.filter((d) => d.value > 0).reverse()}
           rowKey={(d) => d.date}
+          onRowClick={(d) => {
+            onSelectDate(d.date);
+          }}
           columns={[
             { header: "Day", cell: (d) => fmt.day(d.date) },
             { header: "Tokens", numeric: true, cell: (d) => fmt.integer(d.value) },
