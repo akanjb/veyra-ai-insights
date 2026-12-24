@@ -6,19 +6,26 @@ import { DataTable } from "@/shared/charts";
 import { useFilters } from "@/shared/filters";
 import { MEASURE, MISSING, fmt } from "@/shared/format";
 import { useOpenProject } from "@/shared/links";
-import { Button, Card, EmptyState, ErrorState, PageSkeleton, Sparkline } from "@/shared/ui";
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  PageBody,
+  PageSkeleton,
+  Sparkline,
+} from "@/shared/ui";
 
 import { MergeDialog, RenameDialog } from "./project-dialogs";
-import { folderOf, searchProjects } from "./projects-model";
+import { searchProjects } from "./projects-model";
 
 type Editing = { kind: "rename" | "merge"; project: ProjectInfo } | null;
 
 function ProjectCell({ project }: { project: ProjectInfo }) {
-  const folder = folderOf(project);
   return (
     <div className="grid min-w-0">
       <span className="font-medium break-all">{project.label}</span>
-      {folder === null ? null : <span className="text-xs break-all text-muted">{folder}</span>}
+      <span className="text-xs break-all text-muted">{project.path}</span>
       {project.aliases.length === 0 ? null : (
         <span className="text-xs text-muted">
           + {project.aliases.length} merged {project.aliases.length === 1 ? "folder" : "folders"}
@@ -130,9 +137,11 @@ export function ProjectsPage() {
           Projects appear once a source records usage in a working directory.
         </EmptyState>
       ) : (
-        <div className="overflow-x-auto">
-          <ProjectTable rows={shown} edit={setEditing} />
-        </div>
+        <PageBody refreshing={projects.isPlaceholderData}>
+          <div className="overflow-x-auto">
+            <ProjectTable rows={shown} edit={setEditing} />
+          </div>
+        </PageBody>
       )}
       {editing?.kind === "rename" ? (
         <RenameDialog project={editing.project} onClose={close} />

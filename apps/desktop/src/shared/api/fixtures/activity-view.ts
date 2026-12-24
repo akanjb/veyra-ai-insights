@@ -14,7 +14,7 @@ import {
   bySession,
   type Flat,
 } from "./aggregate";
-import { FIXTURE_PROJECTS, fixtureLabel } from "./dataset";
+import { fixtureLabel } from "./dataset";
 import { calendar, daysOf, hours } from "./views";
 
 const BOUNDS_MS = [0, 60_000, 300_000, 900_000, 1_800_000, 3_600_000, 7_200_000, 14_400_000];
@@ -55,7 +55,7 @@ function longest(sessions: readonly SessionSpan[]): LongSession[] {
       return {
         id: session?.id ?? 0,
         app: "Claude Code",
-        project: FIXTURE_PROJECTS[(session?.projectId ?? 1) - 1] ?? null,
+        project: session?.project ?? null,
         models: [...new Set(s.flat.map((f) => f.event.model))].map(fixtureLabel),
         startedAt: s.first,
         endedAt: s.last,

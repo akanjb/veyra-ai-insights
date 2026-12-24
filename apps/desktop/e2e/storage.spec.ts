@@ -24,3 +24,43 @@ test("a backup can be taken and previewed before restoring", async ({ page }) =>
   await dialog.getByRole("button", { name: "Restore and restart" }).click();
   await expect(dialog.getByRole("status")).toHaveText("Restarting…");
 });
+
+test("deleting usage asks for exactly the events it counted", async ({ page }) => {
+  await page.clock.install();
+  await open(page, "/storage");
+  const card = page.getByRole("region", { name: "Delete stored usage" });
+  const count = card.getByRole("status");
+  const remove = card.getByRole("button", { name: "Delete…" });
+  await expect(count).toHaveText(/events match/);
+  const everything = await count.textContent();
+
+  // While a changed scope is being counted, nothing can be deleted.
+  await page.clock.pauseAt(new Date(Date.now() + 60 * 60 * 1000));
+  const today = new Date().toISOString().slice(0, 10);
+  await card.getByLabel("From (optional)").fill(today);
+  await expect(count).toHaveText("Counting…");
+  await expect(remove).toBeDisabled();
+  await page.clock.resume();
+  await expect(count).toHaveText(/match/);
+  await expect(count).not.toHaveText(everything ?? "");
+
+  await card.getByLabel("From (optional)").fill("");
+  await expect(count).toHaveText(everything ?? "");
+  await remove.click();
+  const dialog = page.getByRole("dialog", { name: "Delete stored usage" });
+  const events = (everything ?? "").split(" ")[0] ?? "";
+  await expect(dialog).toContainText(`${events} events`);
+
+  // Closing waits for the result.
+  await page.clock.pauseAt(new Date(Date.now() + 2 * 60 * 60 * 1000));
+  await dialog.getByRole("button", { name: "Back up and delete" }).click();
+  // Long enough to show that it is deleting, too short for the reply.
+  await page.clock.runFor(10);
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await page.clock.resume();
+  await expect(dialog.getByRole("status")).toHaveText(`Deleted ${events} events.`);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(count).toHaveText("Nothing stored matches.");
+});

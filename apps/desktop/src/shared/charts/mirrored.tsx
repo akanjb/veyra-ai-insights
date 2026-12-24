@@ -5,7 +5,7 @@
 import { useMemo } from "react";
 
 import { fmt } from "../format";
-import { dateAxis, valueAxis } from "./axes";
+import { dateAxis, labelledGrid, valueAxis } from "./axes";
 import { Chart, baseOption, legendStyle, tooltipStyle, type ChartOption } from "./chart";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
@@ -43,7 +43,7 @@ function mirroredOption(
   return {
     ...baseOption(theme),
     legend: legendStyle(theme, "roundRect"),
-    grid: { left: 4, right: 8, top: 32, bottom: 4, containLabel: true },
+    grid: labelledGrid({ left: 4, right: 8, top: 32, bottom: 4 }),
     xAxis: dateAxis(theme, dates),
     yAxis: valueAxis(theme, (v) => format(Math.abs(v))),
     tooltip: {

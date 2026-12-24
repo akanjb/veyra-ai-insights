@@ -15,7 +15,7 @@ import type {
 import type { ApiClient, CommandRequest, CommandResponse } from "../api-client";
 import { ApiCallError } from "../api-errors";
 import { sessionRow, tokensOf, type Flat } from "./aggregate";
-import { FIXTURE_PROJECTS, fixtureLabel, generateSessions } from "./dataset";
+import { fixtureLabel, generateSessions } from "./dataset";
 import { activity } from "./activity-view";
 import { FixtureBilling } from "./billing-view";
 import { listenerHandlers } from "./listeners-view";
@@ -76,12 +76,11 @@ class FixtureState {
     return this.options.now;
   }
 
-  /** Every event with its session, counted toward the project it is merged into. */
+  /** Every event with its session, in the project it is merged into and by its new name. */
   flat(): Flat[] {
     if (!this.enabled) return [];
     return this.all.flatMap((original) => {
-      const projectId = this.projects.effective(original.projectId);
-      const session = projectId === original.projectId ? original : { ...original, projectId };
+      const session = { ...original, project: this.projects.shown(original.project.id) };
       return session.events
         .filter((event) => !this.deleted.has(event))
         .map((event) => ({ session, event }));
@@ -134,7 +133,7 @@ class FixtureState {
     }
     const children = this.all.filter((s) => s.parentId === id);
     return {
-      session: sessionRow(session, session.events, FIXTURE_PROJECTS),
+      session: sessionRow(session, session.events),
       events: session.events.map((e) => ({
         at: e.at,
         provider: e.provider,
@@ -151,7 +150,7 @@ class FixtureState {
         accuracy: "exact",
         tools: e.tools,
       })),
-      subagents: children.map((c) => sessionRow(c, c.events, FIXTURE_PROJECTS)),
+      subagents: children.map((c) => sessionRow(c, c.events)),
     };
   }
 
@@ -217,8 +216,14 @@ function storageHandlers(state: FixtureState): Pick<Handlers, StorageCommand> {
     },
     preview_delete: (r) => deletePreview(deletionMatches(state.flat(), r)),
     delete_data: (r) => {
+      const matched = deletionMatches(state.flat(), r.scope);
+      if (matched.length !== r.expectedEvents) {
+        throw new ApiCallError("delete_data", {
+          kind: "validation",
+          message: `the stored usage changed: ${String(matched.length)} events match now`,
+        });
+      }
       const backup = state.storage.create(state.flat(), Date.now());
-      const matched = deletionMatches(state.flat(), r);
       state.delete(matched);
       return { events: matched.length, backup };
     },
@@ -261,7 +266,7 @@ export function createFixtureApiClient(options: FixtureOptions = {}): ApiClient 
       }, 300);
       return {};
     },
-    get_overview: (r) => overview(state.flat(), r.scope),
+    get_overview: (r) => overview(state.flat(), r.scope, r.rankBy),
     get_usage: (r) => usage(state.flat(), r.scope),
     get_cost: (r) => costView(state.flat(), r.scope, state.billing, state.now),
     get_cost_assumptions: (r) => costAssumptions(state.flat(), r.scope, state.now),
@@ -271,7 +276,7 @@ export function createFixtureApiClient(options: FixtureOptions = {}): ApiClient 
     get_activity: (r) => activity(state.flat(), r.scope),
     get_tools: (r) => tools(state.flat(), r.scope),
     list_projects: (r) => state.projects.list(state.flat(), r.scope),
-    get_project: (r) => state.projects.detail(state.flat(), r.scope, r.id),
+    get_project: (r) => state.projects.detail(state.flat(), r.scope, r.id, r.rankBy),
     ...projectChanges(state),
     ...billingHandlers(state.billing),
     ...exportHandlers(state),

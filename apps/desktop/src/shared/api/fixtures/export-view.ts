@@ -5,7 +5,7 @@
 import type { ExportPreset, ExportPreview, ExportRequest } from "@veyra/contracts";
 
 import { localDay, select, tokensOf, type Flat } from "./aggregate";
-import { FIXTURE_PROJECTS, fixtureLabel, type FixtureEvent } from "./dataset";
+import { fixtureLabel, type FixtureEvent } from "./dataset";
 
 const PREVIEW_ROWS = 20;
 
@@ -89,8 +89,8 @@ export function exportPreview(flat: readonly Flat[], request: ExportRequest): Ex
     case "byProject":
       keys = withPaths ? ["Project", "Path"] : ["Project"];
       rows = grouped(selected, ({ session }) => {
-        const path = FIXTURE_PROJECTS[session.projectId - 1] ?? "";
-        const name = redaction.hashProjectNames ? pseudonym(path) : path;
+        const { path, label } = session.project;
+        const name = redaction.hashProjectNames ? pseudonym(path) : label;
         return withPaths ? [name, path] : [name];
       });
       break;

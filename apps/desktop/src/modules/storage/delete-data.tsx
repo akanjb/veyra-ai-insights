@@ -1,5 +1,5 @@
 /** Deleting Veyra's own stored usage by application and dates, after a preview (FR-STO-04). */
-import type { DeleteDataRequest, DeletePreview } from "@veyra/contracts";
+import type { DeletePreview, PreviewDeleteRequest } from "@veyra/contracts";
 import { useState } from "react";
 
 import { useCommand, useCommandMutation } from "@/shared/api";
@@ -16,11 +16,11 @@ function span(preview: DeletePreview): string {
 }
 
 function ConfirmDelete({
-  request,
+  scope,
   preview,
   onClose,
 }: {
-  request: DeleteDataRequest;
+  scope: PreviewDeleteRequest;
   preview: DeletePreview;
   onClose: () => void;
 }) {
@@ -29,7 +29,8 @@ function ConfirmDelete({
     <Modal
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        // Closing while it runs would hide how it ended.
+        if (!open && !remove.isPending) onClose();
       }}
       title="Delete stored usage"
       showTitle
@@ -40,8 +41,8 @@ function ConfirmDelete({
         </p>
         <p className="text-xs text-muted">
           A backup is taken first, so this can be undone by restoring it. Your tools&apos; own files
-          are never touched. Lines Veyra has already read are not read again unless a file is
-          replaced.
+          are never touched, and usage read from them stays deleted. Importing an export again
+          brings its usage back.
         </p>
         <FormError error={remove.error} />
         {remove.isSuccess ? (
@@ -50,7 +51,7 @@ function ConfirmDelete({
           </p>
         ) : null}
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>
+          <Button type="button" variant="ghost" disabled={remove.isPending} onClick={onClose}>
             {remove.isSuccess ? "Close" : "Cancel"}
           </Button>
           {remove.isSuccess ? null : (
@@ -59,7 +60,7 @@ function ConfirmDelete({
               variant="primary"
               disabled={remove.isPending}
               onClick={() => {
-                remove.mutate(request);
+                remove.mutate({ scope, expectedEvents: preview.events });
               }}
             >
               {remove.isPending ? "Deleting…" : "Back up and delete"}
@@ -87,11 +88,11 @@ function ScopeFields({
   onStart: (value: string) => void;
   onEnd: (value: string) => void;
 }) {
-  const sources = useCommand("list_sources", {});
-  const apps = new Map((sources.data?.sources ?? []).map((s) => [s.connectorId, s.displayName]));
+  // Every application with stored usage, also those that push or import it.
+  const storage = useCommand("get_storage", { timeZone: systemTimeZone() });
   const options = [
     { value: ALL, label: "All applications" },
-    ...[...apps].map(([value, label]) => ({ value, label })),
+    ...(storage.data?.applications ?? []).map((a) => ({ value: a.key, label: a.label })),
   ];
   return (
     <div className="grid gap-3 sm:grid-cols-3">
@@ -102,7 +103,8 @@ function ScopeFields({
   );
 }
 
-function matchText(preview: DeletePreview | undefined): string {
+function matchText(preview: DeletePreview | undefined, failed: boolean): string {
+  if (failed) return "The matching usage could not be counted.";
   if (preview === undefined) return "Counting…";
   if (preview.events === 0) return "Nothing stored matches.";
   return `${fmt.integer(preview.events)} events match${span(preview)}.`;
@@ -114,17 +116,18 @@ export function DeleteData() {
   const [end, setEnd] = useState("");
   // What was shown when Delete was pressed, kept while the counts refresh afterwards.
   const [confirming, setConfirming] = useState<{
-    request: DeleteDataRequest;
+    scope: PreviewDeleteRequest;
     preview: DeletePreview;
   } | null>(null);
-  const request: DeleteDataRequest = {
+  const scope: PreviewDeleteRequest = {
     timeZone: systemTimeZone(),
     start: start === "" ? null : start,
     end: end === "" ? null : end,
     connectorId: connector === ALL ? null : connector,
   };
-  const preview = useCommand("preview_delete", request);
-  const data = preview.data;
+  const preview = useCommand("preview_delete", scope, { keepPrevious: false });
+  // A count is only shown, and only confirmed, for the scope it belongs to.
+  const data = preview.isFetching ? undefined : preview.data;
   return (
     <Card title="Delete stored usage">
       <div className="grid gap-3">
@@ -139,14 +142,14 @@ export function DeleteData() {
         <FormError error={preview.error} />
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm text-muted" role="status" data-numeric>
-            {matchText(data)}
+            {matchText(data, preview.isError)}
           </p>
           <Button
             size="sm"
             className="ml-auto"
             disabled={data === undefined || data.events === 0 || preview.isError}
             onClick={() => {
-              if (data !== undefined) setConfirming({ request, preview: data });
+              if (data !== undefined) setConfirming({ scope, preview: data });
             }}
           >
             Delete…

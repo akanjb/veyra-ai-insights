@@ -79,7 +79,18 @@ function luminance(hex: string): number {
   return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
 }
 
-/** Black or white, whichever reads better on `background` (labels inside data marks). */
+const DARK_TEXT = "#0b0d11";
+const LIGHT_TEXT = "#ffffff";
+
+/** The WCAG contrast ratio of two colours. */
+function contrast(a: string, b: string): number {
+  const [low = 0, high = 0] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+  return (high + 0.05) / (low + 0.05);
+}
+
+/** Dark or light text, whichever reads better on `background` (labels inside data marks). */
 export function readableOn(background: string): string {
-  return luminance(background) > 0.32 ? "#0b0d11" : "#ffffff";
+  return contrast(DARK_TEXT, background) > contrast(LIGHT_TEXT, background)
+    ? DARK_TEXT
+    : LIGHT_TEXT;
 }

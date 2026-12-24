@@ -6,6 +6,7 @@ import type {
   HourCell,
   Labelled,
   Overview,
+  RankBy,
   RankRow,
   Scope,
   SessionList,
@@ -25,8 +26,9 @@ import {
   sessionRow,
   tokensOf,
   type Flat,
+  type PricedMeasures,
 } from "./aggregate";
-import { FIXTURE_PROJECTS, fixtureLabel, type FixtureEvent } from "./dataset";
+import { fixtureLabel, type FixtureEvent } from "./dataset";
 
 /** Keys with their display names, sorted by name (like the core). */
 function labelled(keys: readonly string[]): Labelled[] {
@@ -124,11 +126,20 @@ function daily(selected: readonly Flat[], scope: Scope): DailyPoint[] {
   }));
 }
 
-export function overview(flat: readonly Flat[], scope: Scope): Overview {
+/** The measure each ranking order reads. */
+const RANKED: Readonly<Record<RankBy, (m: PricedMeasures) => number>> = {
+  tokens: (m) => m.tokens,
+  cost: (m) => m.costNanoUsd,
+  requests: (m) => m.requests,
+};
+
+export function overview(flat: readonly Flat[], scope: Scope, rankBy: RankBy): Overview {
   const selected = select(flat, scope, scope.start, scope.end);
   const prev = previousRange(scope.start, scope.end);
   const before = scope.comparison === "previous" ? select(flat, scope, prev.start, prev.end) : null;
-  const tokens = measuresOf(selected.map((f) => f.event)).tokens;
+  const totals = measuresOf(selected.map((f) => f.event));
+  const ranked = (groups: Parameters<typeof rank>[0], n: number, by: RankBy) =>
+    rank(groups, n, RANKED[by](totals), RANKED[by]);
   const byModel = groupBy(
     selected,
     (f) => f.event.model,
@@ -136,12 +147,10 @@ export function overview(flat: readonly Flat[], scope: Scope): Overview {
   );
   const byProject = groupBy(
     selected,
-    (f) => String(f.session.projectId),
-    (f) => ({ label: FIXTURE_PROJECTS[f.session.projectId - 1] ?? "No project", provider: null }),
+    (f) => String(f.session.project.id),
+    (f) => ({ label: f.session.project.label, provider: null }),
   );
   const days = daily(selected, scope);
-  const models = rank(byModel, 8, tokens);
-  const projects = rank(byProject, 30, tokens);
   const figures = kpis(selected, before);
   return {
     kpis: figures,
@@ -149,11 +158,16 @@ export function overview(flat: readonly Flat[], scope: Scope): Overview {
     apps: labelled(["claude-code"]),
     providers: labelled([...new Set(selected.map((f) => f.event.provider))]),
     daily: days,
-    models,
-    projects,
+    models: ranked(byModel, 8, rankBy),
+    projects: ranked(byProject, 30, rankBy),
     calendar: calendar(flat, scope),
     hours: hours(selected, scope.timeZone),
-    highlights: highlights(days, models, projects, figures.costNanoUsd.change),
+    highlights: highlights(
+      days,
+      ranked(byModel, 8, "tokens"),
+      ranked(byProject, 30, "tokens"),
+      figures.costNanoUsd.change,
+    ),
   };
 }
 
@@ -217,7 +231,7 @@ type Row = SessionList["rows"][number];
 const SORT_VALUE: Readonly<Record<SessionsRequest["sort"], (r: Row) => number>> = {
   lastActive: (r) => r.endedAt,
   tokens: (r) => r.measures.tokens,
-  cost: (r) => r.measures.costNanoUsd,
+  cost: (r) => r.measures.costNanoUsd ?? 0,
   events: (r) => r.events,
 };
 
@@ -229,11 +243,11 @@ export function sessions(flat: readonly Flat[], request: SessionsRequest): Sessi
     entry.events.push(event);
     bySession.set(session.id, entry);
   }
-  const rows = [...bySession.values()].map((s) =>
-    sessionRow(s.session, s.events, FIXTURE_PROJECTS),
-  );
+  const rows = [...bySession.values()].map((s) => sessionRow(s.session, s.events));
   const value = SORT_VALUE[request.sort];
   rows.sort((a, b) => value(b) - value(a) || b.id - a.id);
-  const from = request.page * request.pageSize;
-  return { total: rows.length, rows: rows.slice(from, from + request.pageSize) };
+  const last = Math.max(0, Math.ceil(rows.length / request.pageSize) - 1);
+  const page = Math.min(request.page, last);
+  const from = page * request.pageSize;
+  return { total: rows.length, page, rows: rows.slice(from, from + request.pageSize) };
 }

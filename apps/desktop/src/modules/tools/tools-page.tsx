@@ -1,6 +1,6 @@
 import { useCommand } from "@/shared/api";
 import { useFilters, withDay } from "@/shared/filters";
-import { CardGrid, ErrorState, NoUsageCard, PageSkeleton } from "@/shared/ui";
+import { CardGrid, ErrorState, NoUsageCard, PageBody, PageSkeleton } from "@/shared/ui";
 
 import { FailingCard, KindsCard, ServersCard, ToolsKpiStrip, TopToolsCard } from "./tools-cards";
 import { hasToolCalls } from "./tools-model";
@@ -16,7 +16,7 @@ export function ToolsPage() {
   const { state, setState } = filters;
   const daily = data.daily.map((d) => d.calls.reduce((sum, calls) => sum + calls, 0));
   return (
-    <div className="grid gap-4">
+    <PageBody refreshing={tools.isPlaceholderData}>
       <ToolsKpiStrip tools={data} trend={daily} />
       {hasToolCalls(data) ? (
         <>
@@ -35,6 +35,6 @@ export function ToolsPage() {
       ) : (
         <NoUsageCard title="Tool calls" />
       )}
-    </div>
+    </PageBody>
   );
 }

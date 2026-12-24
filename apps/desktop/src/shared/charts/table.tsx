@@ -43,7 +43,7 @@ export function DataTable<T>({
   onRowClick?: (row: T) => void;
 }) {
   return (
-    <table className="w-full border-collapse text-sm">
+    <table className="relative w-full border-collapse text-sm">
       <caption className="sr-only">{caption}</caption>
       <thead>
         <tr className="border-b border-border text-left text-xs text-subtle">

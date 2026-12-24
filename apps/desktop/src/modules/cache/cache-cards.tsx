@@ -9,8 +9,9 @@ import {
   Ranking,
   useChartTheme,
 } from "@/shared/charts";
-import { MEASURE, MISSING, fmt } from "@/shared/format";
+import { MEASURE, fmt } from "@/shared/format";
 import { useOpenSession } from "@/shared/links";
+import { ProjectName } from "@/shared/projects";
 import { Card, ChartCard, EmptyState, KpiGrid, KpiTile } from "@/shared/ui";
 
 import { flowInput, ratioItems, ttlInput } from "./cache-model";
@@ -162,7 +163,7 @@ export function HitRatioCard({
 
 export function TtlCard({ cache }: { cache: Cache }) {
   const theme = useChartTheme();
-  const { categories, series } = ttlInput(cache, theme);
+  const { groups, series } = ttlInput(cache, theme);
   return (
     <ChartCard
       title="Cache writes by lifetime"
@@ -170,7 +171,7 @@ export function TtlCard({ cache }: { cache: Cache }) {
       accuracy={cache.accuracy}
       chart={
         <GroupedBars
-          categories={categories}
+          groups={groups}
           series={series}
           format={tokens.format}
           label="Cache writes by lifetime and cache reads, per model"
@@ -178,7 +179,7 @@ export function TtlCard({ cache }: { cache: Cache }) {
       }
       table={
         <GroupedTable
-          categories={categories}
+          groups={groups}
           series={series}
           format={tokens.exact}
           caption="Cache writes by lifetime and cache reads, per model"
@@ -210,10 +211,7 @@ export function LossesCard({ cache }: { cache: Cache }) {
           }}
           columns={[
             { header: "Ended", cell: (r) => fmt.dateTime(r.endedAt) },
-            {
-              header: "Project",
-              cell: (r) => (r.project === null ? MISSING : fmt.basename(r.project)),
-            },
+            { header: "Project", cell: (r) => <ProjectName project={r.project} /> },
             { header: "Models", cell: (r) => r.models.map((m) => m.label).join(", ") },
             { header: "Writes", numeric: true, cell: (r) => fmt.compact(r.cacheWrite) },
             { header: "Reads", numeric: true, cell: (r) => fmt.compact(r.cacheRead) },

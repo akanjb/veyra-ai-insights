@@ -10,6 +10,7 @@ import {
   otherColor,
   type ChartTheme,
   type GroupSeries,
+  type Groups,
   type MirroredSeries,
   type RankItem,
 } from "@/shared/charts";
@@ -86,5 +87,6 @@ export function ttlInput(cache: Cache, theme: ChartTheme) {
   ];
   // Drop the columns no model has, so the chart shows only what was reported.
   const shown = series.filter((s, i) => i === series.length - 1 || s.values.some((v) => v > 0));
-  return { categories: rows.map((r) => r.label), series: shown };
+  const groups: Groups = { kind: "names", names: rows.map((r) => r.label) };
+  return { groups, series: shown };
 }

@@ -2,11 +2,19 @@
  * Projects for the synthetic dataset: names and merges kept in memory, and responses
  * shaped like the core's. Only for development and UI tests.
  */
-import type { ProjectDetail, ProjectInfo, ProjectList, ProjectRow, Scope } from "@veyra/contracts";
+import type {
+  ProjectDetail,
+  ProjectInfo,
+  ProjectList,
+  ProjectRef,
+  ProjectRow,
+  RankBy,
+  Scope,
+} from "@veyra/contracts";
 
 import { ApiCallError } from "../api-errors";
 import { activity, localDay, measuresOf, rank, select, tokensOf, type Flat } from "./aggregate";
-import { FIXTURE_PROJECTS, fixtureLabel } from "./dataset";
+import { FIXTURE_PROJECTS, fixtureLabel, fixtureProject } from "./dataset";
 import { daysOf, groupBy, overview, sessions } from "./views";
 
 export class FixtureProjects {
@@ -14,8 +22,14 @@ export class FixtureProjects {
   private readonly merged = new Map<number, number>();
 
   /** The project a project's usage counts toward. */
-  effective(id: number): number {
+  private effective(id: number): number {
     return this.merged.get(id) ?? id;
+  }
+
+  /** How rows of other pages name the project that `id` counts toward. */
+  shown(id: number): ProjectRef {
+    const project = fixtureProject(this.effective(id));
+    return { ...project, label: this.names.get(project.id) ?? project.label };
   }
 
   private check(id: number, command: string): void {
@@ -27,13 +41,13 @@ export class FixtureProjects {
   }
 
   info(id: number): ProjectInfo {
-    const path = FIXTURE_PROJECTS[id - 1] ?? "";
+    const { path, label } = fixtureProject(id);
     const name = this.names.get(id) ?? null;
     return {
       id,
       path,
       name,
-      label: name ?? path,
+      label: name ?? label,
       aliases: [...this.merged.entries()]
         .filter(([, into]) => into === id)
         .map(([from]) => ({ id: from, path: FIXTURE_PROJECTS[from - 1] ?? "" })),
@@ -72,9 +86,9 @@ export class FixtureProjects {
     const dates = daysOf(scope.start, scope.end);
     const byProject = new Map<number, Flat[]>();
     for (const f of selected) {
-      const list = byProject.get(f.session.projectId) ?? [];
+      const list = byProject.get(f.session.project.id) ?? [];
       list.push(f);
-      byProject.set(f.session.projectId, list);
+      byProject.set(f.session.project.id, list);
     }
     const rows: ProjectRow[] = FIXTURE_PROJECTS.map((_, i) => i + 1)
       .filter((id) => !this.merged.has(id))
@@ -111,10 +125,10 @@ export class FixtureProjects {
     return { dates, rows };
   }
 
-  detail(flat: readonly Flat[], scope: Scope, id: number): ProjectDetail {
+  detail(flat: readonly Flat[], scope: Scope, id: number, rankBy: RankBy): ProjectDetail {
     this.check(id, "get_project");
-    const own = flat.filter((f) => f.session.projectId === id);
-    const summary = overview(own, scope);
+    const own = flat.filter((f) => f.session.project.id === id);
+    const summary = overview(own, scope, rankBy);
     const selected = select(own, scope, scope.start, scope.end);
     const byProvider = groupBy(
       selected,

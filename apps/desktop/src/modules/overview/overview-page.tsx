@@ -2,7 +2,7 @@ import { useCommand } from "@/shared/api";
 import { toggleValue, useFilters, withDay } from "@/shared/filters";
 import { KpiStrip, ModelMixCard, TrendCard, hasUsage } from "@/shared/summary";
 import { CalendarCard, HoursCard } from "@/shared/time-cards";
-import { CardGrid, ErrorState, NoUsageCard, PageSkeleton } from "@/shared/ui";
+import { CardGrid, ErrorState, NoUsageCard, PageBody, PageSkeleton } from "@/shared/ui";
 
 import { HighlightsCard } from "./highlights-card";
 import { ProjectsCard } from "./overview-cards";
@@ -10,7 +10,10 @@ import { ProjectsCard } from "./overview-cards";
 /** "How am I using AI overall?" (docs/planning/03-ux.md §4, Overview). */
 export function OverviewPage() {
   const filters = useFilters();
-  const overview = useCommand("get_overview", { scope: filters.scope });
+  const overview = useCommand("get_overview", {
+    scope: filters.scope,
+    rankBy: filters.state.measure,
+  });
   if (overview.isPending) return <PageSkeleton label="Loading overview" />;
   if (overview.isError)
     return <ErrorState error={overview.error} onRetry={() => void overview.refetch()} />;
@@ -21,7 +24,7 @@ export function OverviewPage() {
     setState(withDay(state, date));
   };
   return (
-    <div className="grid gap-4">
+    <PageBody refreshing={overview.isPlaceholderData}>
       <KpiStrip summary={data} measure={state.measure} />
       <HighlightsCard highlights={data.highlights} />
       {hasUsage(data) ? (
@@ -55,6 +58,6 @@ export function OverviewPage() {
         />
         <HoursCard hours={data.hours} accuracy={data.composition.weakest} />
       </CardGrid>
-    </div>
+    </PageBody>
   );
 }

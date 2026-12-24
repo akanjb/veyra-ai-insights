@@ -37,6 +37,9 @@ export const FILTER_KEYS = [
   "project",
 ] as const;
 
+/** The search key of a paged list's page number. */
+export const PAGE_KEY = "page";
+
 /** Search params as they appear in the URL (all optional strings; lists comma-joined). */
 export interface SearchParams {
   range?: string;

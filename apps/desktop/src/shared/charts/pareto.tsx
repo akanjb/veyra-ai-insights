@@ -5,14 +5,12 @@
 import { useMemo } from "react";
 
 import { fmt } from "../format";
-import { categoryAxis, shareAxis, valueAxis } from "./axes";
+import { categoryAxis, labelledGrid, shareAxis, valueAxis } from "./axes";
 import { Chart, baseOption, tooltipStyle, type ChartOption } from "./chart";
-import type { RankItem } from "./ranking";
+import type { RankItem, ValueFormat } from "./ranking";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
 import { tooltipContent } from "./tooltip";
-
-type Format = (v: number) => string;
 
 interface AxisParam {
   dataIndex?: number;
@@ -22,11 +20,11 @@ function paretoOption(
   theme: ChartTheme,
   items: readonly RankItem[],
   cumulative: readonly number[],
-  format: Format,
+  format: ValueFormat,
 ): ChartOption {
   return {
     ...baseOption(theme),
-    grid: { left: 4, right: 4, top: 12, bottom: 4, containLabel: true },
+    grid: labelledGrid({ left: 4, right: 4, top: 12, bottom: 4 }),
     xAxis: {
       ...categoryAxis(
         theme,
@@ -78,7 +76,7 @@ export function Pareto({
   items: readonly RankItem[];
   /** The running share after each item, aligned with `items`. */
   cumulative: readonly number[];
-  format: Format;
+  format: ValueFormat;
   label: string;
 }) {
   const theme = useChartTheme();
@@ -99,7 +97,7 @@ export function ParetoTable({
 }: {
   items: readonly RankItem[];
   cumulative: readonly number[];
-  format: Format;
+  format: ValueFormat;
   caption: string;
   header: string;
 }) {

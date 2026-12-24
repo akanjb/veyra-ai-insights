@@ -1,7 +1,7 @@
 import { useCommand } from "@/shared/api";
 import { useFilters, withDay } from "@/shared/filters";
 import { CalendarCard, HoursCard } from "@/shared/time-cards";
-import { CardGrid, ErrorState, NoUsageCard, PageSkeleton } from "@/shared/ui";
+import { CardGrid, ErrorState, NoUsageCard, PageBody, PageSkeleton } from "@/shared/ui";
 
 import {
   ActivityKpiStrip,
@@ -22,8 +22,11 @@ export function ActivityPage() {
 
   const data = activity.data;
   const { state, setState } = filters;
+  const selectDay = (date: string) => {
+    setState(withDay(state, date));
+  };
   return (
-    <div className="grid gap-4">
+    <PageBody refreshing={activity.isPlaceholderData}>
       <ActivityKpiStrip activity={data} />
       <p className="text-xs text-muted">
         Active time caps each gap between requests at {String(data.idleThresholdMs / 60_000)}{" "}
@@ -31,7 +34,7 @@ export function ActivityPage() {
       </p>
       {hasActivity(data) ? (
         <>
-          <DailyTimeCard activity={data} />
+          <DailyTimeCard activity={data} onSelectDate={selectDay} />
           <CardGrid>
             <LengthsCard activity={data} />
             <PeaksCard activity={data} />
@@ -42,15 +45,9 @@ export function ActivityPage() {
         <NoUsageCard title="Activity" />
       )}
       <CardGrid>
-        <CalendarCard
-          calendar={data.calendar}
-          accuracy={null}
-          onSelectDate={(date) => {
-            setState(withDay(state, date));
-          }}
-        />
+        <CalendarCard calendar={data.calendar} accuracy={null} onSelectDate={selectDay} />
         <HoursCard hours={data.hours} accuracy={null} />
       </CardGrid>
-    </div>
+    </PageBody>
   );
 }

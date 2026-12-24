@@ -11,12 +11,19 @@ export function useRawSearch(): Record<string, unknown> {
   return search;
 }
 
-/** `record` without `keys`. */
-export function omit(
-  record: Record<string, unknown>,
-  keys: readonly string[],
+/**
+ * `previous` with the `owned` keys replaced by `next`. An owned key that `next` leaves out
+ * is present as `undefined`, not missing: the router keeps the old value of a missing
+ * filter key (`retainSearchParams`), so only an explicit `undefined` clears it. Undefined
+ * values never reach the URL.
+ */
+export function replaceKeys(
+  previous: Record<string, unknown>,
+  owned: readonly string[],
+  next: object,
 ): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(record).filter(([k]) => !keys.includes(k)));
+  const cleared = Object.fromEntries(owned.map((key) => [key, undefined]));
+  return { ...previous, ...cleared, ...next };
 }
 
 /**
@@ -29,7 +36,7 @@ export function useReplaceSearch(owned: readonly string[]): (next: object) => vo
     (next: object) => {
       void navigate({
         to: ".",
-        search: (previous: Record<string, unknown>) => ({ ...omit(previous, owned), ...next }),
+        search: (previous: Record<string, unknown>) => replaceKeys(previous, owned, next),
       } as never);
     },
     [navigate, owned],

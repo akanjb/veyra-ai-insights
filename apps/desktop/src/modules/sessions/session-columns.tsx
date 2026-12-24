@@ -3,6 +3,7 @@ import type { SessionRow } from "@veyra/contracts";
 
 import type { Column } from "@/shared/charts";
 import { MEASURE, fmt } from "@/shared/format";
+import { ProjectName } from "@/shared/projects";
 import { Tip } from "@/shared/ui";
 
 import { modelNames } from "./session-model";
@@ -44,14 +45,7 @@ const SESSION: RowColumn = {
 };
 const PROJECT: RowColumn = {
   header: "Project",
-  cell: (r) =>
-    r.project === null ? (
-      "—"
-    ) : (
-      <Tip content={r.project}>
-        <span tabIndex={0}>{fmt.basename(r.project)}</span>
-      </Tip>
-    ),
+  cell: (r) => <ProjectName project={r.project} />,
 };
 const MODELS: RowColumn = {
   header: "Models",

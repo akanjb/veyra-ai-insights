@@ -1,13 +1,13 @@
 import type { ProjectInfo, ProjectRow } from "@veyra/contracts";
 import { describe, expect, it } from "vitest";
 
-import { folderOf, mergeTargets, searchProjects } from "./projects-model";
+import { mergeTargets, searchProjects } from "./projects-model";
 
 const info = (id: number, path: string, extra: Partial<ProjectInfo> = {}): ProjectInfo => ({
   id,
   path,
   name: null,
-  label: path,
+  label: path.split("/").at(-1) ?? path,
   aliases: [],
   mergedInto: null,
   ...extra,
@@ -45,10 +45,5 @@ describe("projects model", () => {
   it("offers every other project as a merge target, by name", () => {
     const projects = [info(2, "/b"), info(1, "/a"), info(3, "/c")];
     expect(mergeTargets(info(1, "/a"), projects).map((p) => p.id)).toEqual([2, 3]);
-  });
-
-  it("shows the folder under a renamed project only", () => {
-    expect(folderOf(rows[0]?.project ?? info(0, ""))).toBe("/work/veyra");
-    expect(folderOf(info(2, "/work/shop"))).toBeNull();
   });
 });

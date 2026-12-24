@@ -37,8 +37,8 @@ describe("activity model", () => {
   });
 
   it("pairs active and wall time per day", () => {
-    const { categories, series } = dailyInput(activity, theme);
-    expect(categories).toEqual(["2026-11-07", "2026-11-08"]);
+    const { groups, series } = dailyInput(activity, theme);
+    expect(groups).toEqual({ kind: "days", dates: ["2026-11-07", "2026-11-08"] });
     expect(series.map((s) => [s.name, s.values])).toEqual([
       ["Active time", [600_000, 0]],
       ["Wall time", [1_800_000, 0]],

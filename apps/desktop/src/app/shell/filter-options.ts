@@ -5,7 +5,6 @@
 import type { Labelled, Overview } from "@veyra/contracts";
 
 import type { DimensionKey, FilterState } from "@/shared/filters";
-import { fmt } from "@/shared/format";
 
 export interface Option {
   value: string;
@@ -28,9 +27,7 @@ export function filterOptions(overview: Overview | undefined): FilterOptions {
     models: models.map((m) => ({ value: m.key ?? "", label: m.label })).sort(byLabel),
     apps: fromLabelled(overview?.apps),
     interfaces: [],
-    projects: projects
-      .map((p) => ({ value: p.key ?? "", label: fmt.basename(p.label) }))
-      .sort(byLabel),
+    projects: projects.map((p) => ({ value: p.key ?? "", label: p.label })).sort(byLabel),
   };
 }
 
@@ -40,13 +37,18 @@ export interface ActiveFilter {
   label: string;
 }
 
-/** Every active filter value with a readable label (falling back to the raw value). */
+/**
+ * Every active filter value with a readable label. A value outside the period's data keeps
+ * its own text, except a project, whose value is only a number inside Veyra.
+ */
 export function activeFilters(state: FilterState, options: FilterOptions): ActiveFilter[] {
   return (Object.keys(state.dimensions) as DimensionKey[]).flatMap((dimension) =>
     state.dimensions[dimension].map((value) => ({
       dimension,
       value,
-      label: options[dimension].find((o) => o.value === value)?.label ?? value,
+      label:
+        options[dimension].find((o) => o.value === value)?.label ??
+        (dimension === "projects" ? "Unknown project" : value),
     })),
   );
 }

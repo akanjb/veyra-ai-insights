@@ -35,7 +35,7 @@ export function HeatTable({
   const max = Math.max(0, ...matrix.values.flat());
   return (
     <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-sm">
+      <table className="relative w-full border-collapse text-sm">
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className="border-b border-border text-left text-xs text-subtle">

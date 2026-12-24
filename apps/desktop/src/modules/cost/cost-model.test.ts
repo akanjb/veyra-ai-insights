@@ -8,9 +8,10 @@ import {
   breakdownItems,
   budgetUse,
   compositionRows,
-  hasCost,
+  costState,
   outlookInput,
   rateItems,
+  unpricedModels,
   valueFraming,
   waterfallBars,
 } from "./cost-model";
@@ -27,6 +28,7 @@ const budget = (extra: Partial<BudgetStatus>): BudgetStatus => ({
   id: 1,
   label: "Monthly",
   project: null,
+  matchesScope: true,
   limitNanoUsd: 100,
   warnPercent: 80,
   monthToDateNanoUsd: 50,
@@ -75,26 +77,26 @@ function cost(extra: Partial<Cost> = {}): Cost {
       forecastNanoUsd: 750,
       daysLeft: 1,
     },
-    budgets: [budget({}), budget({ id: 2, project: { key: "4", label: "veyra" } })],
+    budgets: [budget({}), budget({ id: 2, matchesScope: false })],
     breakdowns: [
       {
         dimension: "model",
         rows: [
-          {
-            key: "small",
-            label: "Small",
-            provider: "anthropic",
-            measures: { tokens: 900, costNanoUsd: 100, requests: 1 },
-            share: 0.2,
-            groupCount: 1,
-            isOther: false,
-          },
           {
             key: "large",
             label: "Large",
             provider: "anthropic",
             measures: { tokens: 100, costNanoUsd: 400, requests: 1 },
             share: 0.8,
+            groupCount: 1,
+            isOther: false,
+          },
+          {
+            key: "small",
+            label: "Small",
+            provider: "anthropic",
+            measures: { tokens: 900, costNanoUsd: 100, requests: 1 },
+            share: 0.2,
             groupCount: 1,
             isOther: false,
           },
@@ -155,8 +157,19 @@ function cost(extra: Partial<Cost> = {}): Cost {
 
 describe("cost model", () => {
   it("knows whether there is any cost", () => {
-    expect(hasCost(cost())).toBe(true);
-    expect(hasCost(cost({ daily: [] }))).toBe(false);
+    const kpis = cost().kpis;
+    const noPrice = { ...kpis, apiEquivalentNanoUsd: kpi(null), pricingCoverage: kpi(0) };
+    const noUsage = { ...kpis, apiEquivalentNanoUsd: kpi(0), pricingCoverage: kpi(null) };
+    expect(costState(cost())).toBe("priced");
+    expect(costState(cost({ kpis: noPrice }))).toBe("unpriced");
+    expect(costState(cost({ kpis: noUsage }))).toBe("unused");
+  });
+
+  it("names the models without a price", () => {
+    const data = cost();
+    const row = data.breakdowns[0]?.rows[0];
+    if (row !== undefined) row.measures.costNanoUsd = null;
+    expect(unpricedModels(data)).toEqual(["Large"]);
   });
 
   it("frames subscriptions beside the estimate without adding them", () => {
@@ -166,7 +179,7 @@ describe("cost model", () => {
     expect(valueFraming(none)).toBeNull();
   });
 
-  it("draws only budgets for all usage on the month outlook", () => {
+  it("draws only the budgets that cover the usage the month outlook shows", () => {
     const { series, thresholds } = outlookInput(cost(), theme);
     expect(thresholds).toEqual([{ label: "Monthly", value: 100, color: theme.danger }]);
     expect(series[0]?.values).toEqual([0, 500, null]);
@@ -174,7 +187,7 @@ describe("cost model", () => {
     expect(series[1]?.dashed).toBe(true);
   });
 
-  it("ranks breakdowns by cost, not by tokens", () => {
+  it("keeps the core's ranking by cost, not by tokens", () => {
     const breakdown = cost().breakdowns[0];
     if (breakdown === undefined) throw new Error("fixture");
     const items = breakdownItems(breakdown, theme);

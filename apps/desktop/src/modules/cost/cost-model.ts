@@ -55,9 +55,16 @@ export const BREAKDOWN: Readonly<
   project: { label: "Project", noun: "projects", coloring: "category", filter: "projects" },
 };
 
-/** Whether the scope has any API-equivalent cost. */
-export function hasCost(cost: Cost): boolean {
-  return cost.daily.some((d) => d.apiEquivalentNanoUsd !== 0);
+/** What there is to show: costs, usage none of which has a price, or no usage. */
+export function costState(cost: Cost): "priced" | "unpriced" | "unused" {
+  if (cost.kpis.pricingCoverage.value === null) return "unused";
+  return cost.kpis.apiEquivalentNanoUsd.value === null ? "unpriced" : "priced";
+}
+
+/** The models with usage but no published price, by name. */
+export function unpricedModels(cost: Cost): string[] {
+  const rows = breakdownOf(cost, "model")?.rows ?? [];
+  return rows.filter((r) => r.measures.costNanoUsd === null && !r.isOther).map((r) => r.label);
 }
 
 /**
@@ -103,10 +110,10 @@ export function cumulativeInput(cost: Cost, theme: ChartTheme) {
   return { dates: cost.daily.map((d) => d.date), series };
 }
 
-/** Budgets that cover all usage, drawn as threshold lines on the month outlook. */
+/** Budgets that cover the usage the outlook shows, drawn as threshold lines on it. */
 function budgetLines(budgets: readonly BudgetStatus[], theme: ChartTheme): Threshold[] {
   return budgets
-    .filter((b) => b.project === null)
+    .filter((b) => b.matchesScope)
     .map((b) => ({ label: b.label, value: b.limitNanoUsd, color: theme.danger }));
 }
 

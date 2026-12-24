@@ -4,8 +4,8 @@
  */
 import type {
   BackupInfo,
-  DeleteDataRequest,
   DeletePreview,
+  PreviewDeleteRequest,
   RestorePreview,
   StorageOverview,
 } from "@veyra/contracts";
@@ -37,6 +37,7 @@ export class FixtureStorage {
       events,
       firstEventAt: times[0] ?? null,
       lastEventAt: times.at(-1) ?? null,
+      applications: events === 0 ? [] : [{ key: "claude-code", label: "Claude Code" }],
       months: [...counts].map(([month, n]) => ({ month, events: n })),
       backups: this.backups,
       keptBackups: KEPT,
@@ -73,7 +74,7 @@ export class FixtureStorage {
 }
 
 /** The fixture events a deletion request covers (every fixture event is Claude Code's). */
-export function deletionMatches(flat: readonly Flat[], request: DeleteDataRequest): Flat[] {
+export function deletionMatches(flat: readonly Flat[], request: PreviewDeleteRequest): Flat[] {
   if (request.connectorId !== null && request.connectorId !== "claude-code") return [];
   return flat.filter(({ event }) => {
     const day = localDay(event.at, request.timeZone);

@@ -34,7 +34,7 @@ export function trendInput(summary: UsageSummary, measure: Measure, theme: Chart
 /** Daily totals of the measure, for the hero sparkline. */
 export function dailyTotals(summary: UsageSummary, measure: Measure): number[] {
   const pick = MEASURE[measure].pick;
-  return summary.daily.map((d) => d.values.reduce((sum, v) => sum + pick(v), 0));
+  return summary.daily.map((d) => d.values.reduce((sum, v) => sum + (pick(v) ?? 0), 0));
 }
 
 /** Model mix with provider identity colours (models tinted within their provider). */

@@ -3,7 +3,7 @@
  * Claude Code sessions with subagents and tool calls. Never shipped in production builds
  * and never derived from real logs.
  */
-import type { Labelled } from "@veyra/contracts";
+import type { Labelled, ProjectRef } from "@veyra/contracts";
 
 export interface FixtureTool {
   name: string;
@@ -29,7 +29,8 @@ export interface FixtureSession {
   key: string;
   app: string;
   interface: string;
-  projectId: number;
+  /** The project its usage counts toward, by the name it is shown under. */
+  project: ProjectRef;
   parentId: number | null;
   events: FixtureEvent[];
 }
@@ -42,6 +43,12 @@ export const FIXTURE_PROJECTS: readonly string[] = [
   "/home/dev/docs-site",
   "/home/dev/scratch",
 ];
+
+/** A project as other rows name it: its folder's name (each is different here). */
+export function fixtureProject(id: number): ProjectRef {
+  const path = FIXTURE_PROJECTS[id - 1] ?? "";
+  return { id, path, label: path.split("/").at(-1) ?? path };
+}
 
 /** Model id, provider, display name, $/MTok input, output, cache read, cache write. */
 export const FIXTURE_MODELS = [
@@ -137,8 +144,8 @@ export function generateSessions(now: number, days = 120, seed = 7): FixtureSess
         events.push(makeEvent(rand, at, modelIndex));
         at += (10 + rand() * (rand() < 0.1 ? 1_800 : 140)) * 1_000;
       }
-      const projectId = 1 + Math.floor(rand() * rand() * FIXTURE_PROJECTS.length);
-      const base = { app: "claude-code", interface: rand() < 0.7 ? "desktop" : "cli", projectId };
+      const project = fixtureProject(1 + Math.floor(rand() * rand() * FIXTURE_PROJECTS.length));
+      const base = { app: "claude-code", interface: rand() < 0.7 ? "desktop" : "cli", project };
       sessions.push({
         id,
         key: `claude-code:${uuidLike(id)}`,

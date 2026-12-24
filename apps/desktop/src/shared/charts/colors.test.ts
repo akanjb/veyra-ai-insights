@@ -39,5 +39,7 @@ describe("label contrast", () => {
   it("puts dark text on light fills and white text on dark fills", () => {
     expect(readableOn("#d9b44a")).toBe("#0b0d11");
     expect(readableOn("#3567d6")).toBe("#ffffff");
+    // A mid tone of the sequential ramp: white would only reach 3.8:1.
+    expect(readableOn("#627ce6")).toBe("#0b0d11");
   });
 });

@@ -37,7 +37,7 @@ function Toggle({
 }
 
 function Preview({ request }: { request: ExportRequest }) {
-  const preview = useCommand("preview_export", request);
+  const preview = useCommand("preview_export", request, { keepPrevious: false });
   if (preview.error !== null) return <FormError error={preview.error} />;
   const data = preview.data;
   if (data === undefined) return <p className="text-xs text-muted">Preparing the preview…</p>;

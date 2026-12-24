@@ -212,6 +212,7 @@ function budgetRows(flat: readonly Flat[], scope: Scope, billing: FixtureBilling
     id,
     label: budget.label,
     project: null,
+    matchesScope: Object.values(scope.filters).every((values) => values.length === 0),
     limitNanoUsd: budget.limitNanoUsd,
     warnPercent: budget.warnPercent,
     monthToDateNanoUsd: month.monthToDateNanoUsd,

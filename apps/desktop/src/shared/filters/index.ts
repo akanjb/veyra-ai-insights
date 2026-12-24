@@ -4,6 +4,7 @@ export {
   DIMENSIONS,
   FILTER_KEYS,
   MEASURES,
+  PAGE_KEY,
   RANGES,
   clearDimensions,
   filterState,
@@ -22,4 +23,4 @@ export {
   type SearchParams,
 } from "./filters";
 export { useFilters, type Filters } from "./use-filters";
-export { omit, useRawSearch, useReplaceSearch } from "./url";
+export { useRawSearch, useReplaceSearch } from "./url";

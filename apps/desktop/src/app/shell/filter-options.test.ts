@@ -51,7 +51,7 @@ const overview: Overview = {
     row("gpt-6", "GPT-6", "openai"),
     row(null, "Other", null, true),
   ],
-  projects: [row("7", "c:/code/veyra", null)],
+  projects: [row("7", "work/api", null), row("8", "oss/api", null)],
   calendar: [],
   hours: [],
   highlights: [],
@@ -66,15 +66,18 @@ describe("filter options", () => {
     ]);
     expect(options.apps).toEqual([{ value: "claude-code", label: "Claude Code" }]);
     expect(options.models.map((o) => o.label)).toEqual(["Claude Sonnet 5.5", "GPT-6"]);
-    expect(options.projects).toEqual([{ value: "7", label: "veyra" }]);
+    expect(options.projects).toEqual([
+      { value: "8", label: "oss/api" },
+      { value: "7", label: "work/api" },
+    ]);
     expect(filterOptions(undefined).models).toEqual([]);
   });
 
-  it("labels active filters and falls back to raw values", () => {
+  it("labels active filters and falls back to readable text", () => {
     const state = toggleValue(toggleValue(filterState({}), "models", "gpt-6"), "projects", "99");
     expect(activeFilters(state, filterOptions(overview))).toEqual([
       { dimension: "models", value: "gpt-6", label: "GPT-6" },
-      { dimension: "projects", value: "99", label: "99" },
+      { dimension: "projects", value: "99", label: "Unknown project" },
     ]);
   });
 });

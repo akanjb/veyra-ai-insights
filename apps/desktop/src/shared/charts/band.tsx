@@ -5,7 +5,7 @@
 import { useMemo } from "react";
 
 import { MISSING, fmt } from "../format";
-import { dateAxis, valueAxis } from "./axes";
+import { dateAxis, labelledGrid, valueAxis } from "./axes";
 import { Chart, baseOption, legendStyle, tooltipStyle, type ChartOption } from "./chart";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
@@ -102,7 +102,7 @@ function bandOption(
   return {
     ...baseOption(theme),
     legend: { ...legendStyle(theme, "roundRect"), data: ["Median (P50)", "P50–P90", "Mean"] },
-    grid: { left: 4, right: 8, top: 32, bottom: 4, containLabel: true },
+    grid: labelledGrid({ left: 4, right: 8, top: 32, bottom: 4 }),
     xAxis: dateAxis(
       theme,
       points.map((p) => p.date),

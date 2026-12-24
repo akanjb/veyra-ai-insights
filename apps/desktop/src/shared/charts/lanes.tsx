@@ -5,7 +5,7 @@
 import { useMemo } from "react";
 
 import { MISSING, fmt } from "../format";
-import { categoryAxis, dateAxis } from "./axes";
+import { dateAxis, labelledGrid, nameAxis } from "./axes";
 import { Chart, baseOption, tooltipStyle, type ChartOption } from "./chart";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
@@ -34,15 +34,12 @@ function lanesOption(
   );
   return {
     ...baseOption(theme),
-    grid: { left: 4, right: 8, top: 8, bottom: 4, containLabel: true },
+    grid: labelledGrid({ left: 4, right: 8, top: 8, bottom: 4 }),
     xAxis: { ...dateAxis(theme, dates), splitArea: { show: false } },
-    yAxis: {
-      ...categoryAxis(
-        theme,
-        ordered.map((l) => l.label),
-      ),
-      axisLabel: { color: theme.text, width: 140, overflow: "truncate" },
-    },
+    yAxis: nameAxis(
+      theme,
+      ordered.map((l) => l.label),
+    ),
     tooltip: {
       ...tooltipStyle(theme),
       formatter: (p: unknown) => {

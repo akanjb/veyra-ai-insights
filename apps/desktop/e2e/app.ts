@@ -9,7 +9,17 @@ export const THEMES: readonly Theme[] = ["light", "dark"];
 const THEME_KEY = "veyra.theme";
 
 /**
- * Opens a dashboard path in a theme and waits for the shell. `fresh` starts like a
+ * Waits until the page shows its content: the route's code has loaded and no placeholder
+ * is left.
+ */
+export async function settled(page: Page): Promise<void> {
+  const main = page.locator("main");
+  await expect(main.locator(":scope > *").first()).toBeVisible();
+  await expect(main.locator("[data-loading], [aria-busy='true']")).toHaveCount(0);
+}
+
+/**
+ * Opens a dashboard path in a theme and waits for its content. `fresh` starts like a
  * first run: the source is detected but not yet enabled.
  */
 export async function open(
@@ -26,7 +36,8 @@ export async function open(
   const url = fresh ? `${path}${path.includes("?") ? "&" : "?"}fresh` : path;
   await page.goto(url);
   await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-  await expect(page.getByRole("navigation")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Pages" })).toBeVisible();
+  await settled(page);
 }
 
 /** Fails on any WCAG 2.2 A/AA violation found by axe on the current page. */

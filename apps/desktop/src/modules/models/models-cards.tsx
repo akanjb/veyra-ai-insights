@@ -26,7 +26,7 @@ import {
 
 const tokens = MEASURE.tokens;
 const money = MEASURE.cost;
-const percent = (v: number) => fmt.percent(v);
+const percent = (v: number | null) => fmt.percent(v);
 
 export function ShareCard({ models }: { models: Models }) {
   const theme = useChartTheme();

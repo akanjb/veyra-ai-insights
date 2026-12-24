@@ -22,6 +22,7 @@ import {
   ErrorState,
   KpiTile,
   NoUsageCard,
+  PageBody,
   PageSkeleton,
 } from "@/shared/ui";
 
@@ -122,7 +123,11 @@ export function ProjectDetailPage() {
   const params: Record<string, string | undefined> = useParams({ strict: false });
   const id = Number(params["projectId"]);
   const filters = useFilters();
-  const detail = useCommand("get_project", { scope: filters.scope, id });
+  const detail = useCommand("get_project", {
+    scope: filters.scope,
+    id,
+    rankBy: filters.state.measure,
+  });
   const [renaming, setRenaming] = useState(false);
   if (detail.isPending) return <PageSkeleton label="Loading project" />;
   if (detail.isError)
@@ -131,7 +136,7 @@ export function ProjectDetailPage() {
   const data = detail.data;
   const { state, setState } = filters;
   return (
-    <div className="grid gap-4">
+    <PageBody refreshing={detail.isPlaceholderData}>
       <Header
         detail={data}
         onRename={() => {
@@ -169,6 +174,6 @@ export function ProjectDetailPage() {
           }}
         />
       ) : null}
-    </div>
+    </PageBody>
   );
 }

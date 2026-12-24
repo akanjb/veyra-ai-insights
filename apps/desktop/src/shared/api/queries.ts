@@ -42,18 +42,20 @@ export function commandKey<C extends CommandName>(command: C, request: CommandRe
 
 /**
  * Runs a command as a cached query. Previous results stay visible while a new request
- * (for example, after a filter change) loads, so cards never flash empty.
+ * (for example, after a filter change) loads, so cards never flash empty;
+ * `isPlaceholderData` is true meanwhile. Turn `keepPrevious` off where results of another
+ * request would mislead, such as the columns of another report.
  */
 export function useCommand<C extends CommandName>(
   command: C,
   request: CommandRequest<C>,
-  options: { enabled?: boolean } = {},
+  options: { enabled?: boolean; keepPrevious?: boolean } = {},
 ) {
   const client = useApiClient();
   return useQuery<CommandResponse<C>>({
     queryKey: commandKey(command, request),
     queryFn: () => client.call(command, request),
-    placeholderData: keepPreviousData,
+    ...(options.keepPrevious === false ? {} : { placeholderData: keepPreviousData }),
     enabled: options.enabled ?? true,
   });
 }

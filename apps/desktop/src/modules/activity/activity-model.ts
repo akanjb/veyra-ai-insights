@@ -8,6 +8,7 @@ import {
   WEEKDAYS,
   type ChartTheme,
   type GroupSeries,
+  type Groups,
   type HistogramBin,
   type RankItem,
 } from "@/shared/charts";
@@ -34,7 +35,8 @@ export function dailyInput(activity: Activity, theme: ChartTheme) {
       values: activity.daily.map((d) => d.wallMs),
     },
   ];
-  return { categories: activity.daily.map((d) => d.date), series };
+  const groups: Groups = { kind: "days", dates: activity.daily.map((d) => d.date) };
+  return { groups, series };
 }
 
 /** Sessions per length range, by the chosen measure. */
@@ -46,7 +48,7 @@ export function lengthBins(activity: Activity, measure: LengthMeasure): Histogra
   }));
 }
 
-function ranked(items: readonly RankItem[], top: number): RankItem[] {
+function ranked(items: readonly (RankItem & { value: number })[], top: number): RankItem[] {
   return [...items]
     .filter((i) => i.value > 0)
     .sort((a, b) => b.value - a.value)

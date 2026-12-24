@@ -4,6 +4,7 @@ import type { Scope } from "@veyra/contracts";
 import { systemTimeZone, todayIn } from "./dates";
 import {
   FILTER_KEYS,
+  PAGE_KEY,
   filterState,
   toScope,
   toSearch,
@@ -12,6 +13,12 @@ import {
   type SearchParams,
 } from "./filters";
 import { useRawSearch, useReplaceSearch } from "./url";
+
+/**
+ * Changing the filters also returns lists to their first page: a page number only means
+ * something for the rows it was chosen from.
+ */
+const REPLACED_KEYS = [...FILTER_KEYS, PAGE_KEY];
 
 export interface Filters {
   state: FilterState;
@@ -25,7 +32,7 @@ export interface Filters {
 /** The global filters of the current URL, and how to change them. */
 export function useFilters(): Filters {
   const key = JSON.stringify(validateSearch(useRawSearch()));
-  const replace = useReplaceSearch(FILTER_KEYS);
+  const replace = useReplaceSearch(REPLACED_KEYS);
   const timeZone = systemTimeZone();
   const today = todayIn(timeZone);
   return useMemo(() => {

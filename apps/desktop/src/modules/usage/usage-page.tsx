@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { useCommand } from "@/shared/api";
 import { toggleValue, useFilters, withDay } from "@/shared/filters";
-import { CardGrid, ErrorState, NoUsageCard, PageSkeleton } from "@/shared/ui";
+import { CardGrid, ErrorState, NoUsageCard, PageBody, PageSkeleton } from "@/shared/ui";
 
 import {
   BreakdownCard,
@@ -32,7 +32,7 @@ export function UsagePage() {
     (d) => d.inputUncached + d.cacheRead + d.cacheWrite + d.output,
   );
   return (
-    <div className="grid gap-4">
+    <PageBody refreshing={usage.isPlaceholderData}>
       <UsageKpiStrip usage={data} trend={daily} />
       {hasUsage(data) ? (
         <>
@@ -69,6 +69,6 @@ export function UsagePage() {
       ) : (
         <NoUsageCard />
       )}
-    </div>
+    </PageBody>
   );
 }

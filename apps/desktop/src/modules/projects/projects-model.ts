@@ -1,4 +1,4 @@
-/** Pure helpers for the Projects pages: searching, merge targets and labels. */
+/** Pure helpers for the Projects pages: searching and merge targets. */
 import type { ProjectInfo, ProjectRow } from "@veyra/contracts";
 
 /** The longest name a project may have (the core refuses longer ones). */
@@ -21,9 +21,4 @@ export function mergeTargets(
   projects: readonly ProjectInfo[],
 ): ProjectInfo[] {
   return projects.filter((p) => p.id !== project.id).sort((a, b) => a.label.localeCompare(b.label));
-}
-
-/** The folder name of a project path, as a short second line under its name. */
-export function folderOf(project: ProjectInfo): string | null {
-  return project.name === null ? null : project.path;
 }

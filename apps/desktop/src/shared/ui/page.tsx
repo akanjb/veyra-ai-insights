@@ -1,8 +1,8 @@
 /** Building blocks every analytics page shares (docs/planning/03-ux.md §3). */
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 
 import { Card, EmptyState } from "./card";
-import { Skeleton } from "./primitives";
+import { Skeleton, cn } from "./primitives";
 
 /** The KPI strip: the first tile is the hero, wider on large screens. */
 export function KpiGrid({ children }: { children: ReactNode }) {
@@ -27,6 +27,27 @@ export function PageSkeleton({ label }: { label: string }) {
   );
 }
 
+function ignoreClick(event: MouseEvent) {
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+/**
+ * A page's content. While `refreshing` it still shows the previous filter's results, so it
+ * is dimmed, marked busy and ignores clicks: they would act on rows of the old scope.
+ */
+export function PageBody({ refreshing, children }: { refreshing: boolean; children: ReactNode }) {
+  return (
+    <div
+      className={cn("grid gap-4 transition-opacity delay-150", refreshing && "opacity-50")}
+      aria-busy={refreshing}
+      onClickCapture={refreshing ? ignoreClick : undefined}
+    >
+      {children}
+    </div>
+  );
+}
+
 /** Shown in place of a page's charts when the scope holds no usage. */
 export function NoUsageCard({ title = "Usage" }: { title?: string }) {
   return (
@@ -35,6 +56,23 @@ export function NoUsageCard({ title = "Usage" }: { title?: string }) {
         Try a longer period, remove filters, or check that a source is enabled under Sources &amp;
         Health.
       </EmptyState>
+    </Card>
+  );
+}
+
+/** Usage exists, but this page has nothing to show for it; says why. */
+export function NothingToShowCard({
+  title,
+  reason,
+  children,
+}: {
+  title: string;
+  reason: string;
+  children: ReactNode;
+}) {
+  return (
+    <Card title={title}>
+      <EmptyState title={reason}>{children}</EmptyState>
     </Card>
   );
 }

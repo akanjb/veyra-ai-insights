@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 
 import { MISSING, fmt } from "../format";
-import { dateAxis, valueAxis } from "./axes";
+import { dateAxis, labelledGrid, valueAxis } from "./axes";
 import { Chart, baseOption, legendStyle, tooltipStyle, type ChartOption } from "./chart";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
@@ -89,7 +89,7 @@ function trendOption(
   return {
     ...baseOption(theme),
     legend: named > 1 ? legendStyle(theme, "roundRect") : { show: false },
-    grid: { left: 4, right: 8, top: named > 1 ? 32 : 12, bottom: 4, containLabel: true },
+    grid: labelledGrid({ left: 4, right: 8, top: named > 1 ? 32 : 12, bottom: 4 }),
     xAxis: dateAxis(theme, dates),
     yAxis:
       overlay !== undefined && overlayAxis === "own"

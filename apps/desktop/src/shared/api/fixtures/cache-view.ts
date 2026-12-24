@@ -5,7 +5,7 @@
 import type { Cache, CacheSession, RatioRow, Scope, TtlRow } from "@veyra/contracts";
 
 import { kpi, localDay, previousRange, select, bySession, type Flat } from "./aggregate";
-import { FIXTURE_PROJECTS, fixtureLabel, type FixtureEvent } from "./dataset";
+import { fixtureLabel, type FixtureEvent } from "./dataset";
 import { daysOf, groupBy } from "./views";
 
 /** Fixture prices per token, in nano-USD: input, cache read and 5-minute cache write. */
@@ -111,7 +111,7 @@ function losses(selected: readonly Flat[]): CacheSession[] {
     .map(({ flat, session, t, net }) => ({
       id: session?.id ?? 0,
       app: "Claude Code",
-      project: FIXTURE_PROJECTS[(session?.projectId ?? 1) - 1] ?? null,
+      project: session?.project ?? null,
       models: [...new Set(flat.map((f) => f.event.model))].map(fixtureLabel),
       endedAt: Math.max(...flat.map((f) => f.event.at)),
       cacheWrite: t.write,
@@ -150,8 +150,8 @@ export function cache(flat: readonly Flat[], scope: Scope): Cache {
       provider: f.event.provider,
     })),
     byProject: ratioRows(selected, (f) => ({
-      key: String(f.session.projectId),
-      label: FIXTURE_PROJECTS[f.session.projectId - 1] ?? "No project",
+      key: String(f.session.project.id),
+      label: f.session.project.label,
       provider: null,
     })),
     writesByModel: ttlRows(selected),

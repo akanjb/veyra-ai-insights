@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   MISSING,
   ago,
-  basename,
   bytes,
   change,
   compact,
@@ -91,9 +90,7 @@ describe("format", () => {
 });
 
 describe("identifiers", () => {
-  it("shortens paths and session keys", () => {
-    expect(basename("c:/users/dev/code/veyra")).toBe("veyra");
-    expect(basename("C:\\work\\demo\\")).toBe("demo");
+  it("shortens session keys", () => {
     expect(shortId("claude-code:1f2e3d4c-aaaa-bbbb")).toBe("1f2e3d4c");
     expect(shortId("claude-code:1f2e3d4c-aaaa:a1")).toBe("1f2e3d4c · a1");
   });

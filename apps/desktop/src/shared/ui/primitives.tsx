@@ -137,7 +137,13 @@ export function Chip({
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div aria-hidden className={cn("animate-pulse rounded-control bg-gray-3", className)} />;
+  return (
+    <div
+      aria-hidden
+      data-loading
+      className={cn("animate-pulse rounded-control bg-gray-3", className)}
+    />
+  );
 }
 
 export function Kbd({ children }: { children: ReactNode }) {

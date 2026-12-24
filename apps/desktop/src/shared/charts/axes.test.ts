@@ -1,0 +1,63 @@
+/** Axis labels as ECharts draws them, and the wording of day labels. */
+import * as echarts from "echarts/core";
+import { SVGRenderer } from "echarts/renderers";
+import { describe, expect, it } from "vitest";
+
+import { dayLabel } from "./axes";
+import type { ChartOption } from "./chart";
+import { groupedOption } from "./grouped";
+import { TEST_THEME as theme } from "./test-theme";
+import { waterfallOption, type WaterfallBar } from "./waterfall";
+
+echarts.use([SVGRenderer]);
+
+const PROJECTS = ["storefront", "veyra", "infra", "a-project-with-a-very-long-name-indeed", "docs"];
+
+/** Every text a chart draws at the given width. */
+function texts(option: ChartOption, width: number): string[] {
+  const chart = echarts.init(null, null, { renderer: "svg", ssr: true, width, height: 280 });
+  chart.setOption(option);
+  const svg = chart.renderToSVGString();
+  chart.dispose();
+  return [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1] ?? "");
+}
+
+describe("names beside bars", () => {
+  const bars: WaterfallBar[] = [
+    { label: "Previous period", value: 100, kind: "total", color: "#777777" },
+    ...PROJECTS.map((label) => ({ label, value: 10, kind: "change" as const, color: "#0000ff" })),
+    { label: "This period", value: 150, kind: "total", color: "#777777" },
+  ];
+
+  it.each([360, 480, 1200])("label every step of a waterfall at %i pixels", (width) => {
+    const drawn = texts(waterfallOption(theme, bars, String, String), width);
+    for (const { label } of bars) {
+      const start = label.slice(0, 12);
+      expect(drawn.some((t) => t.startsWith(start))).toBe(true);
+    }
+  });
+
+  it.each([360, 1200])("label every group at %i pixels", (width) => {
+    const series = [{ name: "Reads", color: "#0000ff", values: PROJECTS.map(() => 5) }];
+    const drawn = texts(
+      groupedOption(theme, { kind: "names", names: PROJECTS }, series, String),
+      width,
+    );
+    for (const name of PROJECTS) {
+      expect(drawn.some((t) => t.startsWith(name.slice(0, 12)))).toBe(true);
+    }
+  });
+});
+
+describe("day labels", () => {
+  it("leave the year out within one year, and follow the locale's order", () => {
+    const dates = ["2026-11-08", "2026-12-31"];
+    expect(dayLabel(dates, "en-US")("2026-11-08")).toBe("11/08");
+    expect(dayLabel(dates, "en-GB")("2026-11-08")).toBe("08/11");
+  });
+
+  it("include the year when the days cross one", () => {
+    const label = dayLabel(["2026-12-31", "2027-01-01"], "en-US");
+    expect(["2026-12-31", "2027-01-01"].map(label)).toEqual(["12/31/26", "01/01/27"]);
+  });
+});

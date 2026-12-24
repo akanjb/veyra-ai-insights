@@ -4,7 +4,7 @@ import { Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun } from "lucide-react"
 import { Segmented, Tip, cn } from "@/shared/ui";
 
 import { PAGES } from "../navigation";
-import { useTheme, type ThemePreference } from "../theme";
+import { nextTheme, useResolvedTheme, useTheme, type ThemePreference } from "../theme";
 
 const THEMES: readonly { value: ThemePreference; label: string }[] = [
   { value: "light", label: "Light" },
@@ -44,7 +44,6 @@ function NavList({ collapsed }: { collapsed: boolean }) {
             const link = (
               <Link
                 to={page.to}
-                search={(previous: Record<string, unknown>) => previous}
                 activeOptions={{ exact: page.to === "/", includeSearch: false }}
                 className="flex h-8 items-center gap-2.5 rounded-control px-2 text-sm text-muted hover:bg-gray-3 hover:text-text data-[status=active]:bg-accent-soft data-[status=active]:text-text"
               >
@@ -66,10 +65,34 @@ function NavList({ collapsed }: { collapsed: boolean }) {
   );
 }
 
+/** The theme control: every choice side by side, or one button that steps through them. */
+function ThemeControl({ collapsed }: { collapsed: boolean }) {
+  const [theme, setTheme] = useTheme();
+  const shown = useResolvedTheme();
+  if (!collapsed) {
+    return <Segmented label="Theme" value={theme} options={THEMES} onChange={setTheme} />;
+  }
+  const Icon = THEME_ICON[theme];
+  const name = THEMES.find((t) => t.value === theme)?.label ?? theme;
+  const current = `Theme: ${name}${theme === "system" ? ` (${shown})` : ""}`;
+  return (
+    <Tip content={current}>
+      <button
+        type="button"
+        aria-label={`Change theme. ${current}`}
+        onClick={() => {
+          setTheme(nextTheme(theme));
+        }}
+        className="grid h-8 place-items-center rounded-control text-muted hover:bg-gray-3"
+      >
+        <Icon size={16} aria-hidden />
+      </button>
+    </Tip>
+  );
+}
+
 /** Grouped navigation; collapses to an icon rail (shortcut "["). */
 export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
-  const [theme, setTheme] = useTheme();
-  const ThemeIcon = THEME_ICON[theme];
   return (
     <aside
       className={cn(
@@ -78,26 +101,11 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
       )}
     >
       <Brand collapsed={collapsed} />
-      <div className="flex-1 overflow-y-auto py-2">
+      <div className="relative flex-1 overflow-y-auto overscroll-contain py-2">
         <NavList collapsed={collapsed} />
       </div>
       <div className="grid gap-2 border-t border-border p-2">
-        {collapsed ? (
-          <Tip content={`Theme: ${theme}`}>
-            <button
-              type="button"
-              aria-label="Change theme"
-              onClick={() => {
-                setTheme(theme === "dark" ? "light" : "dark");
-              }}
-              className="grid h-8 place-items-center rounded-control text-muted hover:bg-gray-3"
-            >
-              <ThemeIcon size={16} aria-hidden />
-            </button>
-          </Tip>
-        ) : (
-          <Segmented label="Theme" value={theme} options={THEMES} onChange={setTheme} />
-        )}
+        <ThemeControl collapsed={collapsed} />
         <button
           type="button"
           onClick={onToggle}

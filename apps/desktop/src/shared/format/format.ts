@@ -184,16 +184,6 @@ export function ago(epochMs: number, now: number = Date.now()): string {
   return `${String(Math.floor(hours / 24))}d ago`;
 }
 
-/** The last segment of a path ("c:/code/veyra" → "veyra"). */
-export function basename(path: string): string {
-  return (
-    path
-      .split(/[\\/]/)
-      .filter((s) => s !== "")
-      .at(-1) ?? path
-  );
-}
-
 /** A short form of a source-scoped id ("claude-code:1f2e…:a1" → "1f2e3d4c · a1"). */
 export function shortId(key: string): string {
   const [, id = key, ...rest] = key.split(":");

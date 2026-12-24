@@ -4,7 +4,14 @@ import { useState } from "react";
 import { useCommand } from "@/shared/api";
 import { toggleValue, useFilters, withDay } from "@/shared/filters";
 import { ExpensiveSessionsCard } from "@/shared/summary";
-import { CardGrid, ErrorState, NoUsageCard, PageSkeleton } from "@/shared/ui";
+import {
+  CardGrid,
+  ErrorState,
+  NoUsageCard,
+  NothingToShowCard,
+  PageBody,
+  PageSkeleton,
+} from "@/shared/ui";
 
 import {
   CompositionCard,
@@ -21,7 +28,7 @@ import {
   MonthOutlookCard,
   ValueFraming,
 } from "./cost-cards";
-import { BREAKDOWN, hasCost } from "./cost-model";
+import { BREAKDOWN, costState, unpricedModels } from "./cost-model";
 import { AssumptionsButton } from "./assumptions-sheet";
 import { WhatIfCard } from "./what-if-card";
 
@@ -34,6 +41,20 @@ function FramingRow({ data, scope }: { data: Cost; scope: Scope }) {
         <AssumptionsButton scope={scope} />
       </div>
     </div>
+  );
+}
+
+/** In place of the cost charts when nothing in the scope has a price, or there is no usage. */
+function NoCostCards({ data, scope }: { data: Cost; scope: Scope }) {
+  if (costState(data) === "unused") return <NoUsageCard title="Cost" />;
+  return (
+    <>
+      <NothingToShowCard title="Cost" reason="Usage found, but no prices for it">
+        No published API price is known for: {unpricedModels(data).join(", ")}. The other pages show
+        this usage in tokens and requests.
+      </NothingToShowCard>
+      <WhatIfCard scope={scope} />
+    </>
   );
 }
 
@@ -50,14 +71,14 @@ export function CostPage() {
   const { state, setState } = filters;
   const filter = BREAKDOWN[dimension]?.filter;
   return (
-    <div className="grid gap-4">
+    <PageBody refreshing={query.isPlaceholderData}>
       <CostKpiStrip data={data} />
       <FramingRow data={data} scope={filters.scope} />
       <CardGrid>
         <MonthOutlookCard data={data} />
         <BudgetsCard data={data} />
       </CardGrid>
-      {hasCost(data) ? (
+      {costState(data) === "priced" ? (
         <>
           <CardGrid>
             <DailyCostCard
@@ -93,8 +114,8 @@ export function CostPage() {
           />
         </>
       ) : (
-        <NoUsageCard title="Cost" />
+        <NoCostCards data={data} scope={filters.scope} />
       )}
-    </div>
+    </PageBody>
   );
 }
