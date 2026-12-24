@@ -2,7 +2,7 @@
 
 **Status:** Approved 2026-11-08, including the recommendations for D1–D5 (recorded as ADR-014, ADR-019, ADR-018). Implementation in progress: see the [roadmap](05-roadmap.md).
 **Prepared:** 2026-11-08
-**Workspace:** `veyra/` (currently empty apart from this planning package; not yet a git repository)
+**Workspace:** `veyra/`. These documents record the plan as it was approved; where a later decision differs, the [decision records](../adr/README.md) apply.
 
 Veyra is a local-first, zero-cost desktop application that consolidates AI usage across model providers, coding agents, IDEs, desktop apps and CLIs into one accurate, privacy-preserving analytics product.
 
@@ -41,8 +41,8 @@ Veyra is a local-first, zero-cost desktop application that consolidates AI usage
 | # | Decision | Recommendation | Why it matters |
 |---|---|---|---|
 | D1 | **Subscription quota collection.** Some references read other apps' OAuth tokens and browser cookies and call undocumented endpoints to show live quota. | **Do not do this.** Use only official or first-party channels: the Claude Code statusline feed, rate-limit fields Codex writes to its own logs, and OpenTelemetry. Mark everything else "Unsupported". | Your rules forbid credential extraction. The undocumented endpoints also break without notice. |
-| D2 | **Veyra's licence.** | Dual **Apache-2.0 OR MIT** (the Rust-ecosystem norm, OSI-approved). | Makes Veyra eligible for free SignPath Foundation code signing. Clear for contributors. |
-| D3 | **Platform order.** | Develop on **Windows first** (your machine), with a CI build and tests on macOS and Linux from the first milestone. Formal macOS and Linux release support follows at milestone M8. | Your machine is the main real-world validation environment. |
+| D2 | **Veyra's licence.** *Superseded by [ADR-035](../adr/0035-source-available-licence.md).* | Dual **Apache-2.0 OR MIT** (the Rust-ecosystem norm, OSI-approved). | Makes Veyra eligible for free SignPath Foundation code signing. Clear for contributors. |
+| D3 | **Platform order.** *CI scope changed by [ADR-021](../adr/0021-ci-scope-while-private.md).* | Develop on **Windows first** (your machine), with a CI build and tests on macOS and Linux from the first milestone. Formal macOS and Linux release support follows at milestone M8. | Your machine is the main real-world validation environment. |
 | D4 | **Session titles.** Claude Code and others derive titles from prompt text. | **Off by default.** Opt-in setting: off / truncated / full. | Titles are prompt content. |
 | D5 | **Code signing for v1.** | **Unsigned + SHA-256 + documented install steps.** Apply to SignPath once D2 is settled. | Avoids paid certificates. |
 

@@ -27,7 +27,7 @@ Files are read in full whenever their size or modification time changes, because
 
 ## Line structure used
 
-Each line is `{timestamp, type, payload}`. Only these are decoded; every content field is skipped unread.
+Each line is `{timestamp, type, payload}`. Only these are decoded; content fields are skipped, or held in memory only while their line is read, and never stored or logged.
 
 | Line | Fields used |
 |---|---|

@@ -80,7 +80,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     fileURLToPath(new URL("../../src-tauri/tauri.conf.json", import.meta.url)),
   );
   createServer((req, res) => {
-    const file = fileFor(root, new URL(req.url ?? "/", "http://localhost").pathname);
+    let file;
+    try {
+      file = fileFor(root, new URL(req.url ?? "/", "http://localhost").pathname);
+    } catch {
+      res.writeHead(400).end(); // A malformed address or percent-encoding.
+      return;
+    }
     if (file === null) {
       res.writeHead(403).end();
       return;

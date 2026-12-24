@@ -115,8 +115,34 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
   - Commands `list_sources`, `set_source_enabled` and `request_rescan`, and a typed `data-changed` event, generated into the TypeScript contracts.
   - Synthetic fixtures with canary markers; end-to-end, share-mode and concurrent-writer tests; an ingest throughput budget in the `Performance` workflow.
   - Connector documentation and ADR-023.
+- **Data core (M1).**
+  - Domain model: events, canonical tokens, accuracy classes, integer money and non-addable cost kinds.
+  - Pricing engine with effective dates, prompt tiers, service tiers and recorded assumptions.
+  - Registry of providers and models, and price catalogue 2026-11-08.1 (Anthropic, OpenAI, Google), verified on the official pages.
+  - Metric registry and time-zone-aware analytics engine with comparisons and top-N.
+  - SQLite store with idempotent writes, three rollup levels, re-pricing and backups.
+  - Synthetic performance tool and a `Performance` CI workflow.
+- **Foundations (M0).**
+  - Monorepo: pnpm workspaces and a Cargo workspace.
+  - Tauri 2 shell with a capability-restricted IPC and a strict CSP.
+  - A command catalogue that generates the Tauri handlers, the permission allow-list and the TypeScript contracts.
+  - Dashboard placeholder showing application info.
+  - Lint, format, type and test tooling, including the module-boundary rule.
+  - CI and security workflows.
+  - Architecture decision records 0001–0020.
 
 ### Fixed
+- **Comparisons and reports.**
+  - The previous period has as many local days as the chosen one, also when the clocks changed in between.
+  - Without a comparison, the Cost page leaves the running total of the previous period and the change waterfall out.
+  - Reports state the filters they were made with, in the file name, in JSON and in the audit log. Text that a spreadsheet would read as a formula stays text in more disguises.
+  - Subscriptions and charges in other currencies are listed as not converted, without an amount in US dollars.
+  - A saved report replaces an existing file only once it is complete.
+- **Pages.** An address with an unknown or merged project or session leads to the right page or to a not-found page. The dashboard reconnects to live updates after a failure, reloads at most every five seconds while usage streams in, and says what went wrong in one sentence. Small negative amounts no longer read as $0.00.
+- **Source files.** A file that comes back unchanged is no longer listed as missing. A file that could not be opened for a moment is no longer read again from the start. Default folders that are links are found.
+- **Tool calls** that arrive after their request update the open page. A negative or fractional count in an OpenCode database is corrected and marked Partial instead of losing the reply.
+- **Imports** that stop part-way say how many replies were stored, and are recorded in the audit log.
+- **Backups** no longer make other writes wait, and the first daily one is taken a minute after start instead of ten. A backup is not reported as failed when only an old one could not be deleted.
 - **Codex sessions continued by a newer version** count the part from before the update too, and a response is no longer lost when Codex overwrites its running total. Tool calls that failed inside a successful reply count as failed.
 - **Copilot sessions resumed by another version** use the rules of the version that wrote each summary, so no run is counted twice.
 - **OpenCode replies that are still being written** are marked Partial and replaced once complete. Their time no longer moves between two readings, and reasoning is no longer left out in old sessions that a newer version continued.
@@ -150,6 +176,8 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - The short-lived copies of other applications' databases are written to Veyra's own private folder instead of the shared temporary folder, and what a crash left is deleted at the next start.
 - On macOS and Linux only the user can enter Veyra's data folder.
 - Dependencies are updated past the known advisories of the previous versions, and Dependabot proposes updates weekly. CI also checks licences and advisories on a schedule.
+- The receiver and the proxy also refuse requests a browser marks as its own, and the proxy never forwards cookies.
+- A damaged or hostile export can no longer use up the memory: one conversation may take 256 MiB at most.
 
 ### Changed
 - **Licence** (ADR-035). Veyra is now published under the Veyra Source-Available License 1.0 instead of Apache-2.0 OR MIT. Anyone may read the code and build and run unmodified Veyra; selling, redistribution, modified copies, clones and rebranding need written permission. Contributions assign their rights to the author.
@@ -188,28 +216,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
   - Migration 0003: dropped the unused cost catalogue-version index, and keyed tool calls by their tool-use id (WITHOUT ROWID).
 - **Performance budget.** The CI ingest budget is ≥ 35,000 events/s, best of three runs, about 15% below the slowest best-of-three result measured (41,400), matching runner variance. GitHub-hosted runners measure 39,000–49,000 events/s per attempt (best of three 41,400–48,900); developer machines measure 50,000–60,000.
 - **Supply chain.** `cargo-deny` accepts the permissive ISC licence (used by the Linux file-watcher backend).
-
-### Added
-- **Data core (M1).**
-  - Domain model: events, canonical tokens, accuracy classes, integer money and non-addable cost kinds.
-  - Pricing engine with effective dates, prompt tiers, service tiers and recorded assumptions.
-  - Registry of providers and models, and price catalogue 2026-11-08.1 (Anthropic, OpenAI, Google), verified on the official pages.
-  - Metric registry and time-zone-aware analytics engine with comparisons and top-N.
-  - SQLite store with idempotent writes, three rollup levels, re-pricing and backups.
-  - Synthetic performance tool and a `Performance` CI workflow.
-
-### Changed
 - **CI scope while the repository is private (ADR-021).**
   - macOS builds run only on manual dispatch.
   - CodeQL and dependency review are disabled until the repository is public.
 - **README.** Credits the author.
-
-### Added
-- **Foundations (M0).**
-  - Monorepo: pnpm workspaces and a Cargo workspace.
-  - Tauri 2 shell with a capability-restricted IPC and a strict CSP.
-  - A command catalogue that generates the Tauri handlers, the permission allow-list and the TypeScript contracts.
-  - Dashboard placeholder showing application info.
-  - Lint, format, type and test tooling, including the module-boundary rule.
-  - CI and security workflows.
-  - Architecture decision records 0001–0020.

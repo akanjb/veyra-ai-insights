@@ -7,7 +7,7 @@
 //!
 //! Usage: `cargo run --release -p veyra-perf -- [events] [--scattered] [--keep]`.
 //! `--database <path>` times a database kept by an earlier `--keep` run instead of
-//! generating one; `events` must then match the run that made it.
+//! generating one; the budget then follows from the events it holds.
 //! Events arrive session by session in time order (as log files are ingested) unless
 //! `--scattered` is given, which spreads every event randomly (worst case).
 //!
@@ -32,13 +32,28 @@ use veyra_analytics::metrics::MetricId;
 use veyra_analytics::query::{Period, QuerySpec, TimeGrain};
 use veyra_analytics::top_n::top_n;
 use veyra_app::DisplayNames;
+use veyra_domain::storage::{DeletionScope, StorageRepository};
 use veyra_domain::time::UtcMillis;
 use veyra_registry::Registry;
-use veyra_store::Store;
+use veyra_store::{Storage, Store};
 
 use timing::{Budget, timed};
 
 const DAY: i64 = 86_400_000;
+
+/// A folder deleted when it goes out of scope, also after an error, unless it is kept.
+struct Scratch {
+    dir: PathBuf,
+    keep: bool,
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        if !self.keep {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+}
 
 /// What to measure, from the command line.
 struct Options {
@@ -49,7 +64,7 @@ struct Options {
     database: Option<PathBuf>,
 }
 
-fn options() -> Options {
+fn options() -> Result<Options, String> {
     let mut options = Options {
         events: 1_000_000,
         order: dataset::Order::Chronological,
@@ -63,16 +78,20 @@ fn options() -> Options {
         } else if arg == "--keep" {
             options.keep = true;
         } else if arg == "--database" {
-            options.database = args.next().map(PathBuf::from);
-        } else if let Ok(n) = arg.replace('_', "").parse() {
-            options.events = n;
+            let path = args.next().ok_or("--database needs a path")?;
+            options.database = Some(PathBuf::from(path));
+        } else {
+            options.events = arg
+                .replace('_', "")
+                .parse()
+                .map_err(|_| format!("`{arg}` is neither an option nor a number of events"))?;
         }
     }
-    options
+    Ok(options)
 }
 
 fn main() -> ExitCode {
-    match run(&options()) {
+    match options().map_err(Into::into).and_then(|o| run(&o)) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {
@@ -92,23 +111,29 @@ fn run(options: &Options) -> Result<bool, Box<dyn std::error::Error>> {
         let dir = std::env::temp_dir().join(format!("veyra-perf-{}", std::process::id()));
         std::fs::create_dir_all(&dir)?;
         let path = dir.join("veyra.db");
+        let scratch = Scratch {
+            dir,
+            keep: options.keep,
+        };
         let store = Arc::new(Store::open(&path)?);
         generate(&store, &catalog, options, &path)?;
-        (store, Some(dir))
+        (store, Some(scratch))
     };
 
-    let budget = Budget::for_events(options.events);
+    let stored = Storage::new(Arc::clone(&store), PathBuf::new(), PathBuf::new())
+        .deletion_preview(&DeletionScope::default())
+        .map_err(|e| e.to_string())?;
+    let budget = Budget::for_events(stored.events);
     let names = DisplayNames::new(registry.provider_names(), registry.model_names(), &[]);
     let queries = overview_queries(&store, budget)?;
     reads::data_reads(&store)?;
     let pages = pages::page_commands(&store, catalog, names, budget)?;
     drop(store);
-    if let Some(dir) = generated {
-        if options.keep {
-            println!("Kept database at {}", dir.join("veyra.db").display());
-        } else {
-            std::fs::remove_dir_all(&dir)?;
-        }
+    if let Some(scratch) = generated.filter(|scratch| scratch.keep) {
+        println!(
+            "Kept database at {}",
+            scratch.dir.join("veyra.db").display()
+        );
     }
     Ok(queries && pages)
 }

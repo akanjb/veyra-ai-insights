@@ -109,7 +109,7 @@ Veyra answers the questions no single tool can:
 |---|---|
 | Secure desktop shell (Windows, macOS, Linux) with a capability-restricted IPC and a strict Content Security Policy | **Available** |
 | Typed command layer generated from a single Rust catalogue (handlers, permissions, TypeScript types) | **Available** |
-| Local SQLite store: idempotent, deduplicated writes, three rollup levels, re-pricing, backups | **Available** |
+| Local SQLite store: idempotent, deduplicated writes, 15-minute rollups for every page, re-pricing, backups | **Available** |
 | Pricing engine with effective-dated prices, prompt-length tiers, service tiers and recorded assumptions | **Available** |
 | Price catalogue for Anthropic, OpenAI and Google, verified on the official pages (2026-11-08) | **Available** |
 | Analytics engine: one metric registry, exact local days and weeks in any time zone, comparisons, top-N | **Available** |
@@ -261,7 +261,7 @@ flowchart TB
     STO[veyra-store · SQLite · migrations · rollups]
   end
   subgraph L4 [4 · Infrastructure]
-    INF[OS paths · filesystem · keyring · clock · logging]
+    INF[OS paths · filesystem · clock · problem log]
   end
 
   UI --> CMD --> APP
@@ -319,6 +319,9 @@ flowchart LR
   ana --> dom
   sto -->|implements SourceRepository| dom
   sto -->|implements read port| ana
+  perf --> app
+  perf --> ana
+  perf --> dom
   perf --> sto
   perf --> reg
 ```
@@ -496,11 +499,16 @@ flowchart LR
 
 One declaration drives three outputs, so the Rust core, the IPC permissions and the TypeScript types cannot drift apart. See [ADR-010](docs/adr/0010-generated-contracts.md).
 
-The catalogue today:
+The catalogue is the list in [`commands.rs`](crates/veyra-app/src/commands.rs):
 - **Commands:**
-  - `get_app_info`
-  - `list_sources`, `set_source_enabled`, `request_rescan`
-  - `get_overview`, `list_sessions`, `get_session`
+  - Application and start: `get_app_info`, `get_start_status`, `start_fresh`, `get_diagnostics`
+  - Sources: `list_sources`, `set_source_enabled`, `request_rescan`, and `import_export` for data exports
+  - Local listeners: `get_` and `set_telemetry_receiver`, `get_` and `set_capture_proxy`
+  - Pages: `get_overview`, `get_usage`, `get_cost`, `get_cost_assumptions`, `get_what_if`, `get_cache`, `get_models`, `get_activity`, `get_tools`, `list_sessions`, `get_session`
+  - Projects: `list_projects`, `get_project`, `rename_project`, `merge_project`, `unmerge_project`
+  - Billing: `get_billing`, `save_` and `delete_billing_entry`, `save_` and `delete_budget`
+  - Reports: `preview_export`, `save_export`
+  - Storage: `get_storage`, `create_backup`, `preview_restore`, `restore_backup`, `preview_delete`, `delete_data`
 - **Events** (core to dashboard, declared in `for_each_event!`): `data-changed`.
 
 ```mermaid
@@ -721,7 +729,7 @@ flowchart LR
 - **Safe ingestion (M2, [ADR-023](docs/adr/0023-incremental-ingestion.md)).**
   - **Consent and scope.** Sources stay disabled until you enable them. Reads are confined to the source root: no `..`, no absolute paths, no symbolic links. Credential and key files are refused by name, even inside a root.
   - **Read-only, shared access.** Files are opened read-only and shared, so the tool can keep writing, renaming and deleting its logs. A test renames and deletes a file while Veyra holds it open.
-  - **No content is parsed.** Connectors deserialise only usage fields and tool *names*. Text is skipped without being buffered.
+  - **No content is parsed.** Connectors deserialise only usage fields and tool *names*. Text is skipped, or held in memory only while its line is read, and never stored or logged.
   - **Canary checks.** Fixtures and a real-data check place canary strings wherever logs hold content. The database, its WAL and shared-memory files must contain none.
 - **Content Security Policy.** The production CSP allows no `unsafe-inline` and no `unsafe-eval`. This was verified on a built app through WebView2 DevTools.
 - **Plugins.** No shell plugin, no SQL plugin and no global Tauri object. The JavaScript prototype is frozen.
@@ -840,7 +848,7 @@ pnpm build
 |---|---|
 | `pnpm dev` | Run the desktop app with hot reload |
 | `pnpm build` | Build the production app and installers |
-| `pnpm check` | Run everything CI runs (below) |
+| `pnpm check` | Formatting, lint, types, unit tests, generated contracts, Clippy and the Rust tests. CI also runs the browser tests, the builds and the dependency audits |
 | `pnpm lint` / `pnpm lint:rust` | ESLint (type-aware) / clippy with warnings as errors |
 | `pnpm typecheck` | Strict TypeScript across all packages |
 | `pnpm test` / `pnpm test:rust` | Vitest / Rust unit and integration tests |
