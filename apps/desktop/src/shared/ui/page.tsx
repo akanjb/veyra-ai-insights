@@ -2,7 +2,7 @@
 import type { MouseEvent, ReactNode } from "react";
 
 import { Card, EmptyState } from "./card";
-import { HERO_SPAN } from "./metrics";
+import { tileWidth } from "./metrics";
 import { Skeleton, cn } from "./primitives";
 
 /**
@@ -10,11 +10,7 @@ import { Skeleton, cn } from "./primitives";
  * the hero and twice as wide.
  */
 export function KpiGrid({ children }: { children: ReactNode }) {
-  return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:auto-cols-fr xl:grid-flow-col xl:grid-cols-none">
-      {children}
-    </div>
-  );
+  return <div className="flex flex-wrap gap-3 xl:flex-nowrap">{children}</div>;
 }
 
 /** Placeholders shaped like a page: a KPI strip of `tiles` and a primary chart. */
@@ -23,7 +19,7 @@ export function PageSkeleton({ label, tiles = 6 }: { label: string; tiles?: numb
     <div className="grid gap-4" aria-busy="true" aria-label={label}>
       <KpiGrid>
         {Array.from({ length: tiles }, (_, i) => (
-          <Skeleton key={i} className={cn("h-28", i === 0 && HERO_SPAN)} />
+          <Skeleton key={i} className={cn("h-28", tileWidth(i === 0))} />
         ))}
       </KpiGrid>
       <Skeleton className="h-80" />

@@ -161,9 +161,7 @@ export function ProjectsPage() {
         </EmptyState>
       ) : (
         <PageBody refreshing={projects.isPlaceholderData}>
-          <div className="overflow-x-auto">
-            <ProjectTable rows={shown} canMerge={all.length > 1} edit={setEditing} />
-          </div>
+          <ProjectTable rows={shown} canMerge={all.length > 1} edit={setEditing} />
         </PageBody>
       )}
       {editing?.kind === "rename" ? (

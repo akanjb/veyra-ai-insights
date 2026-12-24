@@ -6,40 +6,10 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 
-import { open } from "./app";
-
-const PAGES = [
-  "/",
-  "/usage",
-  "/cost",
-  "/cache",
-  "/models",
-  "/activity",
-  "/tools",
-  "/projects",
-  "/projects/1",
-  "/sessions",
-  "/sessions/1",
-  "/sources",
-  "/storage",
-  "/settings",
-] as const;
+import { open, overflow, PAGES } from "./app";
 
 /** Long enough for a layout that feeds back on itself to show. */
 const STABLE_MS = 500;
-
-/** How far the document and the page can scroll beyond their frames. */
-async function overflow(page: Page) {
-  return page.evaluate(() => {
-    const root = document.documentElement;
-    const main = document.querySelector("main");
-    return {
-      vertical: root.scrollHeight - window.innerHeight,
-      horizontal: root.scrollWidth - window.innerWidth,
-      mainHorizontal: main === null ? 0 : main.scrollWidth - main.clientWidth,
-    };
-  });
-}
 
 /** Scroll positions of the document and the page, and how much of the page is left below. */
 async function scrollState(page: Page) {

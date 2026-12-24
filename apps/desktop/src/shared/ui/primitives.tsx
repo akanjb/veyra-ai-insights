@@ -97,7 +97,7 @@ export function Segmented<T extends string>({
         const option = options.find((o) => o.value === next);
         if (option !== undefined) onChange(option.value);
       }}
-      className="inline-flex rounded-control border border-border bg-sunken p-0.5"
+      className="inline-flex max-w-full flex-wrap rounded-control border border-border bg-sunken p-0.5"
     >
       {options.map((o) => (
         <ToggleGroup.Item

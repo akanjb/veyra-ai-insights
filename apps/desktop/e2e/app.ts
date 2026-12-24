@@ -2,6 +2,24 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
+/** Every page of the dashboard, with one of each detail page. */
+export const PAGES = [
+  "/",
+  "/usage",
+  "/cost",
+  "/cache",
+  "/models",
+  "/activity",
+  "/tools",
+  "/projects",
+  "/projects/1",
+  "/sessions",
+  "/sessions/1",
+  "/sources",
+  "/storage",
+  "/settings",
+] as const;
+
 export type Theme = "light" | "dark";
 export const THEMES: readonly Theme[] = ["light", "dark"];
 
@@ -52,4 +70,17 @@ export async function expectAccessible(page: Page): Promise<void> {
     ),
   );
   expect(summary).toEqual([]);
+}
+
+/** How far the document and the page can scroll beyond their frames. */
+export async function overflow(page: Page) {
+  return page.evaluate(() => {
+    const root = document.documentElement;
+    const main = document.querySelector("main");
+    return {
+      vertical: root.scrollHeight - window.innerHeight,
+      horizontal: root.scrollWidth - window.innerWidth,
+      mainHorizontal: main === null ? 0 : main.scrollWidth - main.clientWidth,
+    };
+  });
 }

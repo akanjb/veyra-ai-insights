@@ -95,17 +95,15 @@ export function SessionsPage() {
       ) : (
         <div className="grid gap-3">
           <PageBody refreshing={list.isPlaceholderData}>
-            <div className="overflow-x-auto">
-              <DataTable
-                caption="Sessions in the period"
-                columns={SESSION_COLUMNS}
-                rows={list.data.rows}
-                rowKey={(r) => String(r.id)}
-                onRowClick={(r) => {
-                  openSession(r.id);
-                }}
-              />
-            </div>
+            <DataTable
+              caption="Sessions in the period"
+              columns={SESSION_COLUMNS}
+              rows={list.data.rows}
+              rowKey={(r) => String(r.id)}
+              onRowClick={(r) => {
+                openSession(r.id);
+              }}
+            />
           </PageBody>
           <Pager
             page={list.data.page}

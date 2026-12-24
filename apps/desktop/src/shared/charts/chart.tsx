@@ -126,5 +126,14 @@ export function Chart({ option, label, height = 260, onClick }: ChartProps) {
     for (const name of hidden.current) chart.dispatchAction({ type: "legendUnSelect", name });
   }, [option]);
 
-  return <div ref={host} role="img" aria-label={label} className="w-full" style={{ height }} />;
+  // The drawing keeps its last width, so it must not hold its card open when that shrinks.
+  return (
+    <div
+      ref={host}
+      role="img"
+      aria-label={label}
+      className="w-full contain-inline-size"
+      style={{ height }}
+    />
+  );
 }

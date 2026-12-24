@@ -58,7 +58,10 @@ function Row<T>({
   );
 }
 
-/** A plain, accessible table: the twin of every chart and the base of lists. */
+/**
+ * A plain, accessible table: the twin of every chart and the base of lists. One wider than
+ * its place scrolls there.
+ */
 export function DataTable<T>({
   columns,
   rows,
@@ -80,38 +83,40 @@ export function DataTable<T>({
   empty?: string;
 }) {
   return (
-    <table className="relative w-full border-collapse text-sm">
-      <caption className="sr-only">{caption}</caption>
-      <thead>
-        <tr className="border-b border-border text-left text-xs text-subtle">
-          {columns.map((c) => (
-            <th
-              key={c.header}
-              scope="col"
-              className={cn("px-2 py-2 font-medium", c.numeric === true && "text-right")}
-            >
-              {c.header}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.length === 0 ? (
-          <tr>
-            <td colSpan={columns.length} className="px-2 py-6 text-center text-muted">
-              {empty}
-            </td>
+    <div className="overflow-x-auto">
+      <table className="relative w-full border-collapse text-sm">
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr className="border-b border-border text-left text-xs text-subtle">
+            {columns.map((c) => (
+              <th
+                key={c.header}
+                scope="col"
+                className={cn("px-2 py-2 font-medium", c.numeric === true && "text-right")}
+              >
+                {c.header}
+              </th>
+            ))}
           </tr>
-        ) : null}
-        {rows.map((row, i) => (
-          <Row
-            key={rowKey(row, i)}
-            columns={columns}
-            row={row}
-            onClick={isActionable(row) ? onRowClick : undefined}
-          />
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.length === 0 ? (
+            <tr>
+              <td colSpan={columns.length} className="px-2 py-6 text-center text-muted">
+                {empty}
+              </td>
+            </tr>
+          ) : null}
+          {rows.map((row, i) => (
+            <Row
+              key={rowKey(row, i)}
+              columns={columns}
+              row={row}
+              onClick={isActionable(row) ? onRowClick : undefined}
+            />
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
