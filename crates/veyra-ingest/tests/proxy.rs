@@ -16,6 +16,7 @@ use veyra_analytics::dimension::Filters;
 use veyra_analytics::port::{BaseSumsQuery, BaseSumsReader};
 use veyra_analytics::sums::BaseSums;
 use veyra_connectors::capture::{Route, routes};
+use veyra_domain::accuracy::Accuracy;
 use veyra_domain::capture::{CaptureProxy, CaptureRoute, UsageScan};
 use veyra_domain::source::ConnectorDescriptor;
 use veyra_domain::time::UtcMillis;
@@ -327,4 +328,36 @@ fn stops_listening_when_turned_off() {
     fixture.proxy.set_enabled(false);
     assert!(!fixture.proxy.status().listening);
     assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+}
+
+#[test]
+fn a_response_that_is_cut_off_still_records_what_it_reported() {
+    let (start, _) = STREAM.split_once("event: message_delta").unwrap();
+    // The provider announces more than it sends before the connection ends.
+    let response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nrequest-id: req_cut\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n{start}",
+        STREAM.len()
+    );
+    let (upstream, _seen, _provider) = provider(response);
+    let fixture = Fixture::new(upstream);
+    let mut client = TcpStream::connect(("127.0.0.1", fixture.port())).unwrap();
+    write!(
+        client,
+        "POST /anthropic/v1/messages HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: 2\r\n\r\n{{}}",
+        fixture.port()
+    )
+    .unwrap();
+    client.read_to_end(&mut Vec::new()).unwrap();
+
+    let totals = fixture.totals();
+    assert_eq!(totals.events, 1);
+    assert_eq!(totals.tokens.cache_read, Some(3_000));
+    assert_eq!(totals.tokens_with_accuracy(Accuracy::Partial), 3_013);
+    let status = fixture.proxy.status();
+    assert_eq!((status.relayed, status.records), (0, 1));
+    assert_eq!(
+        status.failure.as_deref(),
+        Some("the provider's response was cut off")
+    );
 }

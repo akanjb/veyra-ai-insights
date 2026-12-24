@@ -5,7 +5,7 @@
 | **Connector id** | `opencode` |
 | **Covers** | OpenCode (terminal app) |
 | **Format** | SQLite database in WAL mode, owned and written live by OpenCode, **undocumented** |
-| **Parser version** | 1 |
+| **Parser version** | 2 |
 | **Verified against** | The OpenCode source code (`anomalyco/opencode`, formerly `sst/opencode`, commit `73c95ab`, 2026-11-09; release 2.2.x), including the exact table definitions |
 | **Accuracy** | Tokens, cache, reasoning, requests: **Exact** (**Partial** for sessions created before 1.0.100). Cost: **Estimated** |
 | **Code** | [`crates/veyra-connectors/src/opencode`](../../crates/veyra-connectors/src/opencode) |
@@ -39,7 +39,8 @@ The database is opened read-only and copied in one step with SQLite's backup API
 | Rule | Detail |
 |---|---|
 | Both generations | 2.0 imports 1.x sessions with the same message ids and keeps the old rows. Each message is keyed `opencode:<message>` and counts once; the 2.0 copy wins |
-| Tokens | `input` excludes cache reads and writes. Reasoning is counted apart from `output` in 2.0 and in sessions created by 1.4 or later, and within it before 1.4 (from the session's `version`) |
+| Tokens | `input` excludes cache reads and writes. Reasoning is counted apart from `output` in 2.0 and in sessions created by 1.4 or later, and within it before 1.4 (from the session's `version`). More reasoning than output can only be counted apart, as in an old session continued by a newer version |
+| Unfinished replies | A reply is stored before it is complete. It counts nothing while its tokens are zero, is marked Partial until it is complete, and a later reading replaces it. Its time is when it was started, which does not change |
 | Forks | Messages a fork copied from its parent (created before the fork) are left to the parent |
 | Gateways | Provider `github-copilot`, `openrouter` or `opencode` (Zen) is recorded as the gateway; the vendor comes from the model |
 | Cost | OpenCode's own `cost` is mostly its estimate from a public price list, so Veyra prices the tokens itself |

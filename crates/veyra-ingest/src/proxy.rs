@@ -283,11 +283,23 @@ fn relay(mut stream: TcpStream, shared: &Shared, client: &Client, port: u16) {
         }
     };
     let recording = response.status().is_success() && route.records(&request.method, rest);
-    match pass_on(&mut stream, response, recording.then_some(route)) {
-        Ok((scanner, request_id)) => shared.relayed(route, rest, request_id.as_deref(), scanner),
-        Err(Cut::Provider) => shared.failed("the provider's response was cut off"),
+    let relayed = pass_on(&mut stream, response, recording.then_some(route));
+    let complete = relayed.cut.is_none();
+    // Usage is stored also when the response was cut off: the provider charges for it.
+    match relayed.cut {
+        None => shared.relayed(),
+        Some(Cut::Provider) => shared.failed("the provider's response was cut off"),
         // The client went away; there is nothing to report to it.
-        Err(Cut::Client) => {}
+        Some(Cut::Client) => {}
+    }
+    if let Some(scanner) = relayed.scanner {
+        shared.record(
+            route,
+            rest,
+            relayed.request_id.as_deref(),
+            complete,
+            scanner,
+        );
     }
 }
 
@@ -297,8 +309,15 @@ enum Cut {
     Client,
 }
 
-/// A relayed response's scanner, when it is recorded, and the provider's request id.
-type Relayed = (Option<Box<dyn UsageScan>>, Option<String>);
+/// A response that was passed on.
+struct Relayed {
+    /// What its usage was read with, when it is recorded.
+    scanner: Option<Box<dyn UsageScan>>,
+    /// The provider's request id.
+    request_id: Option<String>,
+    /// Why it was not passed on in full.
+    cut: Option<Cut>,
+}
 
 /// Relays `response` to the client as it arrives, with chunked framing, feeding it to
 /// the scanner of the `recording` route.
@@ -306,7 +325,7 @@ fn pass_on(
     stream: &mut TcpStream,
     mut response: Response,
     recording: Option<&dyn CaptureRoute>,
-) -> Result<Relayed, Cut> {
+) -> Relayed {
     let header = |name: &str| {
         response
             .headers()
@@ -316,7 +335,20 @@ fn pass_on(
     };
     let request_id = header("request-id").or_else(|| header("x-request-id"));
     let mut scanner = recording.map(|route| route.scanner(header("content-type").as_deref()));
-    write_head(stream, &response).map_err(|_| Cut::Client)?;
+    let cut = copy(stream, &mut response, &mut scanner).err();
+    Relayed {
+        scanner,
+        request_id,
+        cut,
+    }
+}
+
+fn copy(
+    stream: &mut TcpStream,
+    response: &mut Response,
+    scanner: &mut Option<Box<dyn UsageScan>>,
+) -> Result<(), Cut> {
+    write_head(stream, response).map_err(|_| Cut::Client)?;
     let mut piece = vec![0; PIECE];
     loop {
         let read = match response.read(&mut piece) {
@@ -326,20 +358,20 @@ fn pass_on(
             Err(_) => return Err(Cut::Provider),
         };
         let data = &piece[..read];
+        // Read before it is passed on, which fails when the client is gone.
+        if let Some(scanner) = scanner.as_mut() {
+            scanner.feed(data);
+        }
         write!(stream, "{read:x}\r\n")
             .and_then(|()| stream.write_all(data))
             .and_then(|()| stream.write_all(b"\r\n"))
             .and_then(|()| stream.flush())
             .map_err(|_| Cut::Client)?;
-        if let Some(scanner) = scanner.as_mut() {
-            scanner.feed(data);
-        }
     }
     stream
         .write_all(b"0\r\n\r\n")
         .and_then(|()| stream.flush())
-        .map_err(|_| Cut::Client)?;
-    Ok((scanner, request_id))
+        .map_err(|_| Cut::Client)
 }
 
 /// The status line and the provider's headers, except those describing its connection.
@@ -369,27 +401,30 @@ impl Shared {
         lock(&self.stats).failure = Some(reason.to_owned());
     }
 
-    /// Counts a relayed request and stores the usage its response reported.
-    fn relayed(
+    /// Counts a request whose response was passed on in full.
+    fn relayed(&self) {
+        let mut stats = lock(&self.stats);
+        stats.relayed += 1;
+        stats.last_relayed_at = Some(UtcMillis::now());
+        stats.failure = None;
+    }
+
+    /// Stores the usage a response reported, as far as it got.
+    fn record(
         &self,
         route: &dyn CaptureRoute,
         path: &str,
         request_id: Option<&str>,
-        scanner: Option<Box<dyn UsageScan>>,
+        complete: bool,
+        scanner: Box<dyn UsageScan>,
     ) {
         let at = UtcMillis::now();
-        {
-            let mut stats = lock(&self.stats);
-            stats.relayed += 1;
-            stats.last_relayed_at = Some(at);
-            stats.failure = None;
-        }
-        let Some(scanner) = scanner else { return };
         let fallback_id = format!("{}-{}", at.0, self.sequence.fetch_add(1, Ordering::Relaxed));
         let usage = scanner.finish(&Exchange {
             path,
             request_id,
             at,
+            complete,
             fallback_id: &fallback_id,
         });
         if let Some(usage) = usage {

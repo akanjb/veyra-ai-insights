@@ -35,11 +35,11 @@ type Summary = BTreeMap<String, ModelMetrics>;
 #[derive(Debug, Default)]
 pub struct Session {
     id: Option<String>,
-    /// The Copilot version that started the session, as written and as numbers.
+    /// The Copilot version of the current run, as written and as numbers.
     version_text: Option<String>,
     version: Option<(u64, u64, u64)>,
     cwd: Option<String>,
-    /// The previous summary, for cumulative versions.
+    /// What the summaries so far add up to, which the next cumulative one includes.
     previous: Summary,
     /// Tool calls since the previous summary.
     pending_calls: Vec<ToolCall>,
@@ -65,11 +65,13 @@ impl Session {
         match kind.as_str() {
             "session.start" => {
                 self.id = data.session_id.clone().or(self.id.take());
-                self.version = data.copilot_version.as_deref().map(version);
-                self.version_text.clone_from(&data.copilot_version);
+                self.run_by(&data);
                 self.context(&data);
             }
-            "session.resume" => self.context(&data),
+            "session.resume" => {
+                self.run_by(&data);
+                self.context(&data);
+            }
             "session.context_changed" if data.pending_git_context != Some(true) => {
                 self.context(&data);
             }
@@ -93,6 +95,14 @@ impl Session {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// A session can be resumed by another version than the one that started it.
+    fn run_by(&mut self, data: &Data) {
+        if let Some(text) = &data.copilot_version {
+            self.version = Some(version(text));
+            self.version_text = Some(text.clone());
         }
     }
 
@@ -128,9 +138,11 @@ impl Session {
             raw.tool_calls = std::mem::take(&mut calls);
             self.usage.push(raw);
         }
-        if cumulative {
-            self.previous = summary;
-        }
+        self.previous = if cumulative {
+            summary
+        } else {
+            joined(previous, &summary)
+        };
     }
 
     fn raw(
@@ -185,6 +197,25 @@ fn version(text: &str) -> (u64, u64, u64) {
         parts.next().unwrap_or(0),
         parts.next().unwrap_or(0),
     )
+}
+
+/// Two summaries of separate runs as one.
+fn joined(mut earlier: Summary, later: &Summary) -> Summary {
+    for (model, run) in later {
+        let sum = earlier.entry(model.clone()).or_default();
+        let (s, r) = (&mut sum.usage, &run.usage);
+        for (total, added) in [
+            (&mut sum.requests.count, run.requests.count),
+            (&mut s.input_tokens, r.input_tokens),
+            (&mut s.output_tokens, r.output_tokens),
+            (&mut s.cache_read_tokens, r.cache_read_tokens),
+            (&mut s.cache_write_tokens, r.cache_write_tokens),
+            (&mut s.reasoning_tokens, r.reasoning_tokens),
+        ] {
+            *total = total.saturating_add(added);
+        }
+    }
+    earlier
 }
 
 fn decreased(now: &ModelMetrics, before: &ModelMetrics) -> bool {

@@ -117,6 +117,11 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
   - Connector documentation and ADR-023.
 
 ### Fixed
+- **Codex sessions continued by a newer version** count the part from before the update too, and a response is no longer lost when Codex overwrites its running total. Tool calls that failed inside a successful reply count as failed.
+- **Copilot sessions resumed by another version** use the rules of the version that wrote each summary, so no run is counted twice.
+- **OpenCode replies that are still being written** are marked Partial and replaced once complete. Their time no longer moves between two readings, and reasoning is no longer left out in old sessions that a newer version continued.
+- **ChatGPT export.** A model turn made of thoughts, a recap and the answer counts as one request instead of three, whose input was counted each time. One conversation of an unknown shape no longer makes the whole export unrecognised. Importing again replaces the earlier records.
+- **Capture proxy.** Responses that are cut off are recorded with the usage reported so far, marked Partial. Tokens written to the cache by OpenAI models are priced as such. Usage is also read from responses above 16 MiB.
 - Backups taken before deletions are kept apart from the daily ones (the newest three), so deleting several times no longer pushes out the backups that hold the deleted usage.
 - A deletion and its entry in the audit log are written together, and the audit log continues across a restore.
 - A restore that cannot be completed puts the files back instead of leaving no database.

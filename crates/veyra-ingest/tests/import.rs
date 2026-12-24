@@ -14,7 +14,8 @@ use serde_json::json;
 use veyra_analytics::dimension::Filters;
 use veyra_analytics::port::{BaseSumsQuery, BaseSumsReader};
 use veyra_analytics::sums::BaseSums;
-use veyra_domain::import::{ArchiveImport, ImportError};
+use veyra_domain::import::{ArchiveImport, ExportImporter, ImportCounts, ImportError, ReadSeek};
+use veyra_domain::source::{ConnectorDescriptor, RawUsage};
 use veyra_domain::time::UtcMillis;
 use veyra_ingest::{ImportParts, Importer};
 use veyra_registry::Registry;
@@ -54,6 +55,62 @@ fn totals(store: &Store) -> BaseSums {
         })
         .unwrap();
     BaseSums::total(rows.iter().map(|r| &r.sums))
+}
+
+/// The importer as it was when it made one record of every message.
+struct Older {
+    descriptor: ConnectorDescriptor,
+    current: Box<dyn ExportImporter>,
+}
+
+impl ExportImporter for Older {
+    fn descriptor(&self) -> &ConnectorDescriptor {
+        &self.descriptor
+    }
+
+    fn import(
+        &self,
+        file: &mut dyn ReadSeek,
+        emit: &mut dyn FnMut(RawUsage) -> Result<(), ImportError>,
+    ) -> Result<Option<ImportCounts>, ImportError> {
+        self.current.import(file, &mut |usage| {
+            let mut thoughts = usage.clone();
+            thoughts.natural_key.push_str("-thoughts");
+            emit(thoughts)?;
+            emit(usage)
+        })
+    }
+}
+
+#[test]
+fn importing_again_replaces_what_an_older_version_stored() {
+    let dir = TempDir::new("veyra-import-older");
+    let store = Arc::new(Store::open(&dir.path().join("veyra.db")).unwrap());
+    let import = |importers| {
+        let importer = Importer::new(ImportParts {
+            store: Arc::clone(&store),
+            registry: Arc::new(Registry::bundled().unwrap()),
+            importers,
+            on_change: Box::new(|_| {}),
+        });
+        importer.import(&mut Cursor::new(export())).unwrap();
+        totals(&store)
+    };
+    let older = veyra_connectors::exports::all()
+        .into_iter()
+        .map(|current| {
+            let mut descriptor = current.descriptor().clone();
+            descriptor.parser_version -= 1;
+            Box::new(Older {
+                descriptor,
+                current,
+            }) as Box<dyn ExportImporter>
+        })
+        .collect();
+    assert_eq!(import(older).events, 2);
+    let sums = import(veyra_connectors::exports::all());
+    assert_eq!(sums.events, 1);
+    assert_eq!(sums.tokens.output_total, Some(2));
 }
 
 #[test]

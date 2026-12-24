@@ -29,7 +29,8 @@ Constraints:
    - Request bodies are limited to 64 MiB, and at most 32 connections are relayed at once.
 4. **Usage read in passing, never content.**
    - Responses are relayed as they arrive, with chunked framing, so streams are not delayed.
-   - For generation requests that succeed, the route's scanner parses each event-stream line, or a non-streamed body of up to 16 MiB, keeps only the response id, model, service tier and usage counts, and drops the rest.
+   - For generation requests that succeed, the route's scanner parses each event-stream line, or a non-streamed body of up to 16 MiB, keeps only the response id, model, service tier and usage counts, and drops the rest. Of a larger body it reads the first and last 64 KiB, where these fields are.
+   - A response that is cut off is recorded with the usage reported so far, marked Partial, because the provider charges for it.
    - Keys pass through in headers and are never stored or logged.
    - Errors are described by kind only, because a URL can carry a key (Gemini's `?key=`).
 5. **The connector owns the formats.**

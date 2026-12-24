@@ -23,7 +23,11 @@ const SUBAGENT: &str =
 
 fn parse(relative: &str) -> ParsedRecords {
     let root = codex_home();
-    let data = std::fs::read(root.join(relative)).unwrap();
+    parse_data(relative, &std::fs::read(root.join(relative)).unwrap())
+}
+
+fn parse_data(relative: &str, data: &[u8]) -> ParsedRecords {
+    let root = codex_home();
     Codex::new().parse(
         &FileContext {
             root: &root,
@@ -31,7 +35,7 @@ fn parse(relative: &str) -> ParsedRecords {
             base_offset: 0,
             side_files: &[],
         },
-        &data,
+        data,
     )
 }
 
@@ -201,4 +205,93 @@ fn subagent_threads_link_to_their_parent_and_skip_copied_records() {
         Some("codex:0190aaaa-0000-7000-8000-000000000001")
     );
     assert_eq!(usage.interface, Interface::Desktop);
+}
+
+/// A rollout of thread `t1` with these events, one second apart.
+fn rollout(events: &[&str]) -> Vec<u8> {
+    let mut lines = vec![
+        r#"{"timestamp":"2026-11-08T10:00:00Z","type":"session_meta","payload":{"id":"t1"}}"#
+            .to_owned(),
+    ];
+    for (second, event) in (1..).zip(events) {
+        lines.push(format!(
+            r#"{{"timestamp":"2026-11-08T10:00:{second:02}Z",{event}}}"#
+        ));
+    }
+    (lines.join("\n") + "\n").into_bytes()
+}
+
+fn total_event(input: u64, output: u64, last: Option<(u64, u64)>) -> String {
+    let last = last.map_or(String::new(), |(input, output)| {
+        format!(
+            r#","last_token_usage":{{"input_tokens":{input},"output_tokens":{output},"total_tokens":{}}}"#,
+            input + output
+        )
+    });
+    format!(
+        r#""type":"event_msg","payload":{{"type":"token_count","info":{{"total_token_usage":{{"input_tokens":{input},"output_tokens":{output},"total_tokens":{}}}{last}}}}}"#,
+        input + output
+    )
+}
+
+#[test]
+fn a_reset_counts_the_response_it_was_reported_with() {
+    let data = rollout(&[
+        &total_event(9_000, 900, Some((9_000, 900))),
+        // Compacted: the total starts again with the response that did it.
+        &total_event(2_000, 50, Some((4_000, 70))),
+        &total_event(2_500, 80, Some((500, 30))),
+        // Overwritten with a context size, which no response used.
+        &total_event(0, 0, Some((0, 0))),
+    ]);
+    let usage = parse_data(LEGACY, &data).usage;
+    let totals: Vec<_> = usage.iter().map(|u| u.tokens.total().unwrap()).collect();
+    assert_eq!(totals, [9_900, 4_070, 530]);
+}
+
+#[test]
+fn a_thread_continued_by_a_newer_version_keeps_its_earlier_usage() {
+    let record = r#""type":"token_usage_record","payload":{"thread_id":"t1","response_id":"r1","usage":{"input_tokens":200,"output_tokens":20,"total_tokens":220}}"#;
+    let events = [
+        total_event(1_000, 100, None),
+        record.to_owned(),
+        total_event(1_200, 120, None),
+    ];
+    let events: Vec<&str> = events.iter().map(String::as_str).collect();
+    let all = parse_data(LEGACY, &rollout(&events)).usage;
+    assert_eq!(total(&all), 1_320, "the final running total");
+    // Whether read as it grows or all at once, the records have the same keys.
+    let early = parse_data(LEGACY, &rollout(&events[..1])).usage;
+    assert_eq!(early[0].natural_key, all[0].natural_key);
+}
+
+#[test]
+fn failures_reported_by_mcp_servers_and_exit_codes_count_as_failures() {
+    let end = |call: &str, result: &str| {
+        format!(
+            r#""type":"event_msg","payload":{{"type":"mcp_tool_call_end","call_id":"{call}","result":{result}}}"#
+        )
+    };
+    let exec = |call: &str, code: i64| {
+        format!(
+            r#""type":"event_msg","payload":{{"type":"exec_command_end","call_id":"{call}","exit_code":{code}}}"#
+        )
+    };
+    let events = [
+        end("ok", r#"{"Ok":{"content":[{"text":"VEYRA-CANARY"}]}}"#),
+        end("refused", r#"{"Ok":{"content":[],"isError":true}}"#),
+        end("lost", r#"{"Err":"VEYRA-CANARY"}"#),
+        exec("built", 0),
+        exec("broken", 101),
+    ];
+    let events: Vec<&str> = events.iter().map(String::as_str).collect();
+    let parsed = parse_data(LEGACY, &rollout(&events));
+    let failed: Vec<&str> = parsed
+        .tool_outcomes
+        .iter()
+        .filter(|o| o.is_error)
+        .map(|o| o.tool_call_id.as_str())
+        .collect();
+    assert_eq!(parsed.tool_outcomes.len(), 5);
+    assert_eq!(failed, ["refused", "lost", "broken"]);
 }

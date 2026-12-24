@@ -2,8 +2,9 @@
 //!
 //! The archive's `conversations.json` lists every conversation as a tree of messages
 //! (`mapping`), each with its author's role, creation time and, for replies, the model
-//! that wrote it. Every assistant message becomes one Estimated record:
-//! - output: the message's own text;
+//! that wrote it. A model turn is a chain of assistant messages, such as its thoughts, a
+//! recap of them and the answer. Every turn becomes one Estimated record:
+//! - output: the text of its messages, of which thoughts and recaps are reasoning;
 //! - input: the text of every message above it in the tree, which is what the model
 //!   was sent, capped at [`MAX_CONTEXT`] because ChatGPT trims long conversations.
 //!
@@ -13,6 +14,7 @@
 use std::collections::HashMap;
 
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 use serde_json::Value;
 use serde_json::value::RawValue;
 use veyra_domain::accuracy::{Accuracy, AccuracyMap};
@@ -33,26 +35,40 @@ pub const MAX_CONTEXT: u64 = 128_000;
 const NOT_TEXT: [&str; 3] = ["content_type", "asset_pointer", "language"];
 
 #[derive(Deserialize)]
-struct Conversation {
+struct Conversation<'a> {
     id: Option<String>,
     #[serde(rename = "conversation_id")]
     alt_id: Option<String>,
     create_time: Option<f64>,
     default_model_slug: Option<String>,
-    /// Required: what tells this export apart from others with the same file name.
-    mapping: HashMap<String, Node>,
+    /// Read one by one, so a node of an unknown shape does not lose the others.
+    #[serde(borrow)]
+    mapping: HashMap<String, &'a RawValue>,
 }
 
+/// What tells this export apart from others with the same file name.
 #[derive(Deserialize)]
+struct Shape {
+    #[serde(rename = "mapping")]
+    _mapping: IgnoredAny,
+}
+
+#[derive(Default, Deserialize)]
 struct Node {
     parent: Option<String>,
     message: Option<Message>,
 }
 
+/// The place of a node whose message cannot be read.
+#[derive(Deserialize)]
+struct Place {
+    parent: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct Message {
-    id: String,
-    author: Author,
+    id: Option<String>,
+    author: Option<Author>,
     create_time: Option<f64>,
     content: Option<Value>,
     metadata: Option<Metadata>,
@@ -60,12 +76,34 @@ struct Message {
 
 #[derive(Deserialize)]
 struct Author {
-    role: String,
+    role: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct Metadata {
     model_slug: Option<String>,
+}
+
+/// The messages of a conversation by node id.
+type Nodes = HashMap<String, Node>;
+
+impl Node {
+    fn read(raw: &RawValue) -> Self {
+        serde_json::from_str(raw.get()).unwrap_or_else(|_| Self {
+            parent: serde_json::from_str::<Place>(raw.get())
+                .ok()
+                .and_then(|place| place.parent),
+            message: None,
+        })
+    }
+
+    /// The message, when the model wrote it.
+    fn reply(&self) -> Option<&Message> {
+        self.message.as_ref().filter(|message| {
+            let role = message.author.as_ref().and_then(|a| a.role.as_deref());
+            role == Some("assistant")
+        })
+    }
 }
 
 /// Reads ChatGPT data exports.
@@ -100,13 +138,15 @@ impl ExportImporter for ChatGpt {
         emit: &mut dyn FnMut(RawUsage) -> Result<(), ImportError>,
     ) -> Result<Option<ImportCounts>, ImportError> {
         let mut counts = ImportCounts::default();
+        let mut recognized = false;
         let found = each_document(file, is_conversations, &mut |reader| {
             each_element(reader, &mut |element| {
+                recognized |= serde_json::from_str::<Shape>(element.get()).is_ok();
                 conversation(element, &mut counts, emit)
             })
         });
         match found {
-            Ok(true) if counts.conversations > 0 => Ok(Some(counts)),
+            Ok(true) if recognized => Ok(Some(counts)),
             Ok(_) | Err(ImportError::NotRecognized) => Ok(None),
             Err(e) => Err(e),
         }
@@ -126,15 +166,11 @@ fn conversation(
     counts: &mut ImportCounts,
     emit: &mut dyn FnMut(RawUsage) -> Result<(), ImportError>,
 ) -> Result<(), ImportError> {
-    let parsed = serde_json::from_str::<Conversation>(element.get());
+    let parsed = serde_json::from_str::<Conversation<'_>>(element.get());
     let Some((id, conversation)) = parsed
         .ok()
         .and_then(|c| Some((c.id.clone().or_else(|| c.alt_id.clone())?, c)))
     else {
-        // The first element decides whether this is a ChatGPT export at all.
-        if counts.conversations == 0 && counts.skipped == 0 {
-            return Err(ImportError::NotRecognized);
-        }
         counts.skipped += 1;
         return Ok(());
     };
@@ -146,42 +182,86 @@ fn conversation(
     Ok(())
 }
 
-/// One record per assistant message, in time order.
-fn replies(id: &str, conversation: &Conversation) -> Vec<RawUsage> {
-    let own: HashMap<&str, u64> = conversation
+/// The messages of one model turn, summed up.
+#[derive(Default)]
+struct Turn {
+    output: u64,
+    reasoning: u64,
+    model: Option<String>,
+}
+
+/// One record per model turn, in time order.
+fn replies(id: &str, conversation: &Conversation<'_>) -> Vec<RawUsage> {
+    let nodes: Nodes = conversation
         .mapping
+        .iter()
+        .map(|(key, raw)| (key.clone(), Node::read(raw)))
+        .collect();
+    let own: HashMap<&str, u64> = nodes
         .iter()
         .map(|(key, node)| {
-            let tokens = node
-                .message
-                .as_ref()
-                .and_then(|m| m.content.as_ref())
-                .map_or(0, text_tokens);
-            (key.as_str(), tokens)
+            let content = node.message.as_ref().and_then(|m| m.content.as_ref());
+            (key.as_str(), content.map_or(0, text_tokens))
         })
         .collect();
+    let mut turns: HashMap<&str, Turn> = HashMap::new();
+    for (key, node) in &nodes {
+        let Some(message) = node.reply() else {
+            continue;
+        };
+        let turn = turns.entry(first_of_turn(&nodes, key)).or_default();
+        let tokens = own.get(key.as_str()).copied().unwrap_or(0);
+        turn.output += tokens;
+        if is_reasoning(message) {
+            turn.reasoning += tokens;
+        }
+        let model = message.metadata.as_ref().and_then(|m| m.model_slug.clone());
+        // The same for all of them. The order only makes damaged exports read alike.
+        turn.model = turn.model.take().max(model);
+    }
     let mut above = HashMap::new();
-    let mut out: Vec<RawUsage> = conversation
-        .mapping
-        .iter()
-        .filter_map(|(key, node)| {
-            let message = node.message.as_ref()?;
-            let output = own.get(key.as_str()).copied().unwrap_or(0);
-            if message.author.role != "assistant" || output == 0 {
-                return None;
-            }
+    let mut out: Vec<RawUsage> = turns
+        .into_iter()
+        .filter(|(_, turn)| turn.output > 0)
+        .filter_map(|(key, mut turn)| {
+            let first = nodes.get(key)?;
+            let message = first.reply()?;
             let at = message.create_time.or(conversation.create_time)?;
-            let input = context(conversation, &own, &mut above, node.parent.as_deref());
-            let model = message
-                .metadata
-                .as_ref()
-                .and_then(|m| m.model_slug.clone())
+            let input = context(&nodes, &own, &mut above, first.parent.as_deref());
+            turn.model = turn
+                .model
                 .or_else(|| conversation.default_model_slug.clone());
-            Some(record(id, message, model, at, input, output))
+            let message = message.id.as_deref().unwrap_or(key);
+            Some(record(id, message, at, input, turn))
         })
         .collect();
     out.sort_by_key(|u| (u.occurred_at, u.natural_key.clone()));
     out
+}
+
+/// The node of the first message of the model turn that `key` is part of: the topmost of
+/// the replies directly above it. Takes no more steps than there are nodes, for damaged
+/// exports with a loop.
+fn first_of_turn<'a>(nodes: &'a Nodes, key: &'a str) -> &'a str {
+    let mut first = key;
+    for _ in 0..nodes.len() {
+        let parent = nodes.get(first).and_then(|node| node.parent.as_deref());
+        match parent.filter(|p| nodes.get(*p).is_some_and(|node| node.reply().is_some())) {
+            Some(parent) => first = parent,
+            None => break,
+        }
+    }
+    first
+}
+
+/// Whether a message holds the model's thoughts or a recap of them.
+fn is_reasoning(message: &Message) -> bool {
+    let kind = message
+        .content
+        .as_ref()
+        .and_then(|c| c.get("content_type"))
+        .and_then(Value::as_str);
+    matches!(kind, Some("thoughts" | "reasoning_recap"))
 }
 
 /// Estimated tokens of every text field in a message's content.
@@ -202,7 +282,7 @@ fn text_tokens(content: &Value) -> u64 {
 /// recursion, and stops at a missing parent or after more steps than there are nodes,
 /// which only a damaged export with a loop can need.
 fn context<'a>(
-    conversation: &'a Conversation,
+    nodes: &'a Nodes,
     own: &HashMap<&'a str, u64>,
     above: &mut HashMap<&'a str, u64>,
     node: Option<&'a str>,
@@ -215,14 +295,11 @@ fn context<'a>(
             base = known;
             break;
         }
-        if path.len() > conversation.mapping.len() {
+        if path.len() > nodes.len() {
             break;
         }
         path.push(key);
-        next = conversation
-            .mapping
-            .get(key)
-            .and_then(|n| n.parent.as_deref());
+        next = nodes.get(key).and_then(|n| n.parent.as_deref());
     }
     for key in path.into_iter().rev() {
         base += own.get(key).copied().unwrap_or(0);
@@ -231,33 +308,18 @@ fn context<'a>(
     base.min(MAX_CONTEXT)
 }
 
-fn record(
-    conversation: &str,
-    message: &Message,
-    model: Option<String>,
-    at: f64,
-    input: u64,
-    output: u64,
-) -> RawUsage {
-    let reasoning = matches!(
-        message
-            .content
-            .as_ref()
-            .and_then(|c| c.get("content_type"))
-            .and_then(Value::as_str),
-        Some("thoughts" | "reasoning_recap")
-    );
+fn record(conversation: &str, message: &str, at: f64, input: u64, turn: Turn) -> RawUsage {
     let tokens = TokenCounts {
         input_uncached: Some(input),
-        output_total: Some(output),
-        reasoning: Some(if reasoning { output } else { 0 }),
+        output_total: Some(turn.output),
+        reasoning: Some(turn.reasoning),
         ..TokenCounts::default()
     };
     RawUsage {
-        natural_key: format!("chatgpt:{conversation}:{}", message.id),
-        precedence: i64::try_from(input + output).unwrap_or(i64::MAX),
+        natural_key: format!("chatgpt:{conversation}:{message}"),
+        precedence: i64::try_from(input + turn.output).unwrap_or(i64::MAX),
         occurred_at: seconds(at),
-        model,
+        model: turn.model,
         provider: Some("openai".to_owned()),
         gateway: None,
         tokens,

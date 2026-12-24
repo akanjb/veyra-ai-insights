@@ -23,10 +23,10 @@ fn parse(rows: &[&str]) -> ParsedRecords {
     )
 }
 
-const OLD_V1: &str = r#"{"kind":"usage","schema":1,"id":"msg_old","session":"ses_old","directory":"/home/dev/api","version":"1.3.5","at":1794142820000,"model":"claude-sonnet-4-5","provider":"anthropic","input":100,"output":60,"reasoning":20,"cache_read":1000,"cache_write":50}"#;
-const OLD_V2: &str = r#"{"kind":"usage","schema":2,"id":"msg_old","session":"ses_old","directory":"/home/dev/api","version":"1.3.5","at":1794142820000,"model":"claude-sonnet-4-5","provider":"anthropic","input":100,"output":40,"reasoning":20,"cache_read":1000,"cache_write":50}"#;
-const COPILOT: &str = r#"{"kind":"usage","schema":1,"id":"msg_copilot","session":"ses_copilot","directory":"/home/dev/api","version":"1.5.0","at":1794143120000,"model":"claude-sonnet-4.5","provider":"github-copilot","input":200,"output":30,"reasoning":10,"cache_read":0,"cache_write":0}"#;
-const SUBAGENT: &str = r#"{"kind":"usage","schema":2,"id":"msg_sub","session":"ses_sub","parent":"ses_new","directory":"C:/work/app","version":"2.2.5","at":1794146480000,"model":"gpt-5.5","provider":"openai","input":150,"output":20,"reasoning":0,"cache_read":0,"cache_write":0}"#;
+const OLD_V1: &str = r#"{"kind":"usage","schema":1,"id":"msg_old","session":"ses_old","directory":"/home/dev/api","version":"1.3.5","at":1794142820000,"model":"claude-sonnet-4-5","provider":"anthropic","input":100,"output":60,"reasoning":20,"cache_read":1000,"cache_write":50,"completed":1}"#;
+const OLD_V2: &str = r#"{"kind":"usage","schema":2,"id":"msg_old","session":"ses_old","directory":"/home/dev/api","version":"1.3.5","at":1794142820000,"model":"claude-sonnet-4-5","provider":"anthropic","input":100,"output":40,"reasoning":20,"cache_read":1000,"cache_write":50,"completed":1}"#;
+const COPILOT: &str = r#"{"kind":"usage","schema":1,"id":"msg_copilot","session":"ses_copilot","directory":"/home/dev/api","version":"1.5.0","at":1794143120000,"model":"claude-sonnet-4.5","provider":"github-copilot","input":200,"output":30,"reasoning":10,"cache_read":0,"cache_write":0,"completed":1}"#;
+const SUBAGENT: &str = r#"{"kind":"usage","schema":2,"id":"msg_sub","session":"ses_sub","parent":"ses_new","directory":"C:/work/app","version":"2.2.5","at":1794146480000,"model":"gpt-5.5","provider":"openai","input":150,"output":20,"reasoning":0,"cache_read":0,"cache_write":0,"completed":1}"#;
 const TOOL_OK: &str =
     r#"{"kind":"tool","message":"msg_old","call":"call_a","name":"bash","status":"completed"}"#;
 const TOOL_FAILED: &str =
@@ -91,7 +91,7 @@ fn an_imported_message_counts_once_with_reasoning_inside_output_either_way() {
         panic!("{:?}", parsed.usage)
     };
     assert_eq!(usage.natural_key, "opencode:msg_old");
-    assert_eq!(usage.precedence, 2, "the newer copy");
+    assert_eq!(usage.precedence >> 53, 2, "the newer copy");
     assert_eq!(usage.tokens.output_total, Some(60));
     assert_eq!(usage.tokens.reasoning, Some(20));
     assert_eq!(usage.tokens.input_uncached, Some(100));
@@ -140,4 +140,36 @@ fn early_versions_raw_values_are_partial_and_bad_rows_are_counted() {
     assert_eq!(parsed.usage[0].accuracy.tokens, Accuracy::Partial);
     let kinds: Vec<&str> = parsed.issues.iter().map(|i| i.kind).collect();
     assert_eq!(kinds, ["invalid-record", "invalid-record"]);
+}
+
+#[test]
+fn a_reply_that_is_still_written_gives_way_to_its_completed_version() {
+    let zeros = COPILOT
+        .replace("\"input\":200", "\"input\":0")
+        .replace(
+            "\"output\":30,\"reasoning\":10",
+            "\"output\":0,\"reasoning\":0",
+        )
+        .replace("\"completed\":1", "\"completed\":0");
+    let parsed = parse(&[&zeros]);
+    assert_eq!((parsed.usage.len(), parsed.issues.len()), (0, 0));
+
+    let partly = COPILOT
+        .replace("\"output\":30", "\"output\":3")
+        .replace("\"completed\":1", "\"completed\":0");
+    let unfinished = parse(&[&partly]).usage.remove(0);
+    assert_eq!(unfinished.accuracy.tokens, Accuracy::Partial);
+    let finished = parse(&[COPILOT]).usage.remove(0);
+    assert_eq!(finished.accuracy.tokens, Accuracy::Exact);
+    assert_eq!(unfinished.occurred_at, finished.occurred_at);
+    assert!(finished.precedence > unfinished.precedence);
+}
+
+#[test]
+fn reasoning_above_output_is_counted_apart_in_sessions_of_any_version() {
+    // Created by 1.3.5, but the message was written by a version that counts it apart.
+    let continued = OLD_V1.replace("\"reasoning\":20", "\"reasoning\":90");
+    let usage = parse(&[&continued]).usage.remove(0);
+    assert_eq!(usage.tokens.output_total, Some(150));
+    assert_eq!(usage.tokens.reasoning, Some(90));
 }

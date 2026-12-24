@@ -89,7 +89,8 @@ pub struct WriteSummary {
 pub enum Deleted {
     /// Leave them out: they were found again by reading a file again.
     Skip,
-    /// Store them again: the user asked for them, by importing an export.
+    /// Store them again: the user asked for them, by importing an export. An export holds
+    /// whole conversations, so what an older parser made of the same ones goes.
     Restore,
 }
 
@@ -196,6 +197,9 @@ pub fn commit(
     }
     drop(statements);
     buckets.extend(apply_tool_outcomes(&transaction, tool_outcomes)?);
+    if deleted == Deleted::Restore {
+        buckets.extend(remove_outdated(&transaction, events)?);
+    }
     if let Some(checkpoint) = checkpoint {
         upsert_checkpoint(&transaction, checkpoint, now)?;
     }
@@ -320,6 +324,35 @@ fn apply_tool_outcomes(
             )
             .optional()?;
         buckets.extend(changed);
+    }
+    Ok(buckets)
+}
+
+/// Removes what an older parser stored for the sessions of `events` and the current one no
+/// longer produces, such as records under other keys. Those it does produce were just
+/// updated to its version. Returns the buckets of the removed events.
+fn remove_outdated(
+    transaction: &Transaction<'_>,
+    events: &[PricedEvent],
+) -> Result<BTreeSet<i64>, StoreError> {
+    let sessions: BTreeSet<_> = events
+        .iter()
+        .filter_map(|priced| {
+            let source = &priced.event.source;
+            let session = priced.event.context.session_key.as_deref()?;
+            Some((source.connector.as_str(), source.parser_version, session))
+        })
+        .collect();
+    let mut delete = transaction.prepare_cached(
+        "DELETE FROM usage_events WHERE connector_id = ?1 AND parser_version < ?2 \
+         AND session_id = (SELECT id FROM sessions WHERE key = ?3) RETURNING bucket_start",
+    )?;
+    let mut buckets = BTreeSet::new();
+    for (connector, version, session) in sessions {
+        let removed = delete.query_map(params![connector, version, session], |row| row.get(0))?;
+        for bucket in removed {
+            buckets.insert(bucket?);
+        }
     }
     Ok(buckets)
 }

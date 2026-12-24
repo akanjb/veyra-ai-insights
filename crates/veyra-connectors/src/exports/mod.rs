@@ -17,7 +17,7 @@ use veyra_domain::source::ConnectorDescriptor;
 pub use chatgpt::ChatGpt;
 
 /// Bump when reading changes; it records which rules produced an estimate.
-const PARSER_VERSION: u32 = 1;
+const PARSER_VERSION: u32 = 2;
 
 /// What chat exports report.
 const CAPABILITIES: Capabilities = Capabilities {

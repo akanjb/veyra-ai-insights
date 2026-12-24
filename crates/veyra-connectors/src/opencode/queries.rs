@@ -15,8 +15,8 @@ const USAGE_V2: DatabaseQuery = DatabaseQuery {
     tables: &["session_v2", "session_message"],
     sql: "SELECT 'usage' AS kind, 2 AS schema, m.id AS id, m.session_id AS session, \
           s.parent_id AS parent, s.directory AS directory, s.version AS version, \
-          COALESCE(json_extract(m.data, '$.time.completed'), \
-                   json_extract(m.data, '$.time.created'), m.time_created) AS at, \
+          COALESCE(json_extract(m.data, '$.time.created'), m.time_created) AS at, \
+          json_extract(m.data, '$.time.completed') IS NOT NULL AS completed, \
           json_extract(m.data, '$.model.id') AS model, \
           json_extract(m.data, '$.model.providerID') AS provider, \
           json_extract(m.data, '$.tokens.input') AS input, \
@@ -56,8 +56,8 @@ const USAGE_V1: DatabaseQuery = DatabaseQuery {
           s.parent_id AS parent, \
           COALESCE(s.directory, json_extract(m.data, '$.path.cwd')) AS directory, \
           s.version AS version, \
-          COALESCE(json_extract(m.data, '$.time.completed'), \
-                   json_extract(m.data, '$.time.created'), m.time_created) AS at, \
+          COALESCE(json_extract(m.data, '$.time.created'), m.time_created) AS at, \
+          json_extract(m.data, '$.time.completed') IS NOT NULL AS completed, \
           json_extract(m.data, '$.modelID') AS model, \
           json_extract(m.data, '$.providerID') AS provider, \
           json_extract(m.data, '$.tokens.input') AS input, \

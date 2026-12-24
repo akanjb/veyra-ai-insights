@@ -1,10 +1,12 @@
 //! Turns the lines of one rollout file into usage records, in file order.
 //!
-//! Two sources of usage, never mixed within a file:
-//! - `token_usage_record` lines (newer versions): the exact usage of each model response.
-//! - `token_count` running totals (older versions): usage is the increase between
-//!   consecutive totals. A total that goes down (Codex overwrote it after compacting or
-//!   exceeding the context window) starts a new baseline and adds nothing.
+//! Two sources of usage, never both for the same response:
+//! - `token_usage_record` lines (newer versions): the exact usage of each model response,
+//!   written before the running total that includes it.
+//! - `token_count` running totals (older versions), until the first such record: usage is
+//!   the increase between consecutive totals. A total that goes down (Codex overwrote it
+//!   after compacting or exceeding the context window) starts a new baseline, and counts
+//!   the response it was reported with.
 //!
 //! Forked threads copy their parent's lines first. Copied usage records carry the
 //! parent's thread id and are skipped; for older files, totals before the fork's first
@@ -34,27 +36,15 @@ pub struct Rollout {
     meta: SessionMeta,
     model: Option<String>,
     cwd: Option<String>,
-    /// Exact per-response records, with the tool calls made since the previous one.
-    records: Stream,
-    /// Increases of the running totals, with the tool calls made since the previous one.
-    increases: Stream,
+    usage: Vec<RawUsage>,
+    /// Tool calls made since the previous usage.
+    pending_calls: Vec<ToolCall>,
+    /// Whether this thread has exact records; from the first one on, only they count.
+    exact: bool,
     last_total: Option<TokenUsage>,
     /// False in a forked file until its first own turn starts.
     counting: bool,
     pub outcomes: Vec<ToolOutcome>,
-}
-
-#[derive(Debug, Default)]
-struct Stream {
-    usage: Vec<RawUsage>,
-    pending_calls: Vec<ToolCall>,
-}
-
-impl Stream {
-    fn push(&mut self, mut usage: RawUsage) {
-        usage.tool_calls = std::mem::take(&mut self.pending_calls);
-        self.usage.push(usage);
-    }
 }
 
 impl Rollout {
@@ -86,9 +76,7 @@ impl Rollout {
         ) else {
             return;
         };
-        let call = ToolCall { id, name };
-        self.records.pending_calls.push(call.clone());
-        self.increases.pending_calls.push(call);
+        self.pending_calls.push(ToolCall { id, name });
     }
 
     /// An exact per-response record. Records copied from a parent thread are skipped.
@@ -110,14 +98,17 @@ impl Rollout {
             Some(1),
             Accuracy::Exact,
         );
-        self.records.push(raw);
+        self.exact = true;
+        self.push(raw);
     }
 
     pub fn event(&mut self, at: UtcMillis, event: Event) {
         match event {
             Event::TokenCount { info } => {
-                if let Some(total) = info.and_then(|i| i.total_token_usage) {
-                    self.running_total(at, total);
+                if let Some(info) = info
+                    && let Some(total) = info.total_token_usage
+                {
+                    self.running_total(at, total, info.last_token_usage);
                 }
             }
             Event::TaskStarted {} | Event::TurnStarted {} => self.counting = true,
@@ -126,7 +117,18 @@ impl Rollout {
                 if let Some(result) = result {
                     self.outcomes.push(ToolOutcome {
                         tool_call_id: call_id,
-                        is_error: matches!(result, CallResult::Err(_)),
+                        is_error: match result {
+                            CallResult::Ok(reply) => reply.is_error == Some(true),
+                            CallResult::Err(_) => true,
+                        },
+                    });
+                }
+            }
+            Event::ExecCommandEnd { call_id, exit_code } => {
+                if let Some(code) = exit_code {
+                    self.outcomes.push(ToolOutcome {
+                        tool_call_id: call_id,
+                        is_error: code != 0,
                     });
                 }
             }
@@ -142,26 +144,31 @@ impl Rollout {
         }
     }
 
-    /// Usage of the whole file: exact records when the file has any, otherwise the
-    /// increases of the running totals.
     pub fn into_usage(self) -> Vec<RawUsage> {
-        if self.records.usage.is_empty() {
-            self.increases.usage
-        } else {
-            self.records.usage
-        }
+        self.usage
     }
 
-    fn running_total(&mut self, at: UtcMillis, total: TokenUsage) {
+    /// Adds usage with the tool calls made since the previous one.
+    fn push(&mut self, mut usage: RawUsage) {
+        usage.tool_calls = std::mem::take(&mut self.pending_calls);
+        self.usage.push(usage);
+    }
+
+    /// `last` is the usage of the latest response, as far as Codex knows it.
+    fn running_total(&mut self, at: UtcMillis, total: TokenUsage, last: Option<TokenUsage>) {
         let previous = self.last_total.replace(total);
         let increase = match previous {
             None => Some(total),
             Some(previous) if previous == total => None,
-            Some(previous) => difference(&total, &previous),
+            Some(previous) => difference(&total, &previous).or(last),
         };
-        let Some(increase) = increase.filter(|_| self.counting) else {
+        let Some(increase) = increase.filter(|_| self.counting && !self.exact) else {
             return;
         };
+        // An overwritten total has no response behind it, only a context size.
+        if increase.input_tokens == 0 && increase.output_tokens == 0 {
+            return;
+        }
         // The running total identifies the increase, whichever copy of the file
         // (live, archived or compressed) it is read from.
         let key = format!(
@@ -170,7 +177,7 @@ impl Rollout {
         );
         // One increase may span several responses (retries), so requests are partial.
         let raw = self.raw(key, at, increase, Some(1), Accuracy::Partial);
-        self.increases.push(raw);
+        self.push(raw);
     }
 
     fn raw(

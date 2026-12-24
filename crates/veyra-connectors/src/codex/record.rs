@@ -79,6 +79,10 @@ pub enum Event {
         call_id: String,
         result: Option<CallResult>,
     },
+    ExecCommandEnd {
+        call_id: String,
+        exit_code: Option<i64>,
+    },
     PatchApplyEnd {
         call_id: String,
         success: Option<bool>,
@@ -90,6 +94,7 @@ pub enum Event {
 #[derive(Debug, Deserialize)]
 pub struct TokenInfo {
     pub total_token_usage: Option<TokenUsage>,
+    pub last_token_usage: Option<TokenUsage>,
 }
 
 /// A finished tool item (newer versions): command executions and MCP tool calls.
@@ -101,11 +106,19 @@ pub struct CompletedItem {
     pub status: Option<String>,
 }
 
-/// Whether an MCP call succeeded; its content is skipped unread.
+/// How an MCP call ended: with the server's reply, or with none.
 #[derive(Debug, Deserialize)]
 pub enum CallResult {
-    Ok(IgnoredAny),
+    Ok(CallReply),
     Err(IgnoredAny),
+}
+
+/// An MCP server's reply, which can say that the tool failed. Its content is skipped
+/// unread.
+#[derive(Debug, Deserialize)]
+pub struct CallReply {
+    #[serde(rename = "isError", alias = "is_error")]
+    pub is_error: Option<bool>,
 }
 
 /// `response_item`: only tool calls are read, and only their names and ids.

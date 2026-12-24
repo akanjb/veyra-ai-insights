@@ -22,11 +22,11 @@ Constraints:
    - The domain defines `ExportImporter`, one per app in `veyra-connectors::exports`, and `ArchiveImport`, the ingest service.
    - Each importer returns `Ok(None)` for a file that is not its export, so the first importer that recognises a file reads it.
    - The archive is opened in place. Its top-level JSON array is streamed one conversation at a time as a raw value, so memory is bounded by the largest conversation, not by the export.
-3. **ChatGPT first.** Every assistant message becomes one record:
-   - output: the message's own text; reasoning summaries count as reasoning;
-   - input: the text of every message above it in the conversation tree, capped at 128,000 tokens;
+3. **ChatGPT first.** Every model turn, a chain of consecutive assistant messages, becomes one record:
+   - output: the text of its messages; thoughts and recaps count as reasoning;
+   - input: the text of every message above the turn in the conversation tree, capped at 128,000 tokens;
    - model: the message's `model_slug`, else the conversation's default;
-   - natural key `chatgpt:{conversation}:{message}`, session `chatgpt:{conversation}`, interface Browser.
+   - natural key `chatgpt:{conversation}:{first message}`, session `chatgpt:{conversation}`, interface Browser.
 
    Text is read only to be measured and is dropped with its conversation.
 4. **Estimated tokens.**

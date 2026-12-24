@@ -16,7 +16,11 @@ const CRASHED: &str = "session-state/s-crash/events.jsonl";
 
 fn parse(relative: &str) -> ParsedRecords {
     let root = copilot_home();
-    let data = std::fs::read(root.join(relative)).unwrap();
+    parse_data(relative, &std::fs::read(root.join(relative)).unwrap())
+}
+
+fn parse_data(relative: &str, data: &[u8]) -> ParsedRecords {
+    let root = copilot_home();
     CopilotCli::new().parse(
         &FileContext {
             root: &root,
@@ -24,7 +28,7 @@ fn parse(relative: &str) -> ParsedRecords {
             base_offset: 0,
             side_files: &[],
         },
-        &data,
+        data,
     )
 }
 
@@ -125,4 +129,45 @@ fn a_session_that_never_ended_has_no_usage() {
     let parsed = parse(CRASHED);
     assert_eq!(parsed.usage, []);
     assert_eq!(parsed.issues, []);
+}
+
+/// An old version's summaries cover one run each. A new version's cover the whole session,
+/// so after an update the first one repeats what the old ones said.
+#[test]
+fn a_session_resumed_by_a_newer_version_counts_no_run_twice() {
+    let shutdown = |id: &str, requests: u64, input: u64, output: u64| {
+        format!(
+            r#"{{"id":"{id}","timestamp":"2026-11-08T10:00:00Z","type":"session.shutdown","data":{{"modelMetrics":{{"gpt-5.5":{{"requests":{{"count":{requests}}},"usage":{{"inputTokens":{input},"outputTokens":{output}}}}}}}}}}}"#
+        )
+    };
+    let log = [
+        r#"{"id":"1","type":"session.start","data":{"sessionId":"s","copilotVersion":"0.0.430"}}"#
+            .to_owned(),
+        shutdown("2", 2, 1_000, 100),
+        shutdown("3", 1, 500, 50),
+        r#"{"id":"4","type":"session.resume","data":{"copilotVersion":"1.0.100"}}"#.to_owned(),
+        shutdown("5", 4, 1_700, 170),
+        shutdown("6", 5, 2_000, 200),
+    ]
+    .join("\n");
+    let parsed = parse_data("session-state/s/events.jsonl", log.as_bytes());
+    let runs: Vec<_> = parsed
+        .usage
+        .iter()
+        .map(|u| {
+            (
+                u.tokens.total().unwrap(),
+                u.tool_version.as_deref().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        runs,
+        [
+            (1_100, "0.0.430"),
+            (550, "0.0.430"),
+            (220, "1.0.100"),
+            (330, "1.0.100")
+        ]
+    );
 }

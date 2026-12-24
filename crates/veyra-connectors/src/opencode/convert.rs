@@ -21,6 +21,11 @@ use crate::shared::BestByKey;
 /// Providers that route requests to model vendors; the vendor comes from the model.
 const GATEWAYS: [&str; 3] = ["github-copilot", "openrouter", "opencode"];
 
+/// The part of a record's precedence that says its reply is complete. Above it is the
+/// schema, so the newer copy of an imported message wins; below it the total tokens, so a
+/// later look at an unfinished reply does.
+const COMPLETED: i64 = 1 << 52;
+
 /// One query row; `kind` says which.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
@@ -33,7 +38,10 @@ pub struct Row {
     pub parent: Option<String>,
     pub directory: Option<String>,
     pub version: Option<String>,
+    /// When the message was started, which stays the same while it is being written.
     pub at: Option<i64>,
+    /// 1 once the reply is complete.
+    pub completed: u8,
     pub model: Option<String>,
     pub provider: Option<String>,
     pub input: Option<u64>,
@@ -61,7 +69,16 @@ impl Rows {
     /// Adds a row; `false` when it is not usable.
     pub fn add(&mut self, row: Row) -> bool {
         match row.kind.as_str() {
-            "usage" => usage(row).map(|u| self.usage.push(u)).is_some(),
+            "usage" => {
+                let Some(usage) = usage(row) else {
+                    return false;
+                };
+                // A reply is stored with zero tokens before it is complete.
+                if usage.precedence & COMPLETED != 0 || usage.tokens.total() != Some(0) {
+                    self.usage.push(usage);
+                }
+                true
+            }
             "tool" => self.tool(row),
             _ => false,
         }
@@ -119,11 +136,19 @@ fn usage(row: Row) -> Option<RawUsage> {
     let id = row.id?;
     let session = row.session?;
     let created_by = version(row.version.as_deref());
-    // The 2.0 tables and 1.4 or later count reasoning apart from output.
-    let reasoning_apart = row.schema >= 2 || created_by >= (1, 4, 0);
-    let raw_values = row.schema < 2 && created_by < (1, 0, 100);
     let output = row.output.unwrap_or(0);
     let reasoning = row.reasoning.unwrap_or(0);
+    // The 2.0 tables and 1.4 or later count reasoning apart from output. The version is the
+    // one that created the session, which a later one may have continued: more reasoning
+    // than output can only be counted apart.
+    let reasoning_apart = row.schema >= 2 || created_by >= (1, 4, 0) || reasoning > output;
+    let raw_values = row.schema < 2 && created_by < (1, 0, 100);
+    let completed = row.completed != 0;
+    let measured = if raw_values || !completed {
+        Accuracy::Partial
+    } else {
+        Accuracy::Exact
+    };
     let tokens = TokenCounts {
         input_uncached: row.input,
         cache_read: row.cache_read,
@@ -147,8 +172,11 @@ fn usage(row: Row) -> Option<RawUsage> {
         .map(str::to_owned);
     Some(RawUsage {
         natural_key: format!("opencode:{id}"),
-        // The newer copy of an imported message wins.
-        precedence: i64::from(row.schema),
+        precedence: (i64::from(row.schema) << 53)
+            | if completed { COMPLETED } else { 0 }
+            | i64::try_from(tokens.total().unwrap_or(0))
+                .unwrap_or(i64::MAX)
+                .min(COMPLETED - 1),
         occurred_at: UtcMillis(row.at?),
         model: row.model,
         provider: if gateway.is_some() {
@@ -170,17 +198,13 @@ fn usage(row: Row) -> Option<RawUsage> {
         cwd: row.directory,
         tool_version: row.version,
         accuracy: AccuracyMap {
-            tokens: if raw_values {
-                Accuracy::Partial
-            } else {
+            tokens: measured,
+            cache: measured,
+            reasoning: if completed {
                 Accuracy::Exact
-            },
-            cache: if raw_values {
-                Accuracy::Partial
             } else {
-                Accuracy::Exact
+                Accuracy::Partial
             },
-            reasoning: Accuracy::Exact,
             requests: Accuracy::Exact,
             // Veyra prices tokens itself; OpenCode's own cost is an estimate too.
             cost: Accuracy::Estimated,

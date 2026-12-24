@@ -16,8 +16,11 @@ pub struct Exchange<'a> {
     pub path: &'a str,
     /// The provider's request id response header, when it sends one.
     pub request_id: Option<&'a str>,
-    /// When the response finished.
+    /// When the response ended.
     pub at: UtcMillis,
+    /// Whether it arrived in full. The provider charges for a response that was cut off,
+    /// but may not have said yet for how much.
+    pub complete: bool,
     /// A unique id for the key of a response that names none.
     pub fallback_id: &'a str,
 }
@@ -27,7 +30,7 @@ pub struct Exchange<'a> {
 pub trait UsageScan: Send {
     /// Reads the next chunk of the body, in order.
     fn feed(&mut self, chunk: &[u8]);
-    /// The usage of the finished response, if it reported any or named itself.
+    /// The usage of the ended response, if it reported any or named itself.
     fn finish(self: Box<Self>, exchange: &Exchange<'_>) -> Option<RawUsage>;
 }
 
