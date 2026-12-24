@@ -17,7 +17,6 @@ In May 2026, 84 malicious versions of 42 `@tanstack/*` packages were published a
 6. **Admission review.** Every new dependency goes through the admission checklist in `CONTRIBUTING.md`.
 
 **Recorded exceptions:**
-- `GHSA-g3hv-75wg-m249` (minimatch DoS, moderate). Present only in dev-time lint tooling, where the glob patterns come from our own configuration, and not shipped. Ignored in `pnpm-workspace.yaml` until ESLint and typescript-eslint depend on minimatch ≥ 11.0.1.
 - `RUSTSEC-2024-0370` (`proc-macro-error` unmaintained; not a vulnerability). A build-time macro dependency of Tauri's Linux GTK3 bindings (`glib-macros` 0.18). Ignored in `deny.toml` until Tauri moves off gtk-rs 0.18.
 
 ## Alternatives considered
