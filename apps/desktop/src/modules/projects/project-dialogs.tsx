@@ -89,7 +89,7 @@ export function MergeDialog({
           >
             {targets.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.label}
+                {`${t.label} (${t.path})`}
               </option>
             ))}
           </select>

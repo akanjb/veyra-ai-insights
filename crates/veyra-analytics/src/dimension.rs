@@ -31,7 +31,7 @@ impl Dimension {
 pub type DimensionValue = Option<String>;
 
 /// Restricts a query to the listed values per dimension. A dimension with no entry is
-/// unrestricted.
+/// unrestricted; one restricted to no value matches nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Filters {
     values: BTreeMap<Dimension, BTreeSet<DimensionValue>>,

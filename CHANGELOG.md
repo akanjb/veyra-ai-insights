@@ -5,6 +5,14 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 ## [Unreleased]
 
 ### Added
+- **A way out when the database cannot be opened.** The window says why, and offers to restore a backup or to start with an empty database; the unusable file is kept under another name. It also tells when another copy of Veyra is already running, which no longer opens the same database twice.
+- **A problem log.** `logs/veyra.log` in the app-data folder holds Veyra's own messages, at most about 2 MB of them, without file names, projects or usage. "Copy diagnostics" on the Storage page copies the version, the system and the latest lines for a problem report.
+- **Recent changes** on the Storage page: turning sources, the receiver and the proxy on or off, billing and project changes, exports, imports, restores and deletions are recorded in the audit log and shown there.
+- **Current model prices.** The registry covers the current Claude, GPT and Gemini models with prices checked on 2026-12-24, including announced changes that take effect later.
+- **Stored usage is priced again when prices change.** After an update brings new prices or models, Veyra re-prices the stored events once at start. A model that was unknown gets its name and price. The catalogue version now follows the content of the registry files, so no change can go unnoticed.
+- **Rankings follow the chosen measure.** The Overview and project rankings are ordered by tokens, cost or requests as selected, over all groups rather than among the ones that lead by tokens.
+- The deletion picker lists every application with stored usage, including those recorded by the receiver, the capture proxy or an import.
+- Pages keep showing the previous result, dimmed, while a changed filter loads, and say so to assistive technology. Clicks are ignored meanwhile.
 - **ChatGPT data export import** (ADR-040). A card on the Sources page and command `import_export`: choose the archive ChatGPT emails, or its `conversations.json`, and each assistant reply is recorded once as an Estimated usage record with its time and model.
   - Input is the text above each reply, capped at 128,000 tokens; output is the reply itself. Tokens are estimated from character counts.
   - The archive is streamed one conversation at a time. Text is read only to be measured and is never stored. Importing again adds only new replies.
@@ -107,6 +115,69 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
   - Commands `list_sources`, `set_source_enabled` and `request_rescan`, and a typed `data-changed` event, generated into the TypeScript contracts.
   - Synthetic fixtures with canary markers; end-to-end, share-mode and concurrent-writer tests; an ingest throughput budget in the `Performance` workflow.
   - Connector documentation and ADR-023.
+- **Data core (M1).**
+  - Domain model: events, canonical tokens, accuracy classes, integer money and non-addable cost kinds.
+  - Pricing engine with effective dates, prompt tiers, service tiers and recorded assumptions.
+  - Registry of providers and models, and price catalogue 2026-11-08.1 (Anthropic, OpenAI, Google), verified on the official pages.
+  - Metric registry and time-zone-aware analytics engine with comparisons and top-N.
+  - SQLite store with idempotent writes, three rollup levels, re-pricing and backups.
+  - Synthetic performance tool and a `Performance` CI workflow.
+- **Foundations (M0).**
+  - Monorepo: pnpm workspaces and a Cargo workspace.
+  - Tauri 2 shell with a capability-restricted IPC and a strict CSP.
+  - A command catalogue that generates the Tauri handlers, the permission allow-list and the TypeScript contracts.
+  - Dashboard placeholder showing application info.
+  - Lint, format, type and test tooling, including the module-boundary rule.
+  - CI and security workflows.
+  - Architecture decision records 0001–0020.
+
+### Fixed
+- **Comparisons and reports.**
+  - The previous period has as many local days as the chosen one, also when the clocks changed in between.
+  - Without a comparison, the Cost page leaves the running total of the previous period and the change waterfall out.
+  - Reports state the filters they were made with, in the file name, in JSON and in the audit log. Text that a spreadsheet would read as a formula stays text in more disguises.
+  - Subscriptions and charges in other currencies are listed as not converted, without an amount in US dollars.
+  - A saved report replaces an existing file only once it is complete.
+- **Pages.** An address with an unknown or merged project or session leads to the right page or to a not-found page. The dashboard reconnects to live updates after a failure, reloads at most every five seconds while usage streams in, and says what went wrong in one sentence. Small negative amounts no longer read as $0.00.
+- **Source files.** A file that comes back unchanged is no longer listed as missing. A file above 256 MiB is reported once instead of being read again with every scan. A file that could not be opened for a moment is no longer read again from the start. Default folders that are links are found.
+- **Tool calls** that arrive after their request update the open page. A negative or fractional count in an OpenCode database is corrected and marked Partial instead of losing the reply.
+- **Imports** that stop part-way say how many replies were stored, and are recorded in the audit log.
+- **Backups** no longer make other writes wait, and the first daily one is taken a minute after start instead of ten. A backup is not reported as failed when only an old one could not be deleted.
+- **Codex sessions continued by a newer version** count the part from before the update too, and a response is no longer lost when Codex overwrites its running total. Tool calls that failed inside a successful reply count as failed.
+- **Copilot sessions resumed by another version** use the rules of the version that wrote each summary, so no run is counted twice.
+- **OpenCode replies that are still being written** are marked Partial and replaced once complete. Their time no longer moves between two readings, and reasoning is no longer left out in old sessions that a newer version continued.
+- **ChatGPT export.** A model turn made of thoughts, a recap and the answer counts as one request instead of three, whose input was counted each time. One conversation of an unknown shape no longer makes the whole export unrecognised. Importing again replaces the earlier records.
+- **Capture proxy.** Responses that are cut off are recorded with the usage reported so far, marked Partial. Tokens written to the cache by OpenAI models are priced as such. Usage is also read from responses above 16 MiB.
+- Backups taken before deletions are kept apart from the daily ones (the newest three), so deleting several times no longer pushes out the backups that hold the deleted usage.
+- A deletion and its entry in the audit log are written together, and the audit log continues across a restore.
+- A restore that cannot be completed puts the files back instead of leaving no database.
+- Turning a source off takes effect at once, also while it is being read.
+- The last line of a log that is still being written is read when it is complete, also in logs that are read as a whole.
+- One damaged source or an unexpected error in a reader no longer stops the reading of the others.
+- Files that a tool writes beside its logs no longer cause scans. A folder that appears later is watched from then on.
+- Scans that found nothing are no longer recorded, and records of older ones are deleted after 30 days; they made the database grow by themselves.
+- A slow or interrupted request can no longer block the OpenTelemetry receiver, and a panic in a request no longer uses up the proxy's capacity.
+- The window stays usable while a large database is opened, updated or restored.
+- **Numbers.**
+  - Cost per request and per million output tokens divide by the usage that has a price, not by all usage.
+  - Usage without any price is shown as "no price" everywhere, never as $0.
+  - Cache tokens of a model without a published cache rate are priced at the input rate, and listed as an assumption.
+  - The month forecast includes the rest of today.
+  - A budget for one project appears only where its usage is shown.
+  - Implausible token counts and amounts in a source are reported as issues instead of overflowing totals. One bad record no longer stops the sources after it from being read.
+- **Projects.**
+  - A project is the folder a session was started in, not the sub-folder an agent was working in, and a worktree of Claude Code counts as its repository. Windows, WSL and Git Bash spellings of a folder are one project.
+  - Every page uses the same label, with parent folders only where two projects would look alike. Exports without paths no longer reveal a parent folder.
+- **Deleting stored usage.** Deleted usage stays deleted when a source file changes or is read again. Exactly the events that were counted and confirmed are deleted, or none. The count always belongs to the scope on screen.
+- **Layout and charts.** The page scrolls in one place, wide tables scroll inside their card, and nothing overflows at the smallest window. The window never opens larger than the screen. Axis labels no longer overlap, the waterfall has readable steps, series hidden in a legend stay hidden, and text on shaded cells always has enough contrast.
+- **Filters and navigation.** Changing a filter returns to the first page of a list, page-specific settings no longer leak into other pages, and unknown addresses show a not-found page. The theme button changes the theme on screen.
+
+### Security
+- The short-lived copies of other applications' databases are written to Veyra's own private folder instead of the shared temporary folder, and what a crash left is deleted at the next start.
+- On macOS and Linux only the user can enter Veyra's data folder.
+- Dependencies are updated past the known advisories of the previous versions, and Dependabot proposes updates weekly. CI also checks licences and advisories on a schedule.
+- The receiver and the proxy also refuse requests a browser marks as its own, and the proxy never forwards cookies.
+- A damaged or hostile export can no longer use up the memory: one conversation may take 256 MiB at most.
 
 ### Changed
 - **Licence** (ADR-035). Veyra is now published under the Veyra Source-Available License 1.0 instead of Apache-2.0 OR MIT. Anyone may read the code and build and run unmodified Veyra; selling, redistribution, modified copies, clones and rebranding need written permission. Contributions assign their rights to the author.
@@ -145,28 +216,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
   - Migration 0003: dropped the unused cost catalogue-version index, and keyed tool calls by their tool-use id (WITHOUT ROWID).
 - **Performance budget.** The CI ingest budget is ≥ 35,000 events/s, best of three runs, about 15% below the slowest best-of-three result measured (41,400), matching runner variance. GitHub-hosted runners measure 39,000–49,000 events/s per attempt (best of three 41,400–48,900); developer machines measure 50,000–60,000.
 - **Supply chain.** `cargo-deny` accepts the permissive ISC licence (used by the Linux file-watcher backend).
-
-### Added
-- **Data core (M1).**
-  - Domain model: events, canonical tokens, accuracy classes, integer money and non-addable cost kinds.
-  - Pricing engine with effective dates, prompt tiers, service tiers and recorded assumptions.
-  - Registry of providers and models, and price catalogue 2026-11-08.1 (Anthropic, OpenAI, Google), verified on the official pages.
-  - Metric registry and time-zone-aware analytics engine with comparisons and top-N.
-  - SQLite store with idempotent writes, three rollup levels, re-pricing and backups.
-  - Synthetic performance tool and a `Performance` CI workflow.
-
-### Changed
 - **CI scope while the repository is private (ADR-021).**
   - macOS builds run only on manual dispatch.
   - CodeQL and dependency review are disabled until the repository is public.
 - **README.** Credits the author.
-
-### Added
-- **Foundations (M0).**
-  - Monorepo: pnpm workspaces and a Cargo workspace.
-  - Tauri 2 shell with a capability-restricted IPC and a strict CSP.
-  - A command catalogue that generates the Tauri handlers, the permission allow-list and the TypeScript contracts.
-  - Dashboard placeholder showing application info.
-  - Lint, format, type and test tooling, including the module-boundary rule.
-  - CI and security workflows.
-  - Architecture decision records 0001–0020.

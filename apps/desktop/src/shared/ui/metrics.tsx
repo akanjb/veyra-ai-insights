@@ -61,6 +61,13 @@ export function Sparkline({
   );
 }
 
+/**
+ * A tile's share of the KPI strip: two or three in a row below 1280 px, where the hero has
+ * a row of its own and the last row is always filled; all in one row above.
+ */
+export const tileWidth = (hero: boolean) =>
+  hero ? "basis-full xl:grow-2 xl:basis-0" : "grow basis-2/5 md:basis-[30%] xl:basis-0";
+
 interface KpiTileProps {
   label: string;
   kpi: Kpi;
@@ -86,7 +93,7 @@ export function KpiTile({
     <div
       className={cn(
         "flex min-w-0 flex-col gap-1 rounded-card border border-border bg-surface p-4",
-        hero && "col-span-2 md:col-span-3 xl:col-span-1",
+        tileWidth(hero),
       )}
     >
       <Tip content={kpi.definition}>

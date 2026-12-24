@@ -1,23 +1,24 @@
-import type { SessionDetail, TimelineEvent } from "@veyra/contracts";
-import { Link, useParams } from "@tanstack/react-router";
+import type { ProjectRef, SessionDetail, TimelineEvent } from "@veyra/contracts";
+import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 
 import { useCommand } from "@/shared/api";
 import { DataTable, Timeline, useChartTheme, type Column } from "@/shared/charts";
 import { useFilters } from "@/shared/filters";
-import { MEASURE, fmt } from "@/shared/format";
+import { MEASURE, MISSING, fmt } from "@/shared/format";
 import {
   AccuracyBadge,
   Card,
   ChartCard,
   EmptyState,
   ErrorState,
+  NotFound,
   Skeleton,
   Stat,
 } from "@/shared/ui";
 
 import { SUBAGENT_COLUMNS } from "./session-columns";
-import { useOpenSession } from "@/shared/links";
+import { useOpenSession, useRecordId } from "@/shared/links";
 import { modelNames, timelinePoints, toolCounts, type ToolCount } from "./session-model";
 
 const EVENT_COLUMNS: readonly Column<TimelineEvent>[] = [
@@ -54,6 +55,21 @@ function Breadcrumb({ sessionKey }: { sessionKey: string }) {
   );
 }
 
+/** The session's project, linked to its page. */
+function ProjectLink({ project }: { project: ProjectRef | null }) {
+  if (project === null) return MISSING;
+  return (
+    <Link
+      to="/projects/$projectId"
+      params={{ projectId: String(project.id) }}
+      title={project.path}
+      className="break-words underline-offset-4 hover:underline"
+    >
+      {project.label}
+    </Link>
+  );
+}
+
 function Summary({ detail }: { detail: SessionDetail }) {
   const s = detail.session;
   const active = (
@@ -63,14 +79,14 @@ function Summary({ detail }: { detail: SessionDetail }) {
   );
   return (
     <Card title="Session" accuracy={s.accuracy}>
-      <dl className="grid grid-cols-2 gap-4 md:grid-cols-4 xl:grid-cols-8">
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-4">
         <Stat label="Started" value={fmt.dateTime(s.startedAt)} />
         <Stat label="Duration" value={fmt.duration(s.endedAt - s.startedAt)} />
         <Stat label="Active time" value={active} />
         <Stat label="Requests" value={fmt.integer(s.measures.requests)} />
         <Stat label="Tokens" value={MEASURE.tokens.exact(s.measures.tokens)} />
         <Stat label="Cost" value={MEASURE.cost.exact(s.measures.costNanoUsd)} />
-        <Stat label="Project" value={s.project === null ? "—" : fmt.basename(s.project)} />
+        <Stat label="Project" value={<ProjectLink project={s.project} />} />
         <Stat label="Models" value={modelNames(s.models)} />
       </dl>
     </Card>
@@ -148,9 +164,12 @@ function Subagents({ detail }: { detail: SessionDetail }) {
 
 /** One session: totals, the request timeline, tools and subagents (no content, ever). */
 export function SessionDetailPage() {
-  const params: Record<string, string | undefined> = useParams({ strict: false });
-  const id = Number(params["sessionId"]);
-  const detail = useCommand("get_session", { id }, { enabled: Number.isInteger(id) });
+  const id = useRecordId("sessionId");
+  return id === null ? <NotFound what="session" /> : <SessionDetails id={id} />;
+}
+
+function SessionDetails({ id }: { id: number }) {
+  const detail = useCommand("get_session", { id });
   if (detail.isPending) return <Skeleton className="h-96" />;
   if (detail.isError)
     return <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />;

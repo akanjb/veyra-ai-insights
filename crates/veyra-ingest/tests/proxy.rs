@@ -16,6 +16,7 @@ use veyra_analytics::dimension::Filters;
 use veyra_analytics::port::{BaseSumsQuery, BaseSumsReader};
 use veyra_analytics::sums::BaseSums;
 use veyra_connectors::capture::{Route, routes};
+use veyra_domain::accuracy::Accuracy;
 use veyra_domain::capture::{CaptureProxy, CaptureRoute, UsageScan};
 use veyra_domain::source::ConnectorDescriptor;
 use veyra_domain::time::UtcMillis;
@@ -273,6 +274,25 @@ fn relays_other_requests_without_recording_them() {
 }
 
 #[test]
+fn an_answer_without_a_body_gets_none_and_cookies_stay_here() {
+    let head_only = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\n";
+    let (upstream, seen, _provider) = provider(head_only.to_owned());
+    let fixture = Fixture::new(upstream);
+    let port = fixture.port();
+    let (code, body) = fixture.send(
+        &format!(
+            "HEAD /openai/v1/models HTTP/1.1\r\nHost: localhost:{port}\r\nCookie: session=VEYRA-CANARY"
+        ),
+        "",
+    );
+    assert_eq!((code, body.as_str()), (200, ""));
+    assert_eq!(fixture.proxy.status().failure, None);
+    let seen = seen.lock().unwrap();
+    assert!(seen[0].0.starts_with("HEAD "));
+    assert!(seen[0].1.iter().all(|(name, _)| name != "cookie"));
+}
+
+#[test]
 fn provider_errors_are_relayed_and_record_nothing() {
     let error = r#"{"type":"error","error":{"type":"authentication_error"}}"#;
     let (upstream, _seen, _provider) = provider(reply(
@@ -299,6 +319,9 @@ fn refuses_web_pages_other_hosts_and_unknown_providers() {
             .0,
         403
     );
+    // Sent by a browser, also where it leaves out the origin.
+    let embedded = fixture.post("/anthropic/v1/messages", "Sec-Fetch-Site: cross-site\r\n");
+    assert_eq!(embedded.0, 403);
     let (code, _) = fixture.send(
         &format!("POST /anthropic/v1/messages HTTP/1.1\r\nHost: attacker.example:{port}"),
         "{}",
@@ -310,10 +333,8 @@ fn refuses_web_pages_other_hosts_and_unknown_providers() {
 
 #[test]
 fn reports_a_provider_that_cannot_be_reached() {
-    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = closed.local_addr().unwrap().port();
-    drop(closed);
-    let fixture = Fixture::new(port);
+    // Nothing listens on port 1. A port that was just freed could be given to another test.
+    let fixture = Fixture::new(1);
     assert_eq!(fixture.post("/openai/v1/chat/completions", "").0, 502);
     assert_eq!(
         fixture.proxy.status().failure.as_deref(),
@@ -329,4 +350,36 @@ fn stops_listening_when_turned_off() {
     fixture.proxy.set_enabled(false);
     assert!(!fixture.proxy.status().listening);
     assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+}
+
+#[test]
+fn a_response_that_is_cut_off_still_records_what_it_reported() {
+    let (start, _) = STREAM.split_once("event: message_delta").unwrap();
+    // The provider announces more than it sends before the connection ends.
+    let response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nrequest-id: req_cut\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n{start}",
+        STREAM.len()
+    );
+    let (upstream, _seen, _provider) = provider(response);
+    let fixture = Fixture::new(upstream);
+    let mut client = TcpStream::connect(("127.0.0.1", fixture.port())).unwrap();
+    write!(
+        client,
+        "POST /anthropic/v1/messages HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: 2\r\n\r\n{{}}",
+        fixture.port()
+    )
+    .unwrap();
+    client.read_to_end(&mut Vec::new()).unwrap();
+
+    let totals = fixture.totals();
+    assert_eq!(totals.events, 1);
+    assert_eq!(totals.tokens.cache_read, Some(3_000));
+    assert_eq!(totals.tokens_with_accuracy(Accuracy::Partial), 3_013);
+    let status = fixture.proxy.status();
+    assert_eq!((status.relayed, status.records), (0, 1));
+    assert_eq!(
+        status.failure.as_deref(),
+        Some("the provider's response was cut off")
+    );
 }

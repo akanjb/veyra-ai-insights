@@ -48,6 +48,7 @@ composition: Array<CostMix>,
  */
 rates: Array<RateRow>, 
 /**
- * Change from the previous period of the same length, by model and by project.
+ * Change from the previous period of the same length, by model and by project; empty
+ * when the scope compares with nothing.
  */
 waterfalls: Array<Waterfall>, definitions: CostDefinitions, };

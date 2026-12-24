@@ -3,7 +3,7 @@
 use veyra_domain::money::NanoUsd;
 
 use super::{METRICS, MetricId, MetricValue, delta};
-use crate::sums::BaseSums;
+use crate::sums::{BaseSums, CostSums};
 
 /// 2 events, 4 requests; input 1 000 uncached + 3 000 cache read + 500 short + 500 long
 /// writes; 600 output of which 100 reasoning; $0.05 total; saving $0.02; overhead $0.004.
@@ -12,6 +12,8 @@ fn sample() -> BaseSums {
         events: 2,
         requests: Some(4),
         tokens_priced: 5_000,
+        requests_priced: Some(4),
+        output_priced: Some(600),
         ..BaseSums::default()
     };
     s.tokens.input_uncached = Some(1_000);
@@ -142,4 +144,36 @@ fn deltas_handle_zero_baselines() {
     let from_zero = delta(Some(MetricValue::Count(5)), Some(MetricValue::Count(0))).unwrap();
     assert_eq!(from_zero.relative, None);
     assert_eq!(delta(None, Some(MetricValue::Count(1))), None);
+}
+
+#[test]
+fn unit_costs_leave_out_requests_without_a_price() {
+    // Another 4 requests and 600 output tokens of a model with no published price.
+    let mut s = sample();
+    let mut unpriced = sample();
+    unpriced.cost = CostSums::default();
+    unpriced.tokens_priced = 0;
+    unpriced.requests_priced = None;
+    unpriced.output_priced = None;
+    s.merge(&unpriced);
+    for metric in [
+        MetricId::CostPerRequest,
+        MetricId::CostPerMillionOutputTokens,
+    ] {
+        assert_eq!(value(metric, &s), value(metric, &sample()), "{metric:?}");
+    }
+}
+
+#[test]
+fn a_cost_that_is_not_known_is_not_zero() {
+    let mut s = sample();
+    s.cost = CostSums::default();
+    s.tokens_priced = 0;
+    assert_eq!(value(MetricId::ApiEquivalentCost, &s), None);
+    // No usage at all costs nothing.
+    let none = BaseSums::default();
+    assert_eq!(
+        value(MetricId::ApiEquivalentCost, &none),
+        Some(MetricValue::Money(NanoUsd::ZERO))
+    );
 }

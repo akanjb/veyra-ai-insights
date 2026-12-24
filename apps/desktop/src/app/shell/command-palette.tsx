@@ -15,14 +15,24 @@ export function matchActions(actions: readonly Action[], query: string): Action[
 }
 
 /** Search state and keyboard handling of the palette. */
-function usePalette(actions: readonly Action[], close: () => void) {
+function usePalette(actions: readonly Action[], setOpen: (open: boolean) => void) {
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  const [chosen, setActive] = useState(0);
   const matches = matchActions(actions, query);
+  // The actions can change while the palette is open, leaving the chosen row out of range.
+  const active = Math.min(chosen, Math.max(matches.length - 1, 0));
+  const search = (value: string) => {
+    setQuery(value);
+    setActive(0);
+  };
+  /** Every way of opening or closing starts the next search afresh. */
+  const onOpenChange = (open: boolean) => {
+    search("");
+    setOpen(open);
+  };
   const run = (action: Action | undefined) => {
     if (action === undefined) return;
-    close();
-    setQuery("");
+    onOpenChange(false);
     action.run();
   };
   const onKeyDown = (event: KeyboardEvent) => {
@@ -30,13 +40,9 @@ function usePalette(actions: readonly Action[], close: () => void) {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
     const step = event.key === "ArrowDown" ? 1 : -1;
-    setActive((i) => (i + step + matches.length) % Math.max(matches.length, 1));
+    setActive((active + step + matches.length) % Math.max(matches.length, 1));
   };
-  const search = (value: string) => {
-    setQuery(value);
-    setActive(0);
-  };
-  return { query, search, active, setActive, matches, run, onKeyDown };
+  return { query, search, active, setActive, matches, run, onKeyDown, onOpenChange };
 }
 
 function PaletteList({
@@ -98,11 +104,9 @@ export function CommandPalette({
   onOpenChange: (open: boolean) => void;
   actions: readonly Action[];
 }) {
-  const palette = usePalette(actions, () => {
-    onOpenChange(false);
-  });
+  const palette = usePalette(actions, onOpenChange);
   return (
-    <Modal open={open} onOpenChange={onOpenChange} title="Command palette">
+    <Modal open={open} onOpenChange={palette.onOpenChange} title="Command palette">
       <div className="flex items-center gap-2 border-b border-border px-4">
         <Search size={16} className="text-subtle" aria-hidden />
         <input

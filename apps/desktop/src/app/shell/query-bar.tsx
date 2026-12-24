@@ -175,7 +175,9 @@ function ChipRow({
 /** Filter choices from the unfiltered period, so filtering never hides alternatives. */
 function useFilterOptions({ state, today, timeZone }: Filters): FilterOptions {
   const unfiltered = toScope(clearDimensions(state), today, timeZone);
-  return filterOptions(useCommand("get_overview", { scope: unfiltered }).data);
+  return filterOptions(
+    useCommand("get_overview", { scope: unfiltered, rankBy: state.measure }).data,
+  );
 }
 
 /** "Showing [measure] for [period] ‹ › vs [comparison]" plus filters and coverage (§2.2). */
@@ -183,7 +185,10 @@ export function QueryBar({ filters }: { filters: Filters }) {
   const { state, setState } = filters;
   const [open, setOpen] = useState(false);
   const options = useFilterOptions(filters);
-  const composition = useCommand("get_overview", { scope: filters.scope }).data?.composition;
+  const composition = useCommand("get_overview", {
+    scope: filters.scope,
+    rankBy: state.measure,
+  }).data?.composition;
   const chips = activeFilters(state, options);
   return (
     <div className="grid gap-2 border-b border-border bg-surface px-6 py-3">

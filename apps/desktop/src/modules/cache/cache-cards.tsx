@@ -9,8 +9,9 @@ import {
   Ranking,
   useChartTheme,
 } from "@/shared/charts";
-import { MEASURE, MISSING, fmt } from "@/shared/format";
+import { MEASURE, fmt } from "@/shared/format";
 import { useOpenSession } from "@/shared/links";
+import { ProjectName } from "@/shared/projects";
 import { Card, ChartCard, EmptyState, KpiGrid, KpiTile } from "@/shared/ui";
 
 import { flowInput, ratioItems, ttlInput } from "./cache-model";
@@ -106,16 +107,22 @@ function RatioTable({
   rows,
   caption,
   header,
+  onSelect,
 }: {
   rows: readonly RatioRow[];
   caption: string;
   header: string;
+  onSelect: (key: string) => void;
 }) {
   return (
     <DataTable
       caption={caption}
       rows={rows}
       rowKey={(r, i) => `${r.key ?? "none"}-${String(i)}`}
+      isActionable={(r) => r.key !== null && !r.isOther}
+      onRowClick={(r) => {
+        if (r.key !== null) onSelect(r.key);
+      }}
       columns={[
         { header, cell: (r) => <span className="break-all">{r.label}</span> },
         { header: "Hit ratio", numeric: true, cell: (r) => fmt.percent(r.hitRatio) },
@@ -154,7 +161,12 @@ export function HitRatioCard({
         />
       }
       table={
-        <RatioTable rows={rows} caption={title} header={by === "model" ? "Model" : "Project"} />
+        <RatioTable
+          rows={rows}
+          caption={title}
+          header={by === "model" ? "Model" : "Project"}
+          onSelect={onSelect}
+        />
       }
     />
   );
@@ -162,15 +174,15 @@ export function HitRatioCard({
 
 export function TtlCard({ cache }: { cache: Cache }) {
   const theme = useChartTheme();
-  const { categories, series } = ttlInput(cache, theme);
+  const { groups, series } = ttlInput(cache, theme);
   return (
     <ChartCard
       title="Cache writes by lifetime"
-      definition="Tokens written with a 5-minute or 1-hour lifetime, next to the tokens read, for the models that write the most. Sources do not record which write a read used, so reads are not split by lifetime."
+      definition="Tokens written to be kept for a short or a long time, next to the tokens read, for the models that write the most. Each provider sets its own lifetimes: 5 minutes and 1 hour for Anthropic models. Sources do not record which write a read used, so reads are not split by lifetime."
       accuracy={cache.accuracy}
       chart={
         <GroupedBars
-          categories={categories}
+          groups={groups}
           series={series}
           format={tokens.format}
           label="Cache writes by lifetime and cache reads, per model"
@@ -178,7 +190,7 @@ export function TtlCard({ cache }: { cache: Cache }) {
       }
       table={
         <GroupedTable
-          categories={categories}
+          groups={groups}
           series={series}
           format={tokens.exact}
           caption="Cache writes by lifetime and cache reads, per model"
@@ -210,10 +222,7 @@ export function LossesCard({ cache }: { cache: Cache }) {
           }}
           columns={[
             { header: "Ended", cell: (r) => fmt.dateTime(r.endedAt) },
-            {
-              header: "Project",
-              cell: (r) => (r.project === null ? MISSING : fmt.basename(r.project)),
-            },
+            { header: "Project", cell: (r) => <ProjectName project={r.project} /> },
             { header: "Models", cell: (r) => r.models.map((m) => m.label).join(", ") },
             { header: "Writes", numeric: true, cell: (r) => fmt.compact(r.cacheWrite) },
             { header: "Reads", numeric: true, cell: (r) => fmt.compact(r.cacheRead) },

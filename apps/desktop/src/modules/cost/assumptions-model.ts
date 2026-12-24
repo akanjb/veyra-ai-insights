@@ -33,8 +33,8 @@ const RATE_LABEL: Readonly<Record<keyof Rates, string>> = {
   input: "Input",
   output: "Output",
   cacheRead: "Cache read",
-  cacheWriteShort: "Cache write (5 min)",
-  cacheWriteLong: "Cache write (1 hour)",
+  cacheWriteShort: "Cache write (short lifetime)",
+  cacheWriteLong: "Cache write (long lifetime)",
   reasoning: "Reasoning",
 };
 

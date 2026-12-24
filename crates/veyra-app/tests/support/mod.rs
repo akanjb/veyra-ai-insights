@@ -28,6 +28,7 @@ struct NoIngest;
 impl IngestControl for NoIngest {
     fn request_scan(&self) {}
     fn sources_changed(&self) {}
+    fn stop(&self) {}
 }
 
 /// No receiver runs in these tests.
@@ -129,6 +130,7 @@ pub fn ingested() -> Ingested {
             cancel: &cancel,
             chunk_bytes: DEFAULT_CHUNK_BYTES,
             throttle: None,
+            scratch: dir.path(),
         },
         "manual",
     )

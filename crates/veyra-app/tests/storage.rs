@@ -10,7 +10,9 @@ mod support;
 use std::sync::atomic::Ordering;
 
 use veyra_app::ApiError;
-use veyra_app::dto::{CreateBackupRequest, DeleteDataRequest, RestoreRequest, StorageRequest};
+use veyra_app::dto::{
+    CreateBackupRequest, DeleteDataRequest, PreviewDeleteRequest, RestoreRequest, StorageRequest,
+};
 use veyra_domain::audit::{AuditAction, AuditLog};
 
 use support::{api, api_with_restarts, ingested};
@@ -52,7 +54,7 @@ fn a_backup_is_previewed_then_restored_on_restart() {
         .unwrap();
     assert_eq!(preview.backup, backup);
     assert_eq!(preview.events, 4);
-    assert_eq!(preview.current_events, 4);
+    assert_eq!(preview.current_events, Some(4));
     assert_eq!(
         restarts.load(Ordering::Relaxed),
         0,
@@ -91,8 +93,12 @@ fn unknown_or_outside_backups_are_refused() {
     ));
 }
 
-fn deletion(start: Option<&str>, end: Option<&str>, connector: Option<&str>) -> DeleteDataRequest {
-    DeleteDataRequest {
+fn deletion(
+    start: Option<&str>,
+    end: Option<&str>,
+    connector: Option<&str>,
+) -> PreviewDeleteRequest {
+    PreviewDeleteRequest {
         time_zone: "UTC".to_owned(),
         start: start.map(str::to_owned),
         end: end.map(str::to_owned),
@@ -115,10 +121,29 @@ fn stored_usage_is_deleted_after_a_backup_and_audited() {
         0
     );
 
-    let deleted = api.delete_data(everything()).unwrap();
+    let applications = api.get_storage(utc()).unwrap().applications;
+    assert_eq!(
+        applications.iter().map(|a| &a.key).collect::<Vec<_>>(),
+        ["claude-code"]
+    );
+
+    // The user confirmed another number than is stored: nothing happens, not even a backup.
+    let confirmed = |expected_events| DeleteDataRequest {
+        scope: everything(),
+        expected_events,
+    };
+    assert!(matches!(
+        api.delete_data(confirmed(3)),
+        Err(ApiError::Validation { .. })
+    ));
+    let page = api.get_storage(utc()).unwrap();
+    assert_eq!((page.events, page.backups.len()), (4, 0));
+
+    let deleted = api.delete_data(confirmed(4)).unwrap();
     assert_eq!(deleted.events, 4);
     let page = api.get_storage(utc()).unwrap();
     assert_eq!(page.events, 0);
+    assert_eq!(page.applications, vec![]);
     assert_eq!(page.backups, vec![deleted.backup.clone()]);
     let preview = api
         .preview_restore(RestoreRequest {
@@ -138,13 +163,16 @@ fn invalid_deletions_are_refused_without_deleting() {
         deletion(Some("2026-11-09"), Some("2026-11-08"), None),
         deletion(Some("November"), None, None),
         deletion(None, None, Some("no-such-connector")),
-        DeleteDataRequest {
+        PreviewDeleteRequest {
             time_zone: "Nowhere/Else".to_owned(),
             ..deletion(None, None, None)
         },
     ] {
         assert!(matches!(
-            api.delete_data(request),
+            api.delete_data(DeleteDataRequest {
+                scope: request,
+                expected_events: 0,
+            }),
             Err(ApiError::Validation { .. })
         ));
     }

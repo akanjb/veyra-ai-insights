@@ -1,5 +1,5 @@
 # OpenAI API prices, USD per 1M tokens (standard tier, short context).
-# Source: https://developers.openai.com/api/docs/pricing (read 2026-11-08, including the
+# Source: https://developers.openai.com/api/docs/pricing (read 2026-12-24, including the
 # expanded model list and the Long / Flex-Batch / Fast / Ultrafast views).
 #
 # Mapping: cache_read = cached input, cache_write_short = 30-minute write,
@@ -8,7 +8,12 @@
 # Modifiers (verified table by table for the GPT-6 family, short and long context):
 #   - Flex and Batch: exactly 0.5x on every component, cache included.
 #   - Fast: 2x on every component; GPT-5.5 is 2.5x. Pro models have no Fast price.
-#   - Ultrafast: 6x, published only for gpt-6-astra and gpt-6.1-sol.
+#   - Ultrafast: 6x, published only for gpt-6-astra, gpt-6.1-sol, gpt-6.2-astra and
+#     gpt-6.2-sol; the last two cost 3x until the end of February 2027 (Pacific time; the
+#     change is encoded at the start of March 1 UTC, a few hours early).
+#   - GPT-6.3 Astra, GPT-6.2 Astra and GPT-6.2 Sol support Batch but not Flex.
+#   - Background completion windows (30% or 40% off) are not modelled because usage
+#     records do not report the window.
 #   - "Priority processing was renamed Fast mode on July 30, 2026": events recorded as
 #     priority are not mapped to Fast automatically (no historical priority rates).
 #   - Regional processing (data residency): +10% for models released on or after
@@ -20,8 +25,59 @@
 [defaults]
 provider = "openai"
 source_url = "https://developers.openai.com/api/docs/pricing"
-verified_at = "2026-11-08"
+verified_at = "2026-12-24"
 history_assumed = true
+
+[[rule]]
+id = "openai/gpt-6.3-astra"
+models = ["gpt-6.3-astra"]
+rates = { input = 8.0, output = 40.0, cache_read = 0.4, cache_write_short = 10.0, cache_write_long = 20.0 }
+tier = [
+  { above_prompt_tokens = 272000, rates = { input = 16.0, output = 60.0, cache_read = 0.8, cache_write_short = 20.0, cache_write_long = 40.0 } },
+]
+modifiers = { batch = { factor = 0.5 }, fast = { factor = 2.0 } }
+
+[[rule]]
+id = "openai/gpt-6.2-astra/until-2027-03"
+models = ["gpt-6.2-astra"]
+until = "2027-03-01"
+rates = { input = 8.0, output = 40.0, cache_read = 0.4, cache_write_short = 10.0, cache_write_long = 20.0 }
+tier = [
+  { above_prompt_tokens = 272000, rates = { input = 16.0, output = 60.0, cache_read = 0.8, cache_write_short = 20.0, cache_write_long = 40.0 } },
+]
+modifiers = { batch = { factor = 0.5 }, fast = { factor = 2.0 }, ultrafast = { factor = 3.0 } }
+
+[[rule]]
+id = "openai/gpt-6.2-astra/from-2027-03"
+models = ["gpt-6.2-astra"]
+from = "2027-03-01"
+history_assumed = false
+rates = { input = 8.0, output = 40.0, cache_read = 0.4, cache_write_short = 10.0, cache_write_long = 20.0 }
+tier = [
+  { above_prompt_tokens = 272000, rates = { input = 16.0, output = 60.0, cache_read = 0.8, cache_write_short = 20.0, cache_write_long = 40.0 } },
+]
+modifiers = { batch = { factor = 0.5 }, fast = { factor = 2.0 }, ultrafast = { factor = 6.0 } }
+
+[[rule]]
+id = "openai/gpt-6.2-sol/until-2027-03"
+models = ["gpt-6.2-sol"]
+until = "2027-03-01"
+rates = { input = 2.0, output = 10.0, cache_read = 0.1, cache_write_short = 2.5, cache_write_long = 5.0 }
+tier = [
+  { above_prompt_tokens = 272000, rates = { input = 4.0, output = 15.0, cache_read = 0.2, cache_write_short = 5.0, cache_write_long = 10.0 } },
+]
+modifiers = { batch = { factor = 0.5 }, fast = { factor = 2.0 }, ultrafast = { factor = 3.0 } }
+
+[[rule]]
+id = "openai/gpt-6.2-sol/from-2027-03"
+models = ["gpt-6.2-sol"]
+from = "2027-03-01"
+history_assumed = false
+rates = { input = 2.0, output = 10.0, cache_read = 0.1, cache_write_short = 2.5, cache_write_long = 5.0 }
+tier = [
+  { above_prompt_tokens = 272000, rates = { input = 4.0, output = 15.0, cache_read = 0.2, cache_write_short = 5.0, cache_write_long = 10.0 } },
+]
+modifiers = { batch = { factor = 0.5 }, fast = { factor = 2.0 }, ultrafast = { factor = 6.0 } }
 
 [[rule]]
 id = "openai/gpt-6-astra"
@@ -68,8 +124,7 @@ tier = [
 ]
 modifiers = { batch = { factor = 0.5 }, flex = { factor = 0.5 }, fast = { factor = 2.0 } }
 
-# Promotional price "available until November 30, 2026". The post-promotion price is
-# not published, so events from 2026-12-01 are unpriced until the catalogue is updated.
+# Promotional price until November 30, 2026, then the standard price.
 [[rule]]
 id = "openai/gpt-5.6-sol-promo"
 models = ["gpt-5.6-sol"]
@@ -77,6 +132,17 @@ until = "2026-12-01"
 rates = { input = 4.0, output = 20.0, cache_read = 0.40, cache_write_short = 5.0, cache_write_long = 10.0 }
 tier = [
   { above_prompt_tokens = 272000, rates = { input = 8.0, output = 30.0, cache_read = 0.80, cache_write_short = 10.0, cache_write_long = 20.0 } },
+]
+modifiers = { batch = { factor = 0.5 }, flex = { factor = 0.5 }, fast = { factor = 2.0 } }
+
+[[rule]]
+id = "openai/gpt-5.6-sol"
+models = ["gpt-5.6-sol"]
+from = "2026-12-01"
+history_assumed = false
+rates = { input = 5.0, output = 30.0, cache_read = 0.5, cache_write_short = 6.25, cache_write_long = 12.5 }
+tier = [
+  { above_prompt_tokens = 272000, rates = { input = 10.0, output = 45.0, cache_read = 1.0, cache_write_short = 12.5, cache_write_long = 25.0 } },
 ]
 modifiers = { batch = { factor = 0.5 }, flex = { factor = 0.5 }, fast = { factor = 2.0 } }
 
@@ -126,6 +192,63 @@ tier = [
   { above_prompt_tokens = 272000, rates = { input = 5.0, output = 22.5, cache_read = 0.50 } },
 ]
 modifiers = { batch = { factor = 0.5 }, flex = { factor = 0.5 }, fast = { factor = 2.0 } }
+
+# Smaller and earlier models: one price for any prompt length. The page shows no batch
+# price for the cached input of GPT-4.1 and GPT-4o, so it is priced as standard.
+[[rule]]
+id = "openai/gpt-5.4-mini"
+models = ["gpt-5.4-mini"]
+rates = { input = 0.75, output = 4.5, cache_read = 0.075 }
+modifiers = { batch = { factor = 0.5 }, flex = { factor = 0.5 }, fast = { factor = 2.0 } }
+
+[[rule]]
+id = "openai/gpt-5.4-nano"
+models = ["gpt-5.4-nano"]
+rates = { input = 0.2, output = 1.25, cache_read = 0.02 }
+modifiers = { batch = { factor = 0.5 }, flex = { factor = 0.5 } }
+
+[[rule]]
+id = "openai/gpt-5.2"
+models = ["gpt-5.2"]
+rates = { input = 1.75, output = 14.0, cache_read = 0.175 }
+modifiers = { batch = { factor = 0.5 }, flex = { factor = 0.5 }, fast = { factor = 2.0 } }
+
+[[rule]]
+id = "openai/gpt-5.2-pro"
+models = ["gpt-5.2-pro"]
+rates = { input = 21.0, output = 168.0 }
+modifiers = { batch = { factor = 0.5 } }
+
+[[rule]]
+id = "openai/gpt-5.1"
+models = ["gpt-5.1"]
+rates = { input = 1.25, output = 10.0, cache_read = 0.125 }
+modifiers = { batch = { factor = 0.5 }, flex = { factor = 0.5 }, fast = { factor = 2.0 } }
+
+[[rule]]
+id = "openai/gpt-4.1"
+models = ["gpt-4.1"]
+rates = { input = 2.0, output = 8.0, cache_read = 0.5 }
+modifiers = { batch = { factor = 0.5, cache_read = 1.0 }, fast = { factor = 1.75 } }
+
+[[rule]]
+id = "openai/gpt-4.1-mini"
+models = ["gpt-4.1-mini"]
+rates = { input = 0.4, output = 1.6, cache_read = 0.1 }
+modifiers = { batch = { factor = 0.5, cache_read = 1.0 }, fast = { factor = 1.75 } }
+
+[[rule]]
+id = "openai/gpt-4o"
+models = ["gpt-4o"]
+rates = { input = 2.5, output = 10.0, cache_read = 1.25 }
+modifiers = { batch = { factor = 0.5, cache_read = 1.0 }, fast = { factor = 1.7 } }
+
+# Fast is published as $0.25 / $1.00 / $0.125: five thirds of standard, to four decimals.
+[[rule]]
+id = "openai/gpt-4o-mini"
+models = ["gpt-4o-mini"]
+rates = { input = 0.15, output = 0.6, cache_read = 0.075 }
+modifiers = { batch = { factor = 0.5, cache_read = 1.0 }, fast = { factor = 1.6667 } }
 
 # Specialized models: only Standard (and Fast for Codex) are published; no long context.
 [[rule]]

@@ -8,7 +8,7 @@ mod xlsx;
 
 use veyra_domain::money::NanoUsd;
 
-use crate::dto::{ExportFormat, ExportRedaction};
+use crate::dto::{ExportFormat, ExportRedaction, ScopeFilters};
 
 /// One column: a stable key (JSON) and a heading (CSV and the preview).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +56,26 @@ pub(crate) struct ReportInfo {
     pub end: String,
     pub time_zone: String,
     pub redaction: ExportRedaction,
+    /// What the report is limited to, so it is not mistaken for all usage.
+    pub filters: ScopeFilters,
+}
+
+impl ReportInfo {
+    /// How many values the report is limited to, by the name of the filter.
+    fn filtered_by(&self) -> Vec<(&'static str, usize)> {
+        let f = &self.filters;
+        [
+            ("provider", &f.providers),
+            ("model", &f.models),
+            ("application", &f.apps),
+            ("interface", &f.interfaces),
+            ("project", &f.projects),
+        ]
+        .into_iter()
+        .filter(|(_, values)| !values.is_empty())
+        .map(|(name, values)| (name, values.len()))
+        .collect()
+    }
 }
 
 /// The bytes of `table` in `format`.
@@ -84,10 +104,16 @@ pub(crate) const fn extension(format: ExportFormat) -> &'static str {
     }
 }
 
-/// The file name the save dialog suggests: `veyra-<report>-<start>-to-<end>.<ext>`.
+/// The file name the save dialog suggests: `veyra-<report>-<start>-to-<end>.<ext>`, with
+/// `-filtered` after the report's name when it does not cover all usage.
 pub(crate) fn file_name(info: &ReportInfo, format: ExportFormat) -> String {
+    let filtered = if info.filtered_by().is_empty() {
+        ""
+    } else {
+        "-filtered"
+    };
     format!(
-        "veyra-{}-{}-to-{}.{}",
+        "veyra-{}{filtered}-{}-to-{}.{}",
         info.report,
         info.start,
         info.end,
@@ -106,6 +132,15 @@ pub(crate) fn audit_detail(info: &ReportInfo, format: ExportFormat, rows: u32) -
     };
     let noun = if rows == 1 { "row" } else { "rows" };
     let mut detail = format!("{} report, {format}, {rows} {noun}", info.report);
+    let filters: Vec<String> = info
+        .filtered_by()
+        .into_iter()
+        .map(|(name, count)| format!("{count} {name}{}", if count == 1 { "" } else { "s" }))
+        .collect();
+    if !filters.is_empty() {
+        detail.push_str(", limited to ");
+        detail.push_str(&filters.join(" and "));
+    }
     if info.redaction.hash_project_names {
         detail.push_str(", project names hashed");
     }

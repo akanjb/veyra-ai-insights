@@ -2,15 +2,21 @@
 //! tool calls go with their events (`ON DELETE CASCADE`), and every rollup level is
 //! rebuilt for the buckets the deleted events were in, in the same transaction. Nothing
 //! here touches the tools' files.
+//!
+//! What was deleted is remembered by key, so it stays deleted when a file is read again
+//! after it changed or Veyra's parser did.
 
 use std::collections::BTreeSet;
 
 use rusqlite::types::Value;
 use rusqlite::{Connection, params_from_iter};
+use veyra_domain::audit::AuditEntry;
 use veyra_domain::source::PortError;
-use veyra_domain::storage::{BackupContents, DeletionScope};
+use veyra_domain::storage::{BackupContents, DeletionChanged, DeletionScope};
 use veyra_domain::time::UtcMillis;
 
+use crate::fingerprint::key_hash;
+use crate::settings::insert_entry;
 use crate::{Store, StoreError, rollup};
 
 /// The `WHERE` clause selecting the events of `scope`, and its parameters. Bounds are
@@ -54,6 +60,23 @@ fn preview(connection: &Connection, scope: &DeletionScope) -> Result<BackupConte
     })
 }
 
+/// Remembers the keys of the events `scope` covers as deleted.
+fn remember_deleted(connection: &Connection, scope: &DeletionScope) -> Result<(), StoreError> {
+    let (condition, values) = condition(scope);
+    let mut keys = connection.prepare(&format!(
+        "SELECT dedup_key FROM usage_events WHERE {condition}"
+    ))?;
+    let mut remember =
+        connection.prepare("INSERT OR IGNORE INTO deleted_events (key_hash) VALUES (?1)")?;
+    let mut rows = keys.query(params_from_iter(values))?;
+    while let Some(row) = rows.next()? {
+        remember.execute([key_hash(
+            row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?,
+        )])?;
+    }
+    Ok(())
+}
+
 impl Store {
     /// The stored events `scope` covers.
     pub(crate) fn deletion_preview(
@@ -63,10 +86,20 @@ impl Store {
         Ok(self.with_reader(|connection| preview(connection, scope))?)
     }
 
-    /// Deletes the events `scope` covers and rebuilds their buckets. Returns the events
-    /// deleted.
-    pub(crate) fn delete_events(&self, scope: &DeletionScope) -> Result<u64, PortError> {
+    /// Deletes the events `scope` covers, if there are `expected` of them, and rebuilds
+    /// their buckets. The audit entry is part of the same transaction.
+    pub(crate) fn delete_events(
+        &self,
+        scope: &DeletionScope,
+        expected: u64,
+        entry: &AuditEntry,
+    ) -> Result<(), PortError> {
         self.change(|transaction| {
+            let found = preview(transaction, scope)?.events;
+            if found != expected {
+                return Err(DeletionChanged { expected, found }.into());
+            }
+            remember_deleted(transaction, scope)?;
             let (condition, values) = condition(scope);
             let mut statement = transaction
                 .prepare(&format!(
@@ -79,14 +112,15 @@ impl Store {
                 .collect::<Result<BTreeSet<_>, _>>()
                 .map_err(StoreError::from)?;
             drop(statement);
-            let deleted = transaction
+            transaction
                 .execute(
                     &format!("DELETE FROM usage_events WHERE {condition}"),
                     params_from_iter(values),
                 )
                 .map_err(StoreError::from)?;
             rollup::rebuild(transaction, &buckets)?;
-            Ok(u64::try_from(deleted).unwrap_or(u64::MAX))
+            insert_entry(transaction, entry)?;
+            Ok(())
         })
     }
 }

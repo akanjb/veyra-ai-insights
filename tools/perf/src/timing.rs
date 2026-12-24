@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 /// Runs per measured query.
 pub const RUNS: usize = 30;
 /// Datasets up to this many events get [`SMALL_P95`]; larger ones get [`LARGE_P95`].
-const SMALL_DATASET: usize = 1_000_000;
+const SMALL_DATASET: u64 = 1_000_000;
 const SMALL_P95: Duration = Duration::from_millis(150);
 const LARGE_P95: Duration = Duration::from_millis(400);
 
@@ -37,7 +37,7 @@ pub struct Budget(Duration);
 
 impl Budget {
     /// The budget for a dataset of `events` events.
-    pub fn for_events(events: usize) -> Self {
+    pub fn for_events(events: u64) -> Self {
         Self(if events <= SMALL_DATASET {
             SMALL_P95
         } else {

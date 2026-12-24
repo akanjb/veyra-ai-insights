@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import { fmt } from "../format";
+import { labelledGrid } from "./axes";
 import { Chart, baseOption, legendStyle, tooltipStyle, type ChartOption } from "./chart";
 import { useChartTheme, type ChartTheme } from "./theme";
 import { tooltipContent } from "./tooltip";
@@ -44,7 +45,7 @@ export function timelineOption(
   return {
     ...baseOption(theme),
     legend: legendStyle(theme, "circle"),
-    grid: { left: 4, right: 16, top: 32, bottom: 4, containLabel: true },
+    grid: labelledGrid({ left: 4, right: 16, top: 32, bottom: 4 }),
     xAxis: {
       type: "time",
       axisLine: { lineStyle: { color: theme.border } },

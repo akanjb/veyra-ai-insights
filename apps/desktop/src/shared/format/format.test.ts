@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   MISSING,
   ago,
-  basename,
   bytes,
   change,
   compact,
@@ -51,6 +50,8 @@ describe("format", () => {
     expect(usd(4_412_300_000_000, { locale: L })).toBe("$4,412.30");
     expect(usd(4_412_300_000_000, { estimated: true, locale: L })).toBe("≈$4,412.30");
     expect(usd(5_000_000, { locale: L })).toBe("<$0.01");
+    expect(usd(-4_000_000, { locale: L })).toBe("-<$0.01");
+    expect(usd(-4_000_000, { estimated: true, locale: L })).toBe("≈-<$0.01");
     expect(usd(0, { locale: L })).toBe("$0.00");
     expect(usd(25_400_000_000_000, { compact: true, locale: L })).toBe("$25.4K");
   });
@@ -91,9 +92,7 @@ describe("format", () => {
 });
 
 describe("identifiers", () => {
-  it("shortens paths and session keys", () => {
-    expect(basename("c:/users/dev/code/veyra")).toBe("veyra");
-    expect(basename("C:\\work\\demo\\")).toBe("demo");
+  it("shortens session keys", () => {
     expect(shortId("claude-code:1f2e3d4c-aaaa-bbbb")).toBe("1f2e3d4c");
     expect(shortId("claude-code:1f2e3d4c-aaaa:a1")).toBe("1f2e3d4c · a1");
   });

@@ -193,12 +193,12 @@ mod tests {
                 .assumptions
                 .contains(Assumption::PromptSizeUnknownBaseTierUsed)
         );
-        // The target publishes no cache-write rate, so those tokens add nothing.
-        assert!(
-            result
-                .assumptions
-                .contains(Assumption::ComponentRateMissing)
-        );
-        assert_eq!(result.repriced, NanoUsd::ZERO);
+        // The target publishes no cache-write rate, so those tokens cost its input rate
+        // instead of nothing.
+        assert!(result.assumptions.contains(Assumption::CachePricedAsInput));
+        let mut input = sums(0, 0, 1, 0);
+        input.tokens.input_uncached = Some(1_000);
+        assert!(result.repriced > NanoUsd::ZERO);
+        assert_eq!(result.repriced, what_if([("a", input)], &rule).repriced);
     }
 }

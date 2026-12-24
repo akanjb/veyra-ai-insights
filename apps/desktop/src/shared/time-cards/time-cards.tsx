@@ -1,7 +1,7 @@
 /** The activity calendar and hours-of-week cards, shared by the Overview and Activity. */
 import type { AccuracyClass, CalendarDay, HourCell } from "@veyra/contracts";
 
-import { CalendarHeatmap, HourHeatmap, HourTable, RankTable } from "../charts";
+import { CalendarHeatmap, DataTable, HourHeatmap, HourTable } from "../charts";
 import { fmt } from "../format";
 import { ChartCard } from "../ui";
 
@@ -29,20 +29,17 @@ export function CalendarCard({
         />
       }
       table={
-        <RankTable
-          items={days
-            .filter((d) => d.value > 0)
-            .reverse()
-            .map((d) => ({
-              key: d.date,
-              label: fmt.day(d.date),
-              value: d.value,
-              share: 0,
-              color: "",
-            }))}
-          format={fmt.integer}
+        <DataTable
           caption="Tokens per day"
-          header="Day"
+          rows={days.filter((d) => d.value > 0).reverse()}
+          rowKey={(d) => d.date}
+          onRowClick={(d) => {
+            onSelectDate(d.date);
+          }}
+          columns={[
+            { header: "Day", cell: (d) => fmt.day(d.date) },
+            { header: "Tokens", numeric: true, cell: (d) => fmt.integer(d.value) },
+          ]}
         />
       }
     />

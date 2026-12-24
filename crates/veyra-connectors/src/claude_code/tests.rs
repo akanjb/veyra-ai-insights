@@ -122,6 +122,59 @@ fn attributes_session_project_interface_and_version() {
     assert_eq!(a.accuracy.cost, Accuracy::Estimated);
 }
 
+/// The records of one synthetic assistant line per `(request, cwd, stop_reason)`, in a log
+/// of the folder `C:\work\demo`.
+fn lines(rows: &[(&str, &str, Option<&str>)]) -> ParsedRecords {
+    let lines: Vec<String> = rows
+        .iter()
+        .map(|(request, cwd, stop)| {
+            let line = serde_json::json!({
+                "type": "assistant", "sessionId": SESSION, "requestId": request, "cwd": cwd,
+                "timestamp": "2026-11-08T10:00:00.000Z",
+                "message": {
+                    "id": format!("msg_{request}"), "model": "claude-opus-5-5",
+                    "stop_reason": stop, "content": [],
+                    "usage": { "input_tokens": 4, "output_tokens": 8 },
+                },
+            });
+            line.to_string()
+        })
+        .collect();
+    ClaudeCode::new().parse(
+        &FileContext {
+            root: Path::new("/root"),
+            relative: Path::new("C--work-demo/session.jsonl"),
+            base_offset: 0,
+            side_files: &[],
+        },
+        (lines.join("\n") + "\n").as_bytes(),
+    )
+}
+
+#[test]
+fn a_request_without_its_final_usage_is_partial() {
+    let parsed = lines(&[
+        ("req_open", "C:\\work\\demo", None),
+        ("req_done", "C:\\work\\demo", None),
+        ("req_done", "C:\\work\\demo", Some("tool_use")),
+    ]);
+    let open = record(&parsed, "req_open");
+    assert_eq!(open.accuracy.tokens, Accuracy::Partial);
+    assert_eq!(open.accuracy.cache, Accuracy::Exact);
+    assert_eq!(record(&parsed, "req_done").accuracy.tokens, Accuracy::Exact);
+}
+
+#[test]
+fn work_in_a_sub_folder_counts_toward_the_folder_the_session_started_in() {
+    let parsed = lines(&[
+        ("req_1", "C:\\work\\demo\\apps\\web", Some("end_turn")),
+        ("req_2", "D:\\other", Some("end_turn")),
+    ]);
+    let folder = |request| record(&parsed, request).cwd.clone().unwrap();
+    assert_eq!(folder("req_1"), "C:\\work\\demo");
+    assert_eq!(folder("req_2"), "D:\\other");
+}
+
 #[test]
 fn collects_tool_calls_and_outcomes_without_content() {
     let parsed = main_session();

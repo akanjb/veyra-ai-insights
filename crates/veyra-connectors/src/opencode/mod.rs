@@ -24,7 +24,7 @@ use crate::shared::has_suffix;
 use convert::{Row, Rows};
 
 /// Bump when parsing changes so the database is re-read with the new rules.
-const PARSER_VERSION: u32 = 1;
+const PARSER_VERSION: u32 = 2;
 
 /// What the OpenCode database reports.
 const CAPABILITIES: Capabilities = Capabilities {

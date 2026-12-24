@@ -4,7 +4,14 @@ import { useState } from "react";
 import { useCommand } from "@/shared/api";
 import { toggleValue, useFilters, withDay } from "@/shared/filters";
 import { ExpensiveSessionsCard } from "@/shared/summary";
-import { CardGrid, ErrorState, NoUsageCard, PageSkeleton } from "@/shared/ui";
+import {
+  CardGrid,
+  ErrorState,
+  NoUsageCard,
+  NothingToShowCard,
+  PageBody,
+  PageSkeleton,
+} from "@/shared/ui";
 
 import {
   CompositionCard,
@@ -21,19 +28,33 @@ import {
   MonthOutlookCard,
   ValueFraming,
 } from "./cost-cards";
-import { BREAKDOWN, hasCost } from "./cost-model";
+import { BREAKDOWN, costState, unpricedModels } from "./cost-model";
 import { AssumptionsButton } from "./assumptions-sheet";
 import { WhatIfCard } from "./what-if-card";
 
 /** The value framing, and the way into how the cost was estimated. */
-function FramingRow({ data, scope }: { data: Cost; scope: Scope }) {
+function FramingRow({ data, scope, filtered }: { data: Cost; scope: Scope; filtered: boolean }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <ValueFraming data={data} />
+      <ValueFraming data={data} filtered={filtered} />
       <div className="ml-auto">
         <AssumptionsButton scope={scope} />
       </div>
     </div>
+  );
+}
+
+/** In place of the cost charts when nothing in the scope has a price, or there is no usage. */
+function NoCostCards({ data, scope }: { data: Cost; scope: Scope }) {
+  if (costState(data) === "unused") return <NoUsageCard title="Cost" />;
+  return (
+    <>
+      <NothingToShowCard title="Cost" reason="Usage found, but no prices for it">
+        No published API price is known for: {unpricedModels(data).join(", ")}. The other pages show
+        this usage in tokens and requests.
+      </NothingToShowCard>
+      <WhatIfCard scope={scope} />
+    </>
   );
 }
 
@@ -49,15 +70,17 @@ export function CostPage() {
   const data = query.data;
   const { state, setState } = filters;
   const filter = BREAKDOWN[dimension]?.filter;
+  // Billing entries belong to no model, application or project.
+  const filtered = Object.values(state.dimensions).some((values) => values.length > 0);
   return (
-    <div className="grid gap-4">
-      <CostKpiStrip data={data} />
-      <FramingRow data={data} scope={filters.scope} />
+    <PageBody refreshing={query.isPlaceholderData}>
+      <CostKpiStrip data={data} filtered={filtered} />
+      <FramingRow data={data} scope={filters.scope} filtered={filtered} />
       <CardGrid>
         <MonthOutlookCard data={data} />
         <BudgetsCard data={data} />
       </CardGrid>
-      {hasCost(data) ? (
+      {costState(data) === "priced" ? (
         <>
           <CardGrid>
             <DailyCostCard
@@ -66,7 +89,7 @@ export function CostPage() {
                 setState(withDay(state, date));
               }}
             />
-            <CumulativeCard data={data} />
+            {data.waterfalls.length === 0 ? null : <CumulativeCard data={data} />}
           </CardGrid>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-muted">Break down by</span>
@@ -93,8 +116,8 @@ export function CostPage() {
           />
         </>
       ) : (
-        <NoUsageCard title="Cost" />
+        <NoCostCards data={data} scope={filters.scope} />
       )}
-    </div>
+    </PageBody>
   );
 }

@@ -3,4 +3,4 @@
 /**
  * Something the pricing engine had to assume.
  */
-export type AssumptionKind = "unspecified-cache-write-at-short-rate" | "prompt-size-unknown-base-tier-used" | "service-tier-rate-missing" | "inference-geo-rate-missing" | "component-rate-missing" | "history-assumed";
+export type AssumptionKind = "unspecified-cache-write-at-short-rate" | "prompt-size-unknown-base-tier-used" | "service-tier-rate-missing" | "inference-geo-rate-missing" | "component-rate-missing" | "history-assumed" | "cache-priced-as-input";

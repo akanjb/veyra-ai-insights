@@ -14,11 +14,12 @@ use veyra_domain::source::PortError;
 
 use super::kpis::metric_kpi;
 use super::overview::{composition, daily, kpis, top};
+use super::project_names::ProjectNames;
 use super::{evaluated, internal, joined, local_date, measures, tokens_by};
 use crate::DataServices;
 use crate::dto::{
     AccuracyClass, Labelled, ProjectAlias, ProjectDetail, ProjectInfo, ProjectList, ProjectRow,
-    SessionSort,
+    RankBy, SessionSort,
 };
 use crate::error::ApiError;
 use crate::scope::Resolved;
@@ -41,29 +42,14 @@ pub(crate) fn project_error(error: &PortError) -> ApiError {
     }
 }
 
-/// Every project, by id.
-fn records(data: &DataServices) -> Result<BTreeMap<i64, ProjectRecord>, ApiError> {
-    Ok(data
-        .projects
-        .list_projects()
-        .map_err(|e| project_error(&e))?
-        .into_iter()
-        .map(|p| (p.id, p))
-        .collect())
-}
-
-fn info(record: &ProjectRecord, all: &BTreeMap<i64, ProjectRecord>) -> ProjectInfo {
+/// A project with its label and the projects merged into it.
+fn info(record: &ProjectRecord, names: &ProjectNames) -> ProjectInfo {
     ProjectInfo {
         id: record.id,
         path: record.path.clone(),
         name: record.display_name.clone(),
-        label: record
-            .display_name
-            .clone()
-            .unwrap_or_else(|| record.path.clone()),
-        aliases: all
-            .values()
-            .filter(|p| p.merged_into == Some(record.id))
+        label: names.label(record.id).unwrap_or(&record.path).to_owned(),
+        aliases: aliases(record, names)
             .map(|p| ProjectAlias {
                 id: p.id,
                 path: p.path.clone(),
@@ -71,6 +57,26 @@ fn info(record: &ProjectRecord, all: &BTreeMap<i64, ProjectRecord>) -> ProjectIn
             .collect(),
         merged_into: record.merged_into,
     }
+}
+
+fn aliases<'a>(
+    record: &ProjectRecord,
+    names: &'a ProjectNames,
+) -> impl Iterator<Item = &'a ProjectRecord> {
+    let id = record.id;
+    names
+        .records()
+        .values()
+        .filter(move |p| p.merged_into == Some(id))
+}
+
+/// Whether a project is listed: it has usage of its own or merged into it, or the user
+/// named it. A folder whose usage moved to the project above it is left out.
+fn is_listed(record: &ProjectRecord, names: &ProjectNames) -> bool {
+    record.merged_into.is_none()
+        && (record.has_usage
+            || record.display_name.is_some()
+            || aliases(record, names).next().is_some())
 }
 
 /// The model with the most tokens in each project.
@@ -124,14 +130,14 @@ fn project_activity(
 
 fn row(
     record: &ProjectRecord,
-    all: &BTreeMap<i64, ProjectRecord>,
+    names: &ProjectNames,
     group: Option<&GroupResult>,
     activity: Option<&(u64, i64, i64)>,
     top_model: Option<&Labelled>,
     days: usize,
 ) -> ProjectRow {
     ProjectRow {
-        project: info(record, all),
+        project: info(record, names),
         measures: group.map(|g| measures(&g.totals)).unwrap_or_default(),
         sessions: activity.map_or(0, |a| a.0),
         active_ms: activity.map_or(0, |a| a.1),
@@ -144,9 +150,9 @@ fn row(
     }
 }
 
-/// Every project that is not merged into another, with its usage in the scope.
+/// Every listed project with its usage in the scope.
 pub(crate) fn list(data: &DataServices, scope: &Resolved) -> Result<ProjectList, ApiError> {
-    let all = records(data)?;
+    let names = ProjectNames::read(data)?;
     let (result, activity, models) = thread::scope(|s| {
         let activity = s.spawn(|| project_activity(data, scope));
         let models = s.spawn(|| top_models(data, scope));
@@ -167,14 +173,15 @@ pub(crate) fn list(data: &DataServices, scope: &Resolved) -> Result<ProjectList,
         .iter()
         .filter_map(|g| g.key.first().cloned().flatten().map(|k| (k, g)))
         .collect();
-    let mut rows: Vec<ProjectRow> = all
+    let mut rows: Vec<ProjectRow> = names
+        .records()
         .values()
-        .filter(|p| p.merged_into.is_none())
+        .filter(|p| is_listed(p, &names))
         .map(|p| {
             let key = p.id.to_string();
             row(
                 p,
-                &all,
+                &names,
                 groups.get(&key).copied(),
                 activity.get(&p.id),
                 models.get(&key),
@@ -191,26 +198,35 @@ pub(crate) fn list(data: &DataServices, scope: &Resolved) -> Result<ProjectList,
     Ok(ProjectList { dates, rows })
 }
 
-/// One project over the scope: the Overview's figures restricted to it.
+/// One project over the scope: the Overview's figures restricted to it. The id of a merged
+/// project gives the project it was merged into.
 pub(crate) fn detail(
     data: &DataServices,
     scope: &Resolved,
     id: i64,
+    rank_by: RankBy,
 ) -> Result<ProjectDetail, ApiError> {
-    let all = records(data)?;
-    let record = all.get(&id).ok_or_else(|| ApiError::NotFound {
-        message: format!("project {id} does not exist"),
-    })?;
-    let project_scope = scope.for_project(id);
+    let names = ProjectNames::read(data)?;
+    // Usage of a merged project counts toward the one it is part of now.
+    let record = names
+        .records()
+        .get(&id)
+        .and_then(|p| {
+            p.merged_into
+                .map_or(Some(p), |into| names.records().get(&into))
+        })
+        .ok_or_else(|| ApiError::NotFound {
+            message: format!("project {id} does not exist"),
+        })?;
+    let project_scope = scope.for_project(record.id);
     let totals = evaluated(data, &project_scope.spec(vec![], TimeGrain::Total, true))?;
     let current = &totals.totals;
     let previous = totals.previous_totals.as_ref();
-    let tokens = measures(current).tokens;
     let (apps, daily_points) = daily(data, &project_scope)?;
     let sessions =
         super::sessions::list(data, &project_scope, SessionSort::Cost, 0, SESSIONS_SHOWN)?;
     Ok(ProjectDetail {
-        project: info(record, &all),
+        project: info(record, &names),
         kpis: kpis(data, &project_scope, current, previous)?,
         net_cache_benefit_nano_usd: metric_kpi(
             MetricId::NetCacheBenefit,
@@ -226,14 +242,16 @@ pub(crate) fn detail(
             &project_scope,
             Dimension::Model,
             TOP_IN_PROJECT,
-            tokens,
+            rank_by,
+            current,
         )?,
         providers: top(
             data,
             &project_scope,
             Dimension::Provider,
             TOP_IN_PROJECT,
-            tokens,
+            RankBy::Tokens,
+            current,
         )?,
         sessions: sessions.rows,
     })
@@ -254,5 +272,5 @@ pub(crate) fn rename(
         .projects
         .rename_project(id, name)
         .map_err(|e| project_error(&e))?;
-    Ok(info(&record, &records(data)?))
+    Ok(info(&record, &ProjectNames::read(data)?))
 }

@@ -2,6 +2,24 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
+/** Every page of the dashboard, with one of each detail page. */
+export const PAGES = [
+  "/",
+  "/usage",
+  "/cost",
+  "/cache",
+  "/models",
+  "/activity",
+  "/tools",
+  "/projects",
+  "/projects/1",
+  "/sessions",
+  "/sessions/1",
+  "/sources",
+  "/storage",
+  "/settings",
+] as const;
+
 export type Theme = "light" | "dark";
 export const THEMES: readonly Theme[] = ["light", "dark"];
 
@@ -9,7 +27,17 @@ export const THEMES: readonly Theme[] = ["light", "dark"];
 const THEME_KEY = "veyra.theme";
 
 /**
- * Opens a dashboard path in a theme and waits for the shell. `fresh` starts like a
+ * Waits until the page shows its content: the route's code has loaded and no placeholder
+ * is left.
+ */
+export async function settled(page: Page): Promise<void> {
+  const main = page.locator("main");
+  await expect(main.locator(":scope > *").first()).toBeVisible();
+  await expect(main.locator("[data-loading], [aria-busy='true']")).toHaveCount(0);
+}
+
+/**
+ * Opens a dashboard path in a theme and waits for its content. `fresh` starts like a
  * first run: the source is detected but not yet enabled.
  */
 export async function open(
@@ -26,7 +54,8 @@ export async function open(
   const url = fresh ? `${path}${path.includes("?") ? "&" : "?"}fresh` : path;
   await page.goto(url);
   await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-  await expect(page.getByRole("navigation")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Pages" })).toBeVisible();
+  await settled(page);
 }
 
 /** Fails on any WCAG 2.2 A/AA violation found by axe on the current page. */
@@ -41,4 +70,17 @@ export async function expectAccessible(page: Page): Promise<void> {
     ),
   );
   expect(summary).toEqual([]);
+}
+
+/** How far the document and the page can scroll beyond their frames. */
+export async function overflow(page: Page) {
+  return page.evaluate(() => {
+    const root = document.documentElement;
+    const main = document.querySelector("main");
+    return {
+      vertical: root.scrollHeight - window.innerHeight,
+      horizontal: root.scrollWidth - window.innerWidth,
+      mainHorizontal: main === null ? 0 : main.scrollWidth - main.clientWidth,
+    };
+  });
 }

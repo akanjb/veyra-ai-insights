@@ -16,23 +16,23 @@ use veyra_analytics::dimension::{Dimension, DimensionValue, Filters};
 use veyra_analytics::engine::GroupResult;
 use veyra_analytics::forecast::{
     BUDGET_DEFINITION, BudgetState, FORECAST_DEFINITION, RUN_RATE_DAYS, RUN_RATE_DEFINITION,
-    budget_state, cumulative, forecast, projection, run_rate,
+    budget_state, cumulative, forecast, projection, rest_of_day, run_rate,
 };
 use veyra_analytics::metrics::{MetricId, MetricValue};
 use veyra_analytics::query::{Period, QuerySpec, TimeGrain};
 use veyra_analytics::sums::BaseSums;
 use veyra_domain::billing::BillingEntryDraft;
 use veyra_domain::money::NanoUsd;
-use veyra_domain::project::ProjectRecord;
 use veyra_domain::time::UtcMillis;
 
 use super::kpis::{kpi, metric_kpi, token_accuracy};
-use super::rankings::{Labeller, RankBy, RowLabel, dimension_ranking, groups_of};
+use super::project_names::ProjectNames;
+use super::rankings::{Labeller, RowLabel, dimension_ranking, groups_of};
 use super::{costs_by, evaluated, internal, joined, local_time, measures};
 use crate::DataServices;
 use crate::dto::{
     AccuracyClass, BreakdownDimension, BudgetLevel, BudgetStatus, Cost, CostBreakdown, CostDay,
-    CostDefinitions, CostKpis, CostMix, Labelled, MonthOutlook, OutlookDay, RateRow, SessionSort,
+    CostDefinitions, CostKpis, CostMix, MonthOutlook, OutlookDay, RankBy, RateRow, SessionSort,
     Waterfall, WaterfallStep,
 };
 use crate::error::ApiError;
@@ -169,17 +169,21 @@ fn daily(
     current: &[NanoUsd],
 ) -> Result<Vec<CostDay>, ApiError> {
     let first = days_after(scope.end, 1 - days)?;
-    let before = daily_cost(data, scope, &scope.filters, days_after(first, -days)?, days)?;
+    let before = scope
+        .previous
+        .map(|_| daily_cost(data, scope, &scope.filters, days_after(first, -days)?, days))
+        .transpose()?;
     let running = cumulative(current);
-    let previous_running = cumulative(&before);
+    let mut previous_running = before.map(|costs| cumulative(&costs).into_iter());
     (0..days)
-        .zip(current.iter().zip(running.iter().zip(&previous_running)))
-        .map(|(offset, (cost, (total, previous)))| {
+        .zip(current.iter().zip(&running))
+        .map(|(offset, (cost, total))| {
+            let previous = previous_running.as_mut().and_then(Iterator::next);
             Ok(CostDay {
                 date: days_after(first, offset)?.to_string(),
                 api_equivalent_nano_usd: cost.0,
                 cumulative_nano_usd: total.0,
-                previous_cumulative_nano_usd: previous.0,
+                previous_cumulative_nano_usd: previous.map(|cost| cost.0),
             })
         })
         .collect()
@@ -216,6 +220,14 @@ impl MonthFrame {
         })
     }
 
+    /// Where today is among the month's days; `None` for a past or future month.
+    fn today_index(&self) -> Option<usize> {
+        let offset = self.first.until(self.complete_until).ok()?.get_days();
+        (offset < self.days)
+            .then(|| usize::try_from(offset).ok())
+            .flatten()
+    }
+
     fn days_left(&self) -> u32 {
         u32::try_from(self.days - self.elapsed).unwrap_or(0)
     }
@@ -226,6 +238,8 @@ struct MonthCost {
     days: Vec<NanoUsd>,
     month_to_date: NanoUsd,
     run_rate: NanoUsd,
+    /// What today is still expected to add to the month to date.
+    rest_of_today: NanoUsd,
 }
 
 impl MonthCost {
@@ -246,22 +260,31 @@ impl MonthCost {
             days_after(frame.complete_until, -window)?,
             window,
         )?;
+        let run_rate = run_rate(&recent);
+        let today = frame.today_index().and_then(|index| days.get(index));
+        let rest_of_today = today.map_or(NanoUsd::ZERO, |spent| rest_of_day(*spent, run_rate));
         Ok(Self {
             days,
             month_to_date,
-            run_rate: run_rate(&recent),
+            run_rate,
+            rest_of_today,
         })
     }
 
+    /// The month's cost expected by the end of today.
+    fn by_end_of_today(&self) -> NanoUsd {
+        NanoUsd(self.month_to_date.0.saturating_add(self.rest_of_today.0))
+    }
+
     fn forecast(&self, frame: &MonthFrame) -> NanoUsd {
-        forecast(self.month_to_date, self.run_rate, frame.days_left())
+        forecast(self.by_end_of_today(), self.run_rate, frame.days_left())
     }
 }
 
 fn outlook(frame: &MonthFrame, cost: &MonthCost) -> Result<MonthOutlook, ApiError> {
     let elapsed = usize::try_from(frame.elapsed).unwrap_or(0);
     let running = cumulative(&cost.days);
-    let projected = projection(cost.month_to_date, cost.run_rate, frame.days_left());
+    let projected = projection(cost.by_end_of_today(), cost.run_rate, frame.days_left());
     let days = (0..frame.days)
         .zip(0_usize..)
         .map(|(offset, index)| {
@@ -299,13 +322,6 @@ const fn level(state: BudgetState) -> BudgetLevel {
     }
 }
 
-/// The project a budget follows: the one its project is merged into, if any.
-fn budget_project(project_id: i64, projects: &[ProjectRecord]) -> Option<&ProjectRecord> {
-    let record = projects.iter().find(|p| p.id == project_id)?;
-    let effective = record.merged_into.unwrap_or(record.id);
-    projects.iter().find(|p| p.id == effective)
-}
-
 /// Every budget this month. Page filters do not apply to budgets.
 fn budgets(
     data: &DataServices,
@@ -313,16 +329,17 @@ fn budgets(
     frame: &MonthFrame,
 ) -> Result<Vec<BudgetStatus>, ApiError> {
     let stored = data.billing.budgets().map_err(|e| internal(&e))?;
-    let projects = data.projects.list_projects().map_err(|e| internal(&e))?;
+    let projects = ProjectNames::read(data)?;
     stored
         .into_iter()
         .map(|stored| {
             let budget = stored.budget;
-            let project = budget
-                .project_id
-                .and_then(|id| budget_project(id, &projects));
-            let filters = project.map_or_else(Filters::new, |p| {
-                Filters::new().only(Dimension::Project, [Some(p.id.to_string())])
+            // A merged project's budget follows the project it is merged into.
+            let project = budget.project_id.and_then(|id| projects.effective(id));
+            // One whose project is unknown must not become a budget for all usage.
+            let filters = budget.project_id.map_or_else(Filters::new, |id| {
+                let id = project.map_or(id, |p| p.id);
+                Filters::new().only(Dimension::Project, [Some(id.to_string())])
             });
             let cost = MonthCost::of(data, scope, frame, &filters)?;
             let limit = NanoUsd(budget.limit_nano_usd);
@@ -330,10 +347,8 @@ fn budgets(
             Ok(BudgetStatus {
                 id: stored.id,
                 label: budget.label,
-                project: project.map(|p| Labelled {
-                    key: p.id.to_string(),
-                    label: p.display_name.clone().unwrap_or_else(|| p.path.clone()),
-                }),
+                project: project.and_then(|p| projects.labelled(p.id)),
+                matches_scope: filters == scope.filters,
                 limit_nano_usd: limit.0,
                 warn_percent: budget.warn_percent,
                 month_to_date_nano_usd: cost.month_to_date.0,
@@ -381,14 +396,14 @@ impl Grouped {
         }
     }
 
-    /// The change in cost from the previous period, by group.
-    fn waterfall(&self, data: &DataServices, scope: &Resolved) -> Result<Waterfall, ApiError> {
-        let previous = costs_by(
-            data,
-            scope,
-            scope.period.previous(),
-            self.labeller.group_by(),
-        )?;
+    /// The change in cost from the `before` period, by group.
+    fn waterfall(
+        &self,
+        data: &DataServices,
+        scope: &Resolved,
+        before: Period,
+    ) -> Result<Waterfall, ApiError> {
+        let previous = costs_by(data, scope, before, self.labeller.group_by())?;
         let change: Contributions<Vec<DimensionValue>> = contributions(
             self.current
                 .iter()
@@ -540,15 +555,23 @@ pub(crate) fn cost(
             .map(joined)
             .collect::<Result<Vec<_>, _>>()?;
         let waterfalls = thread::scope(|w| {
-            let parts: Vec<_> = WATERFALLS
-                .iter()
-                .filter_map(|(shown, _)| grouped.iter().find(|g| g.dimension == *shown))
-                .map(|g| w.spawn(|| g.waterfall(data, scope)))
+            // Without a comparison there is no change to explain.
+            let parts: Vec<_> = scope
+                .previous
+                .into_iter()
+                .flat_map(|before| WATERFALLS.iter().map(move |(shown, _)| (before, shown)))
+                .filter_map(|(before, shown)| {
+                    let group = grouped.iter().find(|g| g.dimension == *shown)?;
+                    Some(w.spawn(move || group.waterfall(data, scope, before)))
+                })
                 .collect();
             parts.into_iter().map(joined).collect::<Result<Vec<_>, _>>()
         })?;
         let scope_cost = RankBy::Cost.amount(&measures(totals));
-        let models = &grouped[0];
+        let models = grouped
+            .iter()
+            .find(|g| g.dimension == BreakdownDimension::Model)
+            .ok_or_else(|| internal(&"the cost breakdowns have no models"))?;
         let month = joined(month)?;
         Ok(Cost {
             kpis: kpis(
@@ -580,9 +603,8 @@ pub(crate) fn cost(
 mod tests {
     use jiff::civil::date;
 
-    use super::{MonthFrame, budget_project, day_count};
+    use super::{MonthFrame, day_count};
     use crate::scope::resolve;
-    use veyra_domain::project::ProjectRecord;
 
     fn scope(end: &str) -> crate::scope::Resolved {
         resolve(&crate::dto::Scope {
@@ -600,6 +622,7 @@ mod tests {
         let frame = MonthFrame::of(&scope("2026-11-20"), date(2026, 11, 12)).unwrap();
         assert_eq!((frame.days, frame.elapsed, frame.days_left()), (30, 12, 18));
         assert_eq!(frame.complete_until, date(2026, 11, 12));
+        assert_eq!(frame.today_index(), Some(11));
     }
 
     #[test]
@@ -607,26 +630,18 @@ mod tests {
         let frame = MonthFrame::of(&scope("2026-11-20"), date(2027, 1, 5)).unwrap();
         assert_eq!((frame.elapsed, frame.days_left()), (30, 0));
         assert_eq!(frame.complete_until, date(2026, 12, 1));
+        assert_eq!(frame.today_index(), None);
     }
 
     #[test]
     fn a_future_month_has_nothing_to_date() {
         let frame = MonthFrame::of(&scope("2026-11-20"), date(2026, 10, 30)).unwrap();
         assert_eq!((frame.elapsed, frame.days_left()), (0, 30));
+        assert_eq!(frame.today_index(), None);
     }
 
     #[test]
-    fn a_budget_follows_its_project_into_a_merge() {
-        let record = |id, merged_into| ProjectRecord {
-            id,
-            path: format!("/p/{id}"),
-            display_name: None,
-            merged_into,
-        };
-        let projects = [record(1, None), record(2, Some(1))];
-        assert_eq!(budget_project(2, &projects).map(|p| p.id), Some(1));
-        assert_eq!(budget_project(1, &projects).map(|p| p.id), Some(1));
-        assert!(budget_project(9, &projects).is_none());
+    fn day_counts_include_both_ends() {
         assert_eq!(day_count(date(2026, 2, 1), date(2026, 2, 28)).unwrap(), 28);
     }
 }

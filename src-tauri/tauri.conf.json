@@ -18,7 +18,8 @@
         "height": 800,
         "minWidth": 960,
         "minHeight": 640,
-        "center": true
+        "center": true,
+        "preventOverflow": true
       }
     ],
     "security": {
@@ -53,7 +54,8 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "publisher": "The Veyra contributors",
+    "publisher": "Nikunj Bansal",
+    "copyright": "Copyright (c) 2026 Nikunj Bansal. All rights reserved.",
     "category": "DeveloperTool",
     "shortDescription": "Local-first AI usage analytics",
     "icon": [

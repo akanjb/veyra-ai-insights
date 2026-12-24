@@ -21,9 +21,7 @@ fn clauses(query: &RangeQuery) -> (String, Vec<Value>) {
     ];
     for (dimension, allowed) in query.filters.iter() {
         let (_, column, integer) = dimension_info(dimension);
-        if let Some(clause) = filter_clause(column, integer, allowed, &mut values) {
-            clauses.push(clause);
-        }
+        clauses.push(filter_clause(column, integer, allowed, &mut values));
     }
     (clauses.join(" AND "), values)
 }

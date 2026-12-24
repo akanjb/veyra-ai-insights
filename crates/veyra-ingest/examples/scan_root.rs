@@ -57,6 +57,7 @@ fn run(
         cancel: &cancel,
         chunk_bytes: DEFAULT_CHUNK_BYTES,
         throttle: None,
+        scratch: &database.with_extension("snapshots"),
     };
     for pass in ["first scan", "rescan"] {
         let started = Instant::now();

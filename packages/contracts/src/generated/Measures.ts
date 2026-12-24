@@ -3,4 +3,8 @@
 /**
  * Additive measures of a group. Money is API-equivalent nano-USD (an estimate).
  */
-export type Measures = { tokens: number, costNanoUsd: number, requests: number, };
+export type Measures = { tokens: number, 
+/**
+ * `None` when there was usage and none of it has a published price.
+ */
+costNanoUsd: number | null, requests: number, };

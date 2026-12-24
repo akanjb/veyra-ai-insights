@@ -6,6 +6,7 @@ import type { Matrix, ModelRow, Models } from "@veyra/contracts";
 
 import {
   modelColors,
+  modelKey,
   otherColor,
   providerColor,
   type ChartTheme,
@@ -90,7 +91,8 @@ export function comparedItems(
             label: row.label,
             value,
             share: 0,
-            color: colors.get(rowId(row)) ?? otherColor(theme),
+            color:
+              colors.get(modelKey({ id: rowId(row), provider: row.provider })) ?? otherColor(theme),
           },
         ];
   });

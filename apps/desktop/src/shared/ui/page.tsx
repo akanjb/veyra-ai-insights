@@ -1,28 +1,49 @@
 /** Building blocks every analytics page shares (docs/planning/03-ux.md §3). */
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 
 import { Card, EmptyState } from "./card";
-import { Skeleton } from "./primitives";
+import { tileWidth } from "./metrics";
+import { Skeleton, cn } from "./primitives";
 
-/** The KPI strip: the first tile is the hero, wider on large screens. */
+/**
+ * The KPI strip: one row on large screens for any number of tiles, the first of which is
+ * the hero and twice as wide.
+ */
 export function KpiGrid({ children }: { children: ReactNode }) {
+  return <div className="flex flex-wrap gap-3 xl:flex-nowrap">{children}</div>;
+}
+
+/** Placeholders shaped like a page: a KPI strip of `tiles` and a primary chart. */
+export function PageSkeleton({ label, tiles = 6 }: { label: string; tiles?: number }) {
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-[minmax(0,2fr)_repeat(5,minmax(0,1fr))]">
-      {children}
+    <div className="grid gap-4" aria-busy="true" aria-label={label}>
+      <KpiGrid>
+        {Array.from({ length: tiles }, (_, i) => (
+          <Skeleton key={i} className={cn("h-28", tileWidth(i === 0))} />
+        ))}
+      </KpiGrid>
+      <Skeleton className="h-80" />
     </div>
   );
 }
 
-/** Placeholders shaped like a page: a KPI strip and a primary chart. */
-export function PageSkeleton({ label }: { label: string }) {
+function ignoreClick(event: MouseEvent) {
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+/**
+ * A page's content. While `refreshing` it still shows the previous filter's results, so it
+ * is dimmed, marked busy and ignores clicks: they would act on rows of the old scope.
+ */
+export function PageBody({ refreshing, children }: { refreshing: boolean; children: ReactNode }) {
   return (
-    <div className="grid gap-4" aria-busy="true" aria-label={label}>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {Array.from({ length: 4 }, (_, i) => (
-          <Skeleton key={i} className="h-28" />
-        ))}
-      </div>
-      <Skeleton className="h-80" />
+    <div
+      className={cn("grid gap-4 transition-opacity delay-150", refreshing && "opacity-50")}
+      aria-busy={refreshing}
+      onClickCapture={refreshing ? ignoreClick : undefined}
+    >
+      {children}
     </div>
   );
 }
@@ -39,7 +60,33 @@ export function NoUsageCard({ title = "Usage" }: { title?: string }) {
   );
 }
 
-/** Two cards side by side on wide screens, stacked below 1100 px. */
+/** In place of a detail page whose address names nothing that is stored. */
+export function NotFound({ what }: { what: "project" | "session" }) {
+  return (
+    <EmptyState title={`This ${what} does not exist`}>
+      The address may be incomplete, or the {what} was deleted.
+    </EmptyState>
+  );
+}
+
+/** Usage exists, but this page has nothing to show for it; says why. */
+export function NothingToShowCard({
+  title,
+  reason,
+  children,
+}: {
+  title: string;
+  reason: string;
+  children: ReactNode;
+}) {
+  return (
+    <Card title={title}>
+      <EmptyState title={reason}>{children}</EmptyState>
+    </Card>
+  );
+}
+
+/** Two cards side by side on wide screens, stacked below 1280 px. */
 export function CardGrid({ children }: { children: ReactNode }) {
   return <div className="grid gap-4 xl:grid-cols-2">{children}</div>;
 }

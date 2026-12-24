@@ -25,6 +25,10 @@ pub enum IngestError {
     UnknownConnector(String),
     #[error("ingestion was cancelled")]
     Cancelled,
+    #[error("the source was turned off")]
+    SourceDisabled,
+    #[error("reading stopped unexpectedly; the log has the details")]
+    Panicked,
 }
 
 impl IngestError {
@@ -41,9 +45,12 @@ impl IngestError {
             Self::Io { .. } | Self::Denied(_) => Some("unreadable-file"),
             Self::Oversize(_) => Some("oversize-file"),
             Self::Snapshot { .. } => Some("unreadable-database"),
-            Self::Store(_) | Self::MissingRoot(_) | Self::UnknownConnector(_) | Self::Cancelled => {
-                None
-            }
+            Self::Store(_)
+            | Self::MissingRoot(_)
+            | Self::UnknownConnector(_)
+            | Self::Cancelled
+            | Self::SourceDisabled
+            | Self::Panicked => None,
         }
     }
 }

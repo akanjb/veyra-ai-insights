@@ -77,6 +77,7 @@ pub enum AssumptionKind {
     InferenceGeoRateMissing,
     ComponentRateMissing,
     HistoryAssumed,
+    CachePricedAsInput,
 }
 
 /// How many events one assumption was made for, and what it means.

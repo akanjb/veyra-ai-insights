@@ -231,6 +231,9 @@ fn filters_select_values_and_unknowns() {
         read(Filters::new().with(Dimension::App, [Some("claude-code".to_owned())])),
         2
     );
+    // Restricted to nothing is not the same as unrestricted.
+    let none = Filters::new().with(Dimension::Model, []);
+    assert_eq!(read(none), 0);
 }
 
 #[test]
@@ -340,7 +343,7 @@ fn repricing_applies_a_new_catalogue_and_rebuilds_rollups() {
 
     let pending = db
         .store
-        .events_priced_with_other_catalog(updated.version(), 100)
+        .events_priced_with_other_catalog(updated.version(), 0, 100)
         .unwrap();
     assert_eq!(pending.len(), 1);
     assert_eq!(
@@ -361,7 +364,7 @@ fn repricing_applies_a_new_catalogue_and_rebuilds_rollups() {
     assert_eq!(all_time(&db.store).cost.total, NanoUsd(3_000_000_000));
     let remaining = db
         .store
-        .events_priced_with_other_catalog(updated.version(), 100)
+        .events_priced_with_other_catalog(updated.version(), 0, 100)
         .unwrap();
     assert_eq!(remaining.len(), 0, "every event now uses the new catalogue");
     // Re-ingesting the same event with the new catalogue is now a no-op.
@@ -524,7 +527,10 @@ fn every_rollup_level_agrees() {
 mod ingestion {
     use std::collections::HashSet;
 
+    use veyra_analytics::dimension::{Dimension, Filters};
+    use veyra_analytics::port::{BaseSumsQuery, BaseSumsReader};
     use veyra_domain::source::ParseIssue;
+    use veyra_domain::time::UtcMillis;
     use veyra_domain::tooling::{ToolCall, ToolOutcome};
     use veyra_store::{FileCheckpoint, IngestBatch, RunStats};
 
@@ -557,6 +563,49 @@ mod ingestion {
                 db.store.write_events(&[(*obs).clone()], now()).unwrap();
             }
             assert_eq!(all_time(&db.store).tokens.output_total, Some(7));
+        }
+    }
+
+    #[test]
+    fn a_repeated_observation_can_only_become_more_authoritative() {
+        let db = TempDb::new();
+        let write = |precedence, output| {
+            let written = observation(precedence, NOV_8, output);
+            db.store.write_events(&[written], now()).unwrap()
+        };
+        write(1, 50);
+        assert_eq!(write(3, 50).unchanged, 1);
+        assert_eq!(write(2, 40).superseded, 1);
+        assert_eq!(all_time(&db.store).tokens.output_total, Some(50));
+        write(1, 50);
+        assert_eq!(write(2, 40).superseded, 1, "it never becomes less so");
+    }
+
+    /// Claude Code's telemetry has final counts but no project; its log has the project.
+    #[test]
+    fn a_project_is_kept_whichever_observation_knows_it() {
+        let log = observation(1, NOV_8 + 1_000, 5);
+        let mut pushed = observation(2, NOV_8 + 2_000, 50);
+        pushed.event.context.project_key = None;
+        pushed.event.context.device_key = None;
+        for order in [[&log, &pushed], [&pushed, &log]] {
+            let db = TempDb::new();
+            for obs in order {
+                db.store.write_events(&[(*obs).clone()], now()).unwrap();
+            }
+            let rows = db
+                .store
+                .read_base_sums(&BaseSumsQuery {
+                    from: UtcMillis(NOV_8),
+                    until: UtcMillis(NOV_8 + 86_400_000),
+                    filters: Filters::new(),
+                    group_by: vec![Dimension::Project],
+                    by_bucket: false,
+                })
+                .unwrap();
+            assert_eq!(rows.len(), 1);
+            assert!(rows[0].key[0].is_some(), "the project is known");
+            assert_eq!(rows[0].sums.tokens.output_total, Some(50));
         }
     }
 
@@ -625,18 +674,25 @@ mod ingestion {
         db.store
             .record_issues(run, source.id, "p/s.jsonl", &[issue, issue])
             .unwrap();
+        let with_issues = RunStats {
+            issues: 2,
+            ..RunStats::default()
+        };
+        db.store.finish_run(run, with_issues, "ok", now()).unwrap();
+        // A run that found nothing new leaves no record.
+        let idle = db.store.start_run("test", now()).unwrap();
         db.store
-            .finish_run(run, RunStats::default(), "ok", now())
+            .finish_run(idle, RunStats::default(), "ok", now())
             .unwrap();
+        assert_eq!(db.store.prune_runs(now()).unwrap(), 0, "not old enough");
+        assert_eq!(db.store.prune_runs(UtcMillis(now().0 + 1)).unwrap(), 1);
     }
 }
 
 mod session_reads {
     use veyra_analytics::activity::{DEFAULT_IDLE_THRESHOLD_MS, activity};
     use veyra_analytics::dimension::{Dimension, Filters};
-    use veyra_analytics::port::{
-        ActivityReader, BaseSumsReader, LabelReader, RangeQuery, SizeReader,
-    };
+    use veyra_analytics::port::{ActivityReader, BaseSumsReader, RangeQuery, SizeReader};
     use veyra_analytics::sessions::{SessionQuery, SessionReader, SessionSort};
     use veyra_analytics::sizes::{SizeHistogram, size_bin};
     use veyra_domain::identity::ModelId;
@@ -729,7 +785,9 @@ mod session_reads {
         assert_eq!(s1.sums.events, 3);
         assert_eq!(s1.sums.tokens.input_uncached, Some(600));
         assert_eq!((s1.first_at.0, s1.last_at.0), (NOV_8, NOV_8 + 40 * MIN));
-        assert_eq!(s1.project.as_deref(), Some("/work/veyra"));
+        let projects = db.store.list_projects().unwrap();
+        let project = projects.iter().find(|p| Some(p.id) == s1.project).unwrap();
+        assert_eq!(project.path, "/work/veyra");
         assert_eq!(s1.models, ["claude-sonnet-5-5"]);
         assert!(page.sessions[1].is_subagent);
         assert_eq!(page.sessions[1].parent_id, Some(s1.id));
@@ -806,19 +864,6 @@ mod session_reads {
         assert_eq!(result.sessions, 3);
         // s1: 0→2 (2 min) and 2→40 (capped at 5 min); s1:a and s2 have one event each.
         assert_eq!(result.active_ms, 7 * MIN);
-    }
-
-    #[test]
-    fn labels_projects() {
-        let db = seeded();
-        let paths: Vec<String> = db
-            .store
-            .projects()
-            .unwrap()
-            .into_iter()
-            .map(|p| p.path)
-            .collect();
-        assert_eq!(paths, ["/work/other", "/work/veyra"]);
     }
 
     fn day() -> RangeQuery {

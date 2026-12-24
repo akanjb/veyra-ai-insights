@@ -59,7 +59,22 @@ pub fn parse_catalog(
             rules.extend(expand_rule(file, &parsed, rule, models)?);
         }
     }
-    Ok(PriceCatalog::new(meta.version, rules)?)
+    let version = format!("{}+{:08x}", meta.version, fingerprint(sources));
+    Ok(PriceCatalog::new(version, rules)?)
+}
+
+/// Fingerprint of everything that decides which model a request used and what it costs,
+/// so stored usage is re-priced after any change without anyone bumping a version
+/// (FNV-1a, folded to 32 bits; line endings do not count).
+fn fingerprint(sources: &Sources<'_>) -> u64 {
+    let files = [sources.models, sources.catalog]
+        .into_iter()
+        .chain(sources.pricing.iter().map(|(_, text)| *text));
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for byte in files.flat_map(str::bytes).filter(|byte| *byte != b'\r') {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+    }
+    (hash >> 32) ^ (hash & 0xffff_ffff)
 }
 
 /// A TOML rule may list several models with identical prices; each becomes one domain

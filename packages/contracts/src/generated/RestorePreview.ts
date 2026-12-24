@@ -10,6 +10,7 @@ export type RestorePreview = { backup: BackupInfo,
  */
 events: number, firstEventAt: number | null, lastEventAt: number | null, 
 /**
- * Events stored now, which the backup replaces.
+ * Events stored now, which the backup replaces. Unknown when the database could not be
+ * opened.
  */
-currentEvents: number, };
+currentEvents: number | null, };

@@ -5,7 +5,7 @@ import { useCommand } from "@/shared/api";
 import { DataTable } from "@/shared/charts";
 import { useFilters, useRawSearch, useReplaceSearch } from "@/shared/filters";
 import { fmt } from "@/shared/format";
-import { Button, Card, EmptyState, ErrorState, Segmented, Skeleton } from "@/shared/ui";
+import { Button, Card, EmptyState, ErrorState, PageBody, Segmented, Skeleton } from "@/shared/ui";
 
 import { SESSION_COLUMNS } from "./session-columns";
 import { useOpenSession } from "@/shared/links";
@@ -94,7 +94,7 @@ export function SessionsPage() {
         </EmptyState>
       ) : (
         <div className="grid gap-3">
-          <div className="overflow-x-auto">
+          <PageBody refreshing={list.isPlaceholderData}>
             <DataTable
               caption="Sessions in the period"
               columns={SESSION_COLUMNS}
@@ -104,9 +104,9 @@ export function SessionsPage() {
                 openSession(r.id);
               }}
             />
-          </div>
+          </PageBody>
           <Pager
-            page={page}
+            page={list.data.page}
             total={list.data.total}
             onPage={(p) => {
               update({ sort, page: p });

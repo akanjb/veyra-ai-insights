@@ -23,6 +23,13 @@ pub fn read_whole(
     relative: &str,
     compression: Compression,
 ) -> Result<Vec<u8>, IngestError> {
+    // Known without reading a large file into memory.
+    if fs
+        .stat(relative)?
+        .is_some_and(|(len, _)| len > MAX_WHOLE_BYTES)
+    {
+        return Err(IngestError::Oversize(relative.into()));
+    }
     let raw = capped(fs.read_at(relative, 0, MAX_WHOLE_BYTES + 1)?, relative)?;
     match compression {
         Compression::None => Ok(raw),

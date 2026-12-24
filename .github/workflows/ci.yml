@@ -12,7 +12,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push replaces a pull request's run; every commit on main keeps its own result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -21,6 +22,7 @@ jobs:
   web:
     name: Web · format, lint, types, tests
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,6 +41,7 @@ jobs:
   ui:
     name: UI · journeys, keyboard, accessibility
     runs-on: ubuntu-22.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,8 +52,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Install Chromium for Playwright
-        run: pnpm --filter @veyra/desktop exec playwright install --with-deps chromium
+      - name: Install browsers for Playwright
+        run: pnpm --filter @veyra/desktop exec playwright install --with-deps chromium webkit
       - name: Dashboard journeys and axe checks (fixture data, both themes)
         run: pnpm --filter @veyra/desktop test:ui
 
@@ -67,6 +70,7 @@ jobs:
             && '["ubuntu-22.04", "windows-latest", "macos-latest"]'
             || '["ubuntu-22.04", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

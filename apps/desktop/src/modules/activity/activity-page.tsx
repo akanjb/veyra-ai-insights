@@ -1,7 +1,7 @@
 import { useCommand } from "@/shared/api";
 import { useFilters, withDay } from "@/shared/filters";
 import { CalendarCard, HoursCard } from "@/shared/time-cards";
-import { CardGrid, ErrorState, NoUsageCard, PageSkeleton } from "@/shared/ui";
+import { CardGrid, ErrorState, NoUsageCard, PageBody, PageSkeleton } from "@/shared/ui";
 
 import {
   ActivityKpiStrip,
@@ -16,14 +16,17 @@ import { hasActivity } from "./activity-model";
 export function ActivityPage() {
   const filters = useFilters();
   const activity = useCommand("get_activity", { scope: filters.scope });
-  if (activity.isPending) return <PageSkeleton label="Loading activity" />;
+  if (activity.isPending) return <PageSkeleton label="Loading activity" tiles={4} />;
   if (activity.isError)
     return <ErrorState error={activity.error} onRetry={() => void activity.refetch()} />;
 
   const data = activity.data;
   const { state, setState } = filters;
+  const selectDay = (date: string) => {
+    setState(withDay(state, date));
+  };
   return (
-    <div className="grid gap-4">
+    <PageBody refreshing={activity.isPlaceholderData}>
       <ActivityKpiStrip activity={data} />
       <p className="text-xs text-muted">
         Active time caps each gap between requests at {String(data.idleThresholdMs / 60_000)}{" "}
@@ -31,7 +34,7 @@ export function ActivityPage() {
       </p>
       {hasActivity(data) ? (
         <>
-          <DailyTimeCard activity={data} />
+          <DailyTimeCard activity={data} onSelectDate={selectDay} />
           <CardGrid>
             <LengthsCard activity={data} />
             <PeaksCard activity={data} />
@@ -42,15 +45,9 @@ export function ActivityPage() {
         <NoUsageCard title="Activity" />
       )}
       <CardGrid>
-        <CalendarCard
-          calendar={data.calendar}
-          accuracy={null}
-          onSelectDate={(date) => {
-            setState(withDay(state, date));
-          }}
-        />
+        <CalendarCard calendar={data.calendar} accuracy={null} onSelectDate={selectDay} />
         <HoursCard hours={data.hours} accuracy={null} />
       </CardGrid>
-    </div>
+    </PageBody>
   );
 }

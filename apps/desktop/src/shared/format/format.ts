@@ -55,7 +55,7 @@ export function usd(
   if (isMissing(nanoUsd)) return MISSING;
   const dollars = nanoUsd / NANO_PER_USD;
   const prefix = options.estimated === true ? "≈" : "";
-  if (dollars !== 0 && Math.abs(dollars) < 0.01) return `${prefix}<$0.01`;
+  if (dollars !== 0 && Math.abs(dollars) < 0.01) return `${prefix}${dollars < 0 ? "-" : ""}<$0.01`;
   const formatter = new Intl.NumberFormat(options.locale, {
     style: "currency",
     currency: "USD",
@@ -182,16 +182,6 @@ export function ago(epochMs: number, now: number = Date.now()): string {
   const hours = Math.floor(minutes / 60);
   if (hours < 48) return `${String(hours)}h ago`;
   return `${String(Math.floor(hours / 24))}d ago`;
-}
-
-/** The last segment of a path ("c:/code/veyra" → "veyra"). */
-export function basename(path: string): string {
-  return (
-    path
-      .split(/[\\/]/)
-      .filter((s) => s !== "")
-      .at(-1) ?? path
-  );
 }
 
 /** A short form of a source-scoped id ("claude-code:1f2e…:a1" → "1f2e3d4c · a1"). */

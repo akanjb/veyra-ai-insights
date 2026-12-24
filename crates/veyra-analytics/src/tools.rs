@@ -13,8 +13,7 @@ use crate::engine::period_index;
 pub const FAILURE_RATE_DEFINITION: &str = "Calls reported as errors, divided by the calls whose outcome is known. Applications that do not report outcomes are left out of both.";
 
 /// What calls per request means.
-pub const CALLS_PER_REQUEST_DEFINITION: &str =
-    "Tool calls divided by model requests: how much each request asked the tools to do.";
+pub const CALLS_PER_REQUEST_DEFINITION: &str = "Tool calls divided by the model requests of applications that record tool calls: how much each request asked the tools to do.";
 
 /// What the MCP share means.
 pub const MCP_SHARE_DEFINITION: &str =

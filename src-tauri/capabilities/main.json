@@ -5,6 +5,9 @@
   "windows": ["main"],
   "permissions": [
     "allow-get-app-info",
+    "allow-get-start-status",
+    "allow-start-fresh",
+    "allow-get-diagnostics",
     "allow-list-sources",
     "allow-set-source-enabled",
     "allow-request-rescan",

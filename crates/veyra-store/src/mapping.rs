@@ -13,18 +13,19 @@ use veyra_domain::tokens::TokenCounts;
 use crate::StoreError;
 use crate::sql::count_from;
 
-/// Selects every column [`row_to_event`] needs; `e.id` is column 0.
+/// Selects every column [`row_to_event`] needs; `e.id` is column 0. The project is the one
+/// the event was recorded in, not the one it is merged into, as in its fingerprint.
 pub const EVENT_SELECT: &str = "SELECT e.id, e.dedup_key, e.occurred_at, e.connector_id, \
      e.parser_version, e.tool_version, s.key, ps.key, e.is_subagent, p.key, d.key, \
      e.provider_id, e.model_id, e.raw_model, e.app_id, e.interface, e.gateway_id, \
      e.granularity, e.service_tier, e.inference_geo_us, e.request_count, e.input_uncached, \
      e.cache_read, e.cache_write_short, e.cache_write_long, e.cache_write_unspecified, \
      e.output_total, e.reasoning, e.tool_tokens, e.reported_cost_nusd, e.acc_tokens, \
-     e.acc_cache, e.acc_reasoning, e.acc_requests, e.acc_cost \
+     e.acc_cache, e.acc_reasoning, e.acc_requests, e.acc_cost, e.fingerprint \
      FROM usage_events e \
      LEFT JOIN sessions s ON s.id = e.session_id \
      LEFT JOIN sessions ps ON ps.id = s.parent_session_id \
-     LEFT JOIN projects p ON p.id = e.project_id \
+     LEFT JOIN projects p ON p.id = e.source_project_id \
      LEFT JOIN devices d ON d.id = e.device_id";
 
 fn corrupt(what: impl std::fmt::Display) -> StoreError {
@@ -46,8 +47,8 @@ fn opt_id<T>(
         .transpose()
 }
 
-/// Maps a row selected with [`EVENT_SELECT`] to `(id, event)`.
-pub fn row_to_event(row: &Row<'_>) -> Result<(i64, UsageEvent), StoreError> {
+/// Maps a row selected with [`EVENT_SELECT`] to `(id, event, fingerprint)`.
+pub fn row_to_event(row: &Row<'_>) -> Result<(i64, UsageEvent, i64), StoreError> {
     let count = |index: usize| -> Result<Option<u64>, StoreError> {
         count_from(row.get::<_, Option<i64>>(index)?, "token count")
     };
@@ -107,5 +108,5 @@ pub fn row_to_event(row: &Row<'_>) -> Result<(i64, UsageEvent), StoreError> {
             cost: accuracy(row, 34)?,
         },
     };
-    Ok((row.get(0)?, event))
+    Ok((row.get(0)?, event, row.get(35)?))
 }

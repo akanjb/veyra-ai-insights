@@ -232,3 +232,68 @@ fn a_storage_failure_stops_the_import() {
     assert_eq!(result, Err(ImportError::Storage("full".into())));
     assert_eq!(calls, 1);
 }
+
+#[test]
+fn a_reply_with_its_reasoning_is_one_request() {
+    let thoughts =
+        |kind: &str, field: &str| json!({"content": {"content_type": kind, field: "abcdabcd"}});
+    let export = json!([conversation(
+        "c1",
+        vec![
+            node("u1", None, "user", 100, json!({})),
+            node(
+                "t1",
+                Some("u1"),
+                "assistant",
+                0,
+                thoughts("thoughts", "content")
+            ),
+            node(
+                "r1",
+                Some("t1"),
+                "assistant",
+                0,
+                thoughts("reasoning_recap", "content")
+            ),
+            node(
+                "a1",
+                Some("r1"),
+                "assistant",
+                40,
+                json!({"metadata": {"model_slug": "gpt-5"}}),
+            ),
+            node("u2", Some("a1"), "user", 10, json!({})),
+            node("a2", Some("u2"), "assistant", 7, json!({})),
+        ],
+    )]);
+    let (result, usage) = run(export.to_string().into_bytes());
+    assert_eq!(result.unwrap().unwrap().replies, 2);
+    let first = usage.iter().find(|u| key(u) == "t1").unwrap();
+    assert_eq!(first.model.as_deref(), Some("gpt-5"));
+    assert_eq!(first.requests, Some(1));
+    assert_eq!(first.tokens.input_uncached, Some(100), "counted once");
+    assert_eq!(first.tokens.output_total, Some(44));
+    assert_eq!(first.tokens.reasoning, Some(4));
+    let second = usage.iter().find(|u| key(u) == "a2").unwrap();
+    assert_eq!(second.tokens.input_uncached, Some(154));
+}
+
+#[test]
+fn unusual_first_conversations_and_nodes_do_not_lose_the_rest() {
+    let mut odd = chat();
+    let mapping = odd["mapping"].as_object_mut().unwrap();
+    // A hidden node without a role, one whose message has an unknown shape, and a loop.
+    mapping.insert(
+        "h1".into(),
+        json!({"parent": "root", "message": {"author": {}}}),
+    );
+    mapping["u1"]["message"] = json!("damaged");
+    mapping["u1"]["parent"] = json!("h1");
+    mapping.insert("l1".into(), json!({"parent": "l2", "message": null}));
+    mapping.insert("l2".into(), json!({"parent": "l1", "message": null}));
+    let export = json!([{"mapping": "damaged"}, odd, chat()]);
+    let (result, usage) = run(export.to_string().into_bytes());
+    let counts = result.unwrap().unwrap();
+    assert_eq!((counts.conversations, counts.skipped), (2, 1));
+    assert_eq!(usage.len(), 6);
+}

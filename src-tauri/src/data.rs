@@ -2,29 +2,38 @@
 //! background ingest worker. Failures are attached to the API, which then reports them
 //! through every data command instead of preventing the window from opening.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager, Runtime};
-use veyra_app::dto::DataChanged;
+use veyra_app::dto::{DataChanged, StartProblem};
 use veyra_app::events::DATA_CHANGED;
-use veyra_app::{Api, AppControl, DataServices, DisplayNames};
+use veyra_app::{Api, AppControl, DataServices, DisplayNames, Recovery, StartFailure};
 use veyra_domain::time::UtcMillis;
 use veyra_ingest::{
     ChangeListener, DEFAULT_PORT, ImportParts, Importer, IngestWorker, PROXY_PORT, Proxy,
     ProxyParts, Receiver, ReceiverParts, WorkerConfig, discovery_env,
 };
 use veyra_registry::Registry;
-use veyra_store::{Storage, Store};
+use veyra_store::{BackupFolder, Storage, Store, StoreError};
 
 use crate::files::Dialogs;
+use crate::instance::{self, LockError};
+use crate::logging;
 
 /// File name of the database inside the local app-data directory.
 const DATABASE: &str = "veyra.db";
 /// The backup folder inside the local app-data directory (ADR-033).
 const BACKUPS: &str = "backups";
-/// The first daily backup waits so the startup scan runs first; then it is checked hourly.
-const FIRST_BACKUP_DELAY: Duration = Duration::from_mins(10);
+/// Where problems are logged.
+const LOGS: &str = "logs";
+/// Short-lived copies of the databases of other applications (ADR-015).
+const SNAPSHOTS: &str = "snapshots";
+/// The first daily backup lets the window open first, but also happens when Veyra is only
+/// used for a few minutes at a time; then it is checked hourly.
+const FIRST_BACKUP_DELAY: Duration = Duration::from_mins(1);
 const BACKUP_CHECK: Duration = Duration::from_hours(1);
 
 /// Restarts the application (to apply a restored backup).
@@ -57,7 +66,7 @@ fn back_up_daily(storage: Arc<Storage>) -> Result<(), String> {
             std::thread::sleep(FIRST_BACKUP_DELAY);
             loop {
                 if let Err(error) = storage.back_up_daily(UtcMillis::now()) {
-                    eprintln!("veyra: daily backup failed: {error}");
+                    log::error!("the daily backup failed: {error}");
                 }
                 std::thread::sleep(BACKUP_CHECK);
             }
@@ -66,24 +75,97 @@ fn back_up_daily(storage: Arc<Storage>) -> Result<(), String> {
         .map_err(|e| format!("cannot start daily backups: {e}"))
 }
 
-/// Opens the database, starts ingestion and attaches both to the API.
+/// Opens the database, starts ingestion and attaches both to the API, on a thread of its
+/// own: a restore or an update of a large database takes a while, and the window must stay
+/// usable meanwhile.
 pub fn start<R: Runtime>(app: &AppHandle<R>) {
-    let services = open(app);
-    app.state::<Api>().attach(services);
+    let handle = app.clone();
+    let started = std::thread::Builder::new()
+        .name("veyra-start".to_owned())
+        .spawn(move || {
+            let opened = catch_unwind(AssertUnwindSafe(|| open(&handle)));
+            let services = opened.unwrap_or_else(|_| Err(failure("starting panicked")));
+            handle.state::<Api>().attach(services);
+        });
+    if let Err(error) = started {
+        let reason = format!("cannot start a thread: {error}");
+        app.state::<Api>().attach(Err(failure(&reason)));
+    }
 }
 
-fn open<R: Runtime>(app: &AppHandle<R>) -> Result<DataServices, String> {
-    // Local, not roaming: the database is per device and can be large.
+/// A failure that nothing in Veyra can recover from.
+fn failure(details: &str) -> StartFailure {
+    StartFailure {
+        problem: StartProblem::Other,
+        details: details.to_owned(),
+        recovery: None,
+    }
+}
+
+/// The app-data directory: local, not roaming, because the database is per device and can
+/// be large. Only the user can read it, as it holds project folders and backups.
+fn data_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     let dir = app
         .path()
         .app_local_data_dir()
         .map_err(|e| format!("no app-data directory: {e}"))?;
-    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    // The error leaves out the path, which can name the user.
+    veyra_ingest::create_private_dir(&dir)
+        .map_err(|e| format!("cannot create the app-data directory: {e}"))?;
+    Ok(dir)
+}
+
+/// Takes the database for this process and opens it. A failure comes with what can still be
+/// done about it.
+fn open_store<R: Runtime>(app: &AppHandle<R>, dir: &Path) -> Result<Arc<Store>, StartFailure> {
+    match instance::lock(dir) {
+        // Kept until the process ends.
+        Ok(lock) => {
+            app.manage(lock);
+        }
+        Err(LockError::Held) => {
+            return Err(StartFailure {
+                problem: StartProblem::AlreadyRunning,
+                ..failure("another copy of Veyra is running")
+            });
+        }
+        // Some file systems have no locks; one copy still works there.
+        Err(LockError::Io(error)) => log::warn!("cannot lock the database: {error}"),
+    }
     let database = dir.join(DATABASE);
-    // A backup the user chose to restore replaces the database before anything opens it.
-    veyra_store::apply_pending_restore(&database)
-        .map_err(|e| format!("cannot apply the restored backup: {e}"))?;
-    let store = Arc::new(Store::open(&database).map_err(|e| e.to_string())?);
+    Store::open_installed(&database)
+        .map(Arc::new)
+        .map_err(|error| StartFailure {
+            problem: match &error {
+                StoreError::SchemaTooNew { .. } => StartProblem::NewerVersion,
+                error if error.is_damage() => StartProblem::Damaged,
+                _ => StartProblem::Other,
+            },
+            details: format!("cannot open the database: {error}"),
+            recovery: Some(Recovery {
+                backups: Arc::new(BackupFolder::new(database, dir.join(BACKUPS))),
+                control: Box::new(Restart(app.clone())),
+            }),
+        })
+}
+
+fn open<R: Runtime>(app: &AppHandle<R>) -> Result<DataServices, StartFailure> {
+    let dir = data_dir(app).map_err(|e| failure(&e))?;
+    match logging::start(dir.join(LOGS), app.path().home_dir().ok()) {
+        Ok(path) => app.state::<Api>().set_log_file(path),
+        Err(error) => eprintln!("veyra: no log: {error}"),
+    }
+    let store = open_store(app, &dir)?;
+    services(app, store, &dir).map_err(|e| failure(&e))
+}
+
+/// Everything that works on the opened database.
+fn services<R: Runtime>(
+    app: &AppHandle<R>,
+    store: Arc<Store>,
+    dir: &Path,
+) -> Result<DataServices, String> {
+    let database = dir.join(DATABASE);
     let storage = Arc::new(Storage::new(
         Arc::clone(&store),
         database,
@@ -133,8 +215,9 @@ fn open<R: Runtime>(app: &AppHandle<R>) -> Result<DataServices, String> {
     let worker = IngestWorker {
         store: Arc::clone(&store),
         registry,
-        connectors,
+        connectors: connectors.into(),
         env: discovery_env(),
+        scratch: dir.join(SNAPSHOTS),
         config: WorkerConfig::default(),
         on_change: notify_changes(app),
     };

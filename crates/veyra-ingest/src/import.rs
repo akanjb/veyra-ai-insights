@@ -66,8 +66,13 @@ impl Batches<'_> {
     fn flush(&mut self) -> Result<(), ImportError> {
         let pending = std::mem::take(&mut self.pending);
         let usage = pending.into_iter().map(|u| (u, self.descriptor));
-        let (_, report) = store_usage(&self.importer.store, &self.importer.registry, usage)
-            .map_err(|e| ImportError::Storage(e.to_string()))?;
+        let (_, report) = store_usage(
+            &self.importer.store,
+            &self.importer.registry,
+            usage,
+            Store::import_events,
+        )
+        .map_err(|e| ImportError::Storage(e.to_string()))?;
         self.summary.inserted += report.inserted;
         self.summary.updated += report.updated;
         self.summary.unchanged += report.unchanged;
@@ -109,10 +114,21 @@ impl ArchiveImport for Importer {
             let read = importer.import(file, &mut |usage| batches.push(usage));
             // What was read before a failure is kept.
             let flushed = batches.flush();
-            if let Some(counts) = read? {
-                flushed?;
-                batches.summary.counts = counts;
-                return Ok(batches.summary);
+            let stored = batches.summary.inserted + batches.summary.updated;
+            match read.and_then(|counts| flushed.map(|()| counts)) {
+                Ok(Some(counts)) => {
+                    batches.summary.counts = counts;
+                    return Ok(batches.summary);
+                }
+                Ok(None) => {}
+                Err(error) if stored > 0 => {
+                    return Err(ImportError::Interrupted {
+                        app_name: descriptor.display_name,
+                        stored,
+                        reason: error.to_string(),
+                    });
+                }
+                Err(error) => return Err(error),
             }
         }
         Err(ImportError::NotRecognized)

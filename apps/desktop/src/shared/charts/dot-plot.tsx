@@ -1,31 +1,33 @@
 import { useMemo } from "react";
 
+import { labelledGrid, nameAxis } from "./axes";
 import { Chart, baseOption, tooltipStyle, type ChartOption } from "./chart";
-import type { RankItem } from "./ranking";
+import type { RankItem, ValueFormat } from "./ranking";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
 import { tooltipContent } from "./tooltip";
 
-type Format = (v: number) => string;
-
-function dotOption(theme: ChartTheme, items: readonly RankItem[], format: Format): ChartOption {
+function dotOption(
+  theme: ChartTheme,
+  items: readonly RankItem[],
+  format: ValueFormat,
+): ChartOption {
   // Drawn bottom-up; reverse so the first item is on top.
   const ordered = [...items].reverse();
   return {
     ...baseOption(theme),
-    grid: { left: 4, right: 24, top: 8, bottom: 4, containLabel: true },
+    grid: labelledGrid({ left: 4, right: 24, top: 8, bottom: 4 }),
     xAxis: {
       type: "value",
       splitLine: { lineStyle: { color: theme.border } },
       axisLabel: { color: theme.subtle, formatter: (v: number) => format(v) },
     },
     yAxis: {
-      type: "category",
-      data: ordered.map((i) => i.label),
-      axisLine: { show: false },
-      axisTick: { show: false },
+      ...nameAxis(
+        theme,
+        ordered.map((i) => i.label),
+      ),
       splitLine: { show: true, lineStyle: { color: theme.border, type: "dotted" } },
-      axisLabel: { color: theme.text, width: 160, overflow: "truncate" },
     },
     tooltip: {
       ...tooltipStyle(theme),
@@ -53,7 +55,7 @@ export function DotPlot({
   label,
 }: {
   items: readonly RankItem[];
-  format: Format;
+  format: ValueFormat;
   label: string;
 }) {
   const theme = useChartTheme();
@@ -70,7 +72,7 @@ export function DotTable({
   valueHeader,
 }: {
   items: readonly RankItem[];
-  format: Format;
+  format: ValueFormat;
   caption: string;
   header: string;
   valueHeader: string;

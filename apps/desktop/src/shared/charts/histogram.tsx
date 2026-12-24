@@ -5,7 +5,7 @@
 import { useMemo } from "react";
 
 import { fmt } from "../format";
-import { categoryAxis, valueAxis } from "./axes";
+import { categoryAxis, labelledGrid, valueAxis } from "./axes";
 import { Chart, baseOption, tooltipStyle, type ChartOption } from "./chart";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
@@ -43,7 +43,7 @@ function histogramOption(
   const color = theme.data[0] ?? theme.accent;
   return {
     ...baseOption(theme),
-    grid: { left: 4, right: 8, top: 12, bottom: 4, containLabel: true },
+    grid: labelledGrid({ left: 4, right: 8, top: 12, bottom: 4 }),
     xAxis: categoryAxis(
       theme,
       bins.map((b) => binLabel(b, bound)),

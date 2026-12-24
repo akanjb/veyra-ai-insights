@@ -19,12 +19,15 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0007_page_rollups.sql"),
     include_str!("../migrations/0008_settings_audit.sql"),
     include_str!("../migrations/0009_tool_rollup.sql"),
+    include_str!("../migrations/0010_priced_units.sql"),
+    include_str!("../migrations/0011_deleted_events.sql"),
+    include_str!("../migrations/0012_run_retention.sql"),
 ];
 
-/// The last version whose migration adds rollup levels. Every level is filled for existing
+/// The last version whose migration adds rollup levels or columns. Every level is filled for existing
 /// data once, when this version is applied: an earlier level may only be filled once all
 /// the levels the rebuild writes exist.
-const ROLLUPS_VERSION: u32 = 9;
+const ROLLUPS_VERSION: u32 = 10;
 
 /// The schema version this build creates and understands.
 #[expect(clippy::cast_possible_truncation, reason = "a handful of migrations")]
@@ -39,6 +42,18 @@ pub fn migrate(connection: &mut Connection) -> Result<u32, StoreError> {
             supported: LATEST_SCHEMA_VERSION,
         });
     }
+    if current == LATEST_SCHEMA_VERSION {
+        return Ok(LATEST_SCHEMA_VERSION);
+    }
+    // Refilling the rollups of a large database sorts more than fits in memory.
+    connection.pragma_update(None, "temp_store", "FILE")?;
+    let migrated = apply_from(connection, current);
+    connection.pragma_update(None, "temp_store", "MEMORY")?;
+    migrated
+}
+
+/// Applies the migrations after version `current`.
+fn apply_from(connection: &mut Connection, current: u32) -> Result<u32, StoreError> {
     for (index, sql) in MIGRATIONS.iter().enumerate().skip(current as usize) {
         let version =
             u32::try_from(index + 1).map_err(|_| StoreError::OutOfRange("schema version"))?;

@@ -5,6 +5,7 @@
 //! run resumes from the last committed checkpoint and re-applies nothing twice.
 
 use std::collections::HashSet;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, SyncSender};
@@ -43,6 +44,22 @@ pub struct IngestContext<'a> {
     pub chunk_bytes: u64,
     /// Optional pause after each committed chunk, to stay light on busy machines.
     pub throttle: Option<Duration>,
+    /// Veyra's own folder for short-lived copies of live databases.
+    pub scratch: &'a Path,
+}
+
+impl IngestContext<'_> {
+    /// Refuses to read or store any more of a source once the scan is cancelled or the user
+    /// turned the source off, also in the middle of a scan.
+    fn check(&self, source_id: i64) -> Result<(), IngestError> {
+        if self.cancel.load(Ordering::Relaxed) {
+            return Err(IngestError::Cancelled);
+        }
+        if !self.store.is_source_enabled(source_id)? {
+            return Err(IngestError::SourceDisabled);
+        }
+        Ok(())
+    }
 }
 
 /// Totals of scanning one or more sources.
@@ -59,6 +76,8 @@ pub struct ScanReport {
     pub updated: u64,
     pub unchanged: u64,
     pub superseded: u64,
+    /// Tool calls and outcomes added to stored events.
+    pub tools: u64,
     pub issues: u64,
 }
 
@@ -70,7 +89,7 @@ impl ScanReport {
     /// Whether stored data changed.
     #[must_use]
     pub const fn changed(&self) -> bool {
-        self.inserted + self.updated > 0
+        self.inserted + self.updated + self.tools > 0
     }
 
     fn absorb(&mut self, other: &Self) {
@@ -84,6 +103,7 @@ impl ScanReport {
         self.updated += other.updated;
         self.unchanged += other.unchanged;
         self.superseded += other.superseded;
+        self.tools += other.tools;
         self.issues += other.issues;
     }
 
@@ -92,6 +112,7 @@ impl ScanReport {
         self.updated += count(summary.updated);
         self.unchanged += count(summary.unchanged);
         self.superseded += count(summary.superseded);
+        self.tools += count(summary.tools);
     }
 
     const fn stats(&self) -> RunStats {
@@ -125,7 +146,9 @@ pub fn scan_all(context: &IngestContext<'_>, trigger: &str) -> Result<ScanReport
     let run_id = context.store.start_run(trigger, UtcMillis::now())?;
     let mut outcome = "ok";
     for source in &enabled {
-        match scan_source(context, source, run_id) {
+        // A reader that panics on one source must not end the reading of all of them.
+        let scanned = catch_unwind(AssertUnwindSafe(|| scan_source(context, source, run_id)));
+        match scanned.unwrap_or(Err(IngestError::Panicked)) {
             Ok(report) => {
                 total.absorb(&report);
                 context
@@ -136,7 +159,7 @@ pub fn scan_all(context: &IngestContext<'_>, trigger: &str) -> Result<ScanReport
                 outcome = "cancelled";
                 break;
             }
-            Err(IngestError::Store(error)) => {
+            Err(IngestError::Store(error)) if !error.is_about_data() => {
                 let _ = context
                     .store
                     .finish_run(run_id, total.stats(), "failed", UtcMillis::now());
@@ -195,7 +218,13 @@ pub fn scan_source(
             file,
             side_files: side_files(&fs, connector.as_ref(), &file.relative),
         };
-        if let Err(error) = reader.read(checkpoints.get(&file.relative), &mut report) {
+        let read = context
+            .check(source.id)
+            .and_then(|()| reader.read(checkpoints.get(&file.relative), &mut report));
+        if let Err(error) = read {
+            if matches!(error, IngestError::SourceDisabled) {
+                break; // What was stored before stays.
+            }
             let Some(kind) = error.file_issue() else {
                 return Err(error);
             };
@@ -267,8 +296,26 @@ impl FileReader<'_, '_> {
         if tail::unchanged(version, checkpoint, self.parser_version()) {
             return Ok(());
         }
-        let data = read_whole(self.fs, &self.file.relative, compression)?;
-        self.read_all(&data, version, checkpoint, report)
+        let data = match read_whole(self.fs, &self.file.relative, compression) {
+            Ok(data) => data,
+            // Recorded like a read, so it is not tried again until the file changes.
+            Err(IngestError::Oversize(_)) => {
+                let issue = ParseIssue {
+                    kind: "oversize-file",
+                    offset: 0,
+                };
+                return self.commit_all(vec![issue], None, version, checkpoint, report);
+            }
+            Err(error) => return Err(error),
+        };
+        // The last line of a log that is being written may be incomplete. It is read with the
+        // change that completes it.
+        let data = if is_json_lines(&self.file.relative) {
+            tail::complete_lines(&data).0
+        } else {
+            &data
+        };
+        self.commit_all(Vec::new(), Some(data), version, checkpoint, report)
     }
 
     /// Re-reads the database through a snapshot when it or its write-ahead log changed.
@@ -292,15 +339,16 @@ impl FileReader<'_, '_> {
             return Ok(());
         }
         let path = self.fs.verified_path(&self.file.relative)?;
-        let rows = database_rows(&path, queries)?;
-        self.read_all(&rows, version, checkpoint, report)
+        let rows = database_rows(&path, queries, self.context.scratch)?;
+        self.commit_all(Vec::new(), Some(&rows), version, checkpoint, report)
     }
 
-    /// Parses complete content in one step, committed with a checkpoint recording the
-    /// content's `(size, modified)` version.
-    fn read_all(
+    /// Parses complete content, if it could be read, in one step, committed with `issues` and
+    /// a checkpoint recording the content's `(size, modified)` version.
+    fn commit_all(
         &self,
-        data: &[u8],
+        issues: Vec<ParseIssue>,
+        data: Option<&[u8]>,
         (size, modified): (u64, Option<UtcMillis>),
         checkpoint: Option<&StoredCheckpoint>,
         report: &mut ScanReport,
@@ -311,10 +359,12 @@ impl FileReader<'_, '_> {
         report.files_read += 1;
         let mut step = Step {
             batch: IngestBatch::default(),
-            issues: Vec::new(),
+            issues,
             lines: 0,
         };
-        self.parse(data, 0, &mut step);
+        if let Some(data) = data {
+            self.parse(data, 0, &mut step);
+        }
         step.batch.checkpoint = Some(FileCheckpoint {
             source_id: self.source_id,
             path: self.file.relative.clone(),
@@ -341,12 +391,19 @@ impl FileReader<'_, '_> {
         report: &mut ScanReport,
     ) -> Result<(), IngestError> {
         let parser_version = self.parser_version();
+        let mut failure = None;
         let (plan, restart) = tail::plan(self.file, checkpoint, parser_version, |len| {
-            self.head(len)
-                .ok()
-                .filter(|head| head.1 == len)
-                .map(|head| head.0)
+            match self.head(len) {
+                Ok((hash, read)) => (read == len).then_some(hash),
+                Err(error) => {
+                    failure = Some(error);
+                    None
+                }
+            }
         });
+        if let Some(error) = failure {
+            return Err(error); // Tried again with the next scan.
+        }
         let ReadPlan::From(position) = plan else {
             return Ok(());
         };
@@ -406,9 +463,7 @@ impl FileReader<'_, '_> {
         head: &mut (i64, u32),
         chunk: u64,
     ) -> Result<Option<(Step, bool)>, IngestError> {
-        if self.context.cancel.load(Ordering::Relaxed) {
-            return Err(IngestError::Cancelled);
-        }
+        self.context.check(self.source_id)?;
         let start = *position;
         let buffer = self.fs.read_at(&self.file.relative, start, chunk)?;
         let at_end = count(buffer.len()) < chunk;
@@ -452,6 +507,7 @@ impl FileReader<'_, '_> {
 
     /// Commits a step: its events, tool outcomes and checkpoint in one transaction.
     fn commit(&self, step: &Step, report: &mut ScanReport) -> Result<(), IngestError> {
+        self.context.check(self.source_id)?;
         report.lines += step.lines;
         report.record_write(self.context.store.commit(&step.batch, UtcMillis::now())?);
         report.issues += count(step.issues.len());
@@ -520,6 +576,20 @@ impl FileReader<'_, '_> {
             from += count(buffer.len());
         }
     }
+}
+
+/// Whether a file holds one JSON object per line, rather than one document.
+fn is_json_lines(relative: &str) -> bool {
+    let name = Path::new(relative);
+    let inner = match name.extension() {
+        Some(extension) if extension.eq_ignore_ascii_case("zst") => {
+            Path::new(name.file_stem().unwrap_or_default())
+        }
+        _ => name,
+    };
+    inner
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("jsonl"))
 }
 
 /// How many leading bytes are fingerprinted once `offset` bytes have been read.

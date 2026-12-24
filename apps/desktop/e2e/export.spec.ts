@@ -16,7 +16,9 @@ test("a report starts from the page and can hide project names", async ({ page }
   await open(page, "/projects");
   await page.getByRole("button", { name: "Export report" }).click();
   const dialog = page.getByRole("dialog", { name: "Export report" });
-  await expect(dialog.getByLabel("Report")).toHaveValue("byProject");
+  await expect(dialog.getByRole("combobox", { name: "Report", exact: true })).toHaveValue(
+    "byProject",
+  );
   const preview = dialog.getByRole("region", { name: "Report preview" });
   await expect(preview.getByRole("columnheader", { name: "Path" })).toBeVisible();
 

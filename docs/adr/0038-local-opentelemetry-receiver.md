@@ -25,8 +25,9 @@ Constraints:
    - JSON needs no protobuf or gRPC stack. Usage arrives in log events, not in metrics.
 3. **Refused requests.**
    - Requests carrying an `Origin` header are refused, as are requests whose `Host` is not `127.0.0.1` or `localhost` on the receiver's port. This blocks web pages and DNS rebinding.
-   - Bodies are limited to 8 MiB and headers to 16 KiB, with a 10-second timeout per connection.
+   - Bodies are limited to 8 MiB and headers to 16 KiB, with 10 seconds for the whole request and as many for the answer, so a client that sends one byte at a time cannot hold the connection open.
    - Connections are answered one at a time, then closed.
+   - The card shows why the latest export was refused. Only requests to OTLP paths count: anything else on the computer may knock on the port.
    - The HTTP handling is about 150 lines of tested code rather than a server framework.
 4. **The connector owns the mapping.**
    - `SourceConnector` gains two optional methods: `telemetry_service`, the `service.name` the tool reports, and `telemetry_usage`, which maps one log record to a `RawUsage`.

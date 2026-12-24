@@ -6,19 +6,26 @@ import { DataTable } from "@/shared/charts";
 import { useFilters } from "@/shared/filters";
 import { MEASURE, MISSING, fmt } from "@/shared/format";
 import { useOpenProject } from "@/shared/links";
-import { Button, Card, EmptyState, ErrorState, PageSkeleton, Sparkline } from "@/shared/ui";
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  PageBody,
+  PageSkeleton,
+  Sparkline,
+} from "@/shared/ui";
 
 import { MergeDialog, RenameDialog } from "./project-dialogs";
-import { folderOf, searchProjects } from "./projects-model";
+import { searchProjects } from "./projects-model";
 
 type Editing = { kind: "rename" | "merge"; project: ProjectInfo } | null;
 
 function ProjectCell({ project }: { project: ProjectInfo }) {
-  const folder = folderOf(project);
   return (
     <div className="grid min-w-0">
       <span className="font-medium break-all">{project.label}</span>
-      {folder === null ? null : <span className="text-xs break-all text-muted">{folder}</span>}
+      <span className="text-xs break-all text-muted">{project.path}</span>
       {project.aliases.length === 0 ? null : (
         <span className="text-xs text-muted">
           + {project.aliases.length} merged {project.aliases.length === 1 ? "folder" : "folders"}
@@ -28,7 +35,16 @@ function ProjectCell({ project }: { project: ProjectInfo }) {
   );
 }
 
-function RowActions({ project, edit }: { project: ProjectInfo; edit: (e: Editing) => void }) {
+function RowActions({
+  project,
+  canMerge,
+  edit,
+}: {
+  project: ProjectInfo;
+  /** Merging takes a second project. */
+  canMerge: boolean;
+  edit: (e: Editing) => void;
+}) {
   // Buttons inside a clickable row: keep their clicks and keys from opening the project.
   const stop = (event: { stopPropagation: () => void }) => {
     event.stopPropagation();
@@ -45,25 +61,36 @@ function RowActions({ project, edit }: { project: ProjectInfo; edit: (e: Editing
       >
         Rename
       </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-label={`Merge ${project.label} into another project`}
-        onClick={() => {
-          edit({ kind: "merge", project });
-        }}
-      >
-        Merge
-      </Button>
+      {canMerge ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={`Merge ${project.label} into another project`}
+          onClick={() => {
+            edit({ kind: "merge", project });
+          }}
+        >
+          Merge
+        </Button>
+      ) : null}
     </div>
   );
 }
 
-function ProjectTable({ rows, edit }: { rows: readonly ProjectRow[]; edit: (e: Editing) => void }) {
+function ProjectTable({
+  rows,
+  canMerge,
+  edit,
+}: {
+  rows: readonly ProjectRow[];
+  canMerge: boolean;
+  edit: (e: Editing) => void;
+}) {
   const open = useOpenProject();
   return (
     <DataTable<ProjectRow>
       caption="Projects"
+      empty="No project matches the search"
       rows={rows}
       rowKey={(r) => String(r.project.id)}
       onRowClick={(r) => {
@@ -84,7 +111,10 @@ function ProjectTable({ rows, edit }: { rows: readonly ProjectRow[]; edit: (e: E
           header: "Last active",
           cell: (r) => (r.lastActiveAt === null ? MISSING : fmt.ago(r.lastActiveAt)),
         },
-        { header: "Actions", cell: (r) => <RowActions project={r.project} edit={edit} /> },
+        {
+          header: "Actions",
+          cell: (r) => <RowActions project={r.project} canMerge={canMerge} edit={edit} />,
+        },
       ]}
     />
   );
@@ -120,7 +150,7 @@ export function ProjectsPage() {
             onChange={(e) => {
               setSearch(e.target.value);
             }}
-            className="h-7 w-48 rounded-control border border-border bg-surface px-2 text-sm text-text"
+            className="h-7 w-48 min-w-0 rounded-control border border-border bg-surface px-2 text-sm text-text"
           />
         </label>
       }
@@ -130,9 +160,9 @@ export function ProjectsPage() {
           Projects appear once a source records usage in a working directory.
         </EmptyState>
       ) : (
-        <div className="overflow-x-auto">
-          <ProjectTable rows={shown} edit={setEditing} />
-        </div>
+        <PageBody refreshing={projects.isPlaceholderData}>
+          <ProjectTable rows={shown} canMerge={all.length > 1} edit={setEditing} />
+        </PageBody>
       )}
       {editing?.kind === "rename" ? (
         <RenameDialog project={editing.project} onClose={close} />

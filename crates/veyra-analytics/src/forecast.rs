@@ -10,7 +10,7 @@ pub const RUN_RATE_DAYS: usize = 7;
 pub const RUN_RATE_DEFINITION: &str = "API-equivalent cost over the last 7 complete days, divided by 7. Days without usage count as zero.";
 
 /// What the month forecast means.
-pub const FORECAST_DEFINITION: &str = "A projection, not a bill: month-to-date API-equivalent cost plus the daily run rate for each day left in the month.";
+pub const FORECAST_DEFINITION: &str = "A projection, not a bill: month-to-date API-equivalent cost, plus what today is still short of the daily run rate, plus the run rate for each day left in the month.";
 
 /// What a budget's state means.
 pub const BUDGET_DEFINITION: &str = "A monthly limit on API-equivalent cost. It warns once month-to-date cost reaches its warning share, and is over once it reaches the limit. The forecast state applies the same thresholds to the month forecast.";
@@ -35,6 +35,13 @@ pub fn forecast(month_to_date: NanoUsd, run_rate: NanoUsd, days_left: u32) -> Na
             .0
             .saturating_add(run_rate.0.saturating_mul(i64::from(days_left))),
     )
+}
+
+/// What a day that is not over is still expected to cost: whatever `spent` is short of the
+/// run rate. A day that already cost more is expected to add nothing.
+#[must_use]
+pub fn rest_of_day(spent: NanoUsd, run_rate: NanoUsd) -> NanoUsd {
+    NanoUsd(run_rate.0.saturating_sub(spent.0).max(0))
 }
 
 /// Running totals: each value plus every value before it.
@@ -86,7 +93,9 @@ pub fn budget_state(cost: NanoUsd, limit: NanoUsd, warn_percent: u8) -> BudgetSt
 mod tests {
     use veyra_domain::money::NanoUsd;
 
-    use super::{BudgetState, budget_state, cumulative, forecast, projection, run_rate};
+    use super::{
+        BudgetState, budget_state, cumulative, forecast, projection, rest_of_day, run_rate,
+    };
 
     fn usd(n: i64) -> NanoUsd {
         NanoUsd(n * 1_000_000_000)
@@ -120,6 +129,15 @@ mod tests {
             projection(usd(30), usd(2), 3),
             vec![usd(32), usd(34), usd(36)]
         );
+    }
+
+    #[test]
+    fn the_rest_of_today_tops_it_up_to_the_run_rate() {
+        // Just after midnight nearly the whole run rate is still to come; late on a busy
+        // day nothing is.
+        assert_eq!(rest_of_day(usd(0), usd(7)), usd(7));
+        assert_eq!(rest_of_day(usd(5), usd(7)), usd(2));
+        assert_eq!(rest_of_day(usd(9), usd(7)), usd(0));
     }
 
     #[test]

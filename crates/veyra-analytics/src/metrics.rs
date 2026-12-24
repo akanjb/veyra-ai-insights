@@ -88,7 +88,8 @@ impl MetricId {
     /// This metric's definition.
     #[must_use]
     pub fn definition(self) -> &'static MetricDefinition {
-        METRICS.iter().find(|m| m.id == self).unwrap_or(&METRICS[0])
+        // Definitions are in the order of the ids, checked when compiling.
+        &METRICS[self as usize]
     }
 
     #[must_use]
@@ -163,6 +164,16 @@ pub fn net_cache_benefit_nano_usd(sums: &BaseSums) -> Option<i64> {
     }
 }
 
+/// Every id has its definition at its own place.
+const _: () = {
+    assert!(METRICS.len() == MetricId::CostPerMillionOutputTokens as usize + 1);
+    let mut index = 0;
+    while index < METRICS.len() {
+        assert!(METRICS[index].id as usize == index);
+        index += 1;
+    }
+};
+
 /// The registry. Token totals reuse the domain's canonical formulas (`TokenCounts`).
 pub const METRICS: &[MetricDefinition] = &[
     MetricDefinition {
@@ -235,7 +246,7 @@ pub const METRICS: &[MetricDefinition] = &[
         label: "API-equivalent cost",
         unit: Unit::Money,
         description: "What the recorded tokens would cost at published API prices in effect at the time. An estimate, not a bill; unpriced models are excluded (see pricing coverage).",
-        compute: |s| Some(MetricValue::Money(s.cost.total)),
+        compute: |s| s.api_equivalent_cost().map(MetricValue::Money),
     },
     MetricDefinition {
         id: MetricId::ReportedCost,
@@ -298,8 +309,8 @@ pub const METRICS: &[MetricDefinition] = &[
         key: "cost_per_request",
         label: "Cost per request",
         unit: Unit::Money,
-        description: "API-equivalent cost divided by requests.",
-        compute: |s| money_per(s.cost.total, 1, s.requests?),
+        description: "API-equivalent cost divided by the requests that have a price.",
+        compute: |s| money_per(s.cost.total, 1, s.requests_priced?),
     },
     MetricDefinition {
         id: MetricId::TokensPerRequest,
@@ -314,8 +325,8 @@ pub const METRICS: &[MetricDefinition] = &[
         key: "cost_per_million_output_tokens",
         label: "Cost per 1M output tokens",
         unit: Unit::MoneyPerMillionTokens,
-        description: "API-equivalent cost per million output tokens: an effective rate comparable across models.",
-        compute: |s| money_per(s.cost.total, 1_000_000, s.tokens.output_total?),
+        description: "API-equivalent cost per million output tokens: an effective rate comparable across models. Requests without a price are left out.",
+        compute: |s| money_per(s.cost.total, 1_000_000, s.output_priced?),
     },
 ];
 

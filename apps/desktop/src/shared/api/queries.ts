@@ -42,19 +42,23 @@ export function commandKey<C extends CommandName>(command: C, request: CommandRe
 
 /**
  * Runs a command as a cached query. Previous results stay visible while a new request
- * (for example, after a filter change) loads, so cards never flash empty.
+ * (for example, after a filter change) loads, so cards never flash empty;
+ * `isPlaceholderData` is true meanwhile. Turn `keepPrevious` off where results of another
+ * request would mislead, such as the columns of another report. `refetchMs` asks again
+ * at that interval, for what the core sends no event about.
  */
 export function useCommand<C extends CommandName>(
   command: C,
   request: CommandRequest<C>,
-  options: { enabled?: boolean } = {},
+  options: { enabled?: boolean; keepPrevious?: boolean; refetchMs?: number } = {},
 ) {
   const client = useApiClient();
   return useQuery<CommandResponse<C>>({
     queryKey: commandKey(command, request),
     queryFn: () => client.call(command, request),
-    placeholderData: keepPreviousData,
+    ...(options.keepPrevious === false ? {} : { placeholderData: keepPreviousData }),
     enabled: options.enabled ?? true,
+    refetchInterval: options.refetchMs ?? false,
   });
 }
 
@@ -76,21 +80,34 @@ export function useCommandAction<C extends CommandName>(command: C) {
   });
 }
 
+/** The least time between two refreshes, so an active session does not reload every card. */
+const REFRESH_INTERVAL_MS = 5_000;
+
 /**
- * Refreshes every query when the core reports that stored usage changed. Returns when
- * that last happened (epoch ms), or `null` before the first change.
+ * Refreshes every query when the core reports that stored usage changed: at once, and
+ * then at most every {@link REFRESH_INTERVAL_MS} with all that changed meanwhile. Returns
+ * when usage last changed (epoch ms), or `null` before the first change.
  */
 export function useLiveRefresh(): number | null {
   const client = useApiClient();
   const queries = useQueryClient();
   const [lastChange, setLastChange] = useState<number | null>(null);
-  useEffect(
-    () =>
-      client.subscribe("data-changed", () => {
-        setLastChange(Date.now());
-        void queries.invalidateQueries();
-      }),
-    [client, queries],
-  );
+  useEffect(() => {
+    let refreshedAt = -Infinity;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = () => {
+      timer = undefined;
+      refreshedAt = Date.now();
+      void queries.invalidateQueries();
+    };
+    const stop = client.subscribe("data-changed", () => {
+      setLastChange(Date.now());
+      timer ??= setTimeout(refresh, Math.max(0, refreshedAt + REFRESH_INTERVAL_MS - Date.now()));
+    });
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
+  }, [client, queries]);
   return lastChange;
 }

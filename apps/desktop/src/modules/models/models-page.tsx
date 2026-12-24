@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { useCommand } from "@/shared/api";
 import { useFilters } from "@/shared/filters";
-import { CardGrid, ErrorState, NoUsageCard, PageSkeleton } from "@/shared/ui";
+import { CardGrid, ErrorState, NoUsageCard, PageBody, PageSkeleton } from "@/shared/ui";
 
 import { CompareCard, LeaderboardCard, MatrixCard, ShareCard, TimelineCard } from "./models-cards";
 import { COMPARE_MIN, hasModels, rowId, toggleCompared } from "./models-model";
@@ -23,7 +23,7 @@ export function ModelsPage() {
   if (!hasModels(data)) return <NoUsageCard title="Models & Providers" />;
   const comparedRows = compared.flatMap((id) => data.leaderboard.filter((r) => rowId(r) === id));
   return (
-    <div className="grid gap-4">
+    <PageBody refreshing={models.isPlaceholderData}>
       <ShareCard models={data} />
       <LeaderboardCard
         models={data}
@@ -50,6 +50,6 @@ export function ModelsPage() {
         />
       </CardGrid>
       <TimelineCard models={data} />
-    </div>
+    </PageBody>
   );
 }

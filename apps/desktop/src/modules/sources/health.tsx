@@ -6,11 +6,20 @@ import { cn } from "@/shared/ui";
 
 export type HealthTone = "ok" | "warn" | "off";
 
-export function health(source: SourceSummary): { label: string; tone: HealthTone } {
+/** Enabled sources are read every few minutes while the app runs. */
+const STALE_AFTER_MS = 24 * 60 * 60_000;
+
+export function health(
+  source: SourceSummary,
+  now: number = Date.now(),
+): { label: string; tone: HealthTone } {
   if (!source.enabled) return { label: "Not enabled", tone: "off" };
   if (source.lastError !== null) return { label: "Last scan failed", tone: "warn" };
   if (source.lastSuccessAt === null) return { label: "Waiting for first scan", tone: "warn" };
-  return { label: `Up to date · ${fmt.ago(source.lastSuccessAt)}`, tone: "ok" };
+  const read = fmt.ago(source.lastSuccessAt, now);
+  return now - source.lastSuccessAt > STALE_AFTER_MS
+    ? { label: `Last read ${read}`, tone: "warn" }
+    : { label: `Up to date · ${read}`, tone: "ok" };
 }
 
 /** The health of several sources together: nothing enabled, any problem, or all well. */

@@ -80,7 +80,8 @@ pub struct RawUsage {
     pub session_key: Option<String>,
     pub parent_session_key: Option<String>,
     pub is_subagent: bool,
-    /// Working directory, used to attribute the usage to a project.
+    /// The project folder the usage counts toward: where the session was started when the
+    /// source tells, else the working directory.
     pub cwd: Option<String>,
     pub tool_version: Option<String>,
     pub accuracy: AccuracyMap,
@@ -170,8 +171,12 @@ pub struct SourceHealth {
 pub trait IngestControl: Send + Sync {
     /// Scan every enabled source now.
     fn request_scan(&self);
-    /// Sources were enabled or disabled: re-watch the enabled ones and scan.
+    /// Sources were enabled or disabled: re-watch the enabled ones and scan. A disabled
+    /// source is not read any further, even by a scan that is running.
     fn sources_changed(&self);
+    /// Stop reading for good, because Veyra is closing. Returns once reading has stopped,
+    /// or after a few seconds.
+    fn stop(&self);
 }
 
 /// A usage source parser.

@@ -62,17 +62,20 @@ pub enum Assumption {
     ComponentRateMissing,
     /// The event predates the rule's verification; prices are assumed unchanged.
     HistoryAssumed,
+    /// Another model has no published cache rate, so its input rate was used (what-if).
+    CachePricedAsInput,
 }
 
 impl Assumption {
     /// Every assumption, in the order they are shown.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::UnspecifiedCacheWriteAtShortRate,
         Self::PromptSizeUnknownBaseTierUsed,
         Self::ServiceTierRateMissing,
         Self::InferenceGeoRateMissing,
         Self::ComponentRateMissing,
         Self::HistoryAssumed,
+        Self::CachePricedAsInput,
     ];
 
     fn bit(self) -> u32 {
@@ -83,6 +86,7 @@ impl Assumption {
             Self::InferenceGeoRateMissing => 1 << 3,
             Self::ComponentRateMissing => 1 << 4,
             Self::HistoryAssumed => 1 << 5,
+            Self::CachePricedAsInput => 1 << 6,
         }
     }
 
@@ -107,6 +111,9 @@ impl Assumption {
             }
             Self::HistoryAssumed => {
                 "The request is older than the date its price was checked; the price is assumed not to have changed since."
+            }
+            Self::CachePricedAsInput => {
+                "The other model has no published price for cached prompts, so its normal input price was used for them."
             }
         }
     }
@@ -244,7 +251,8 @@ pub fn price_event(event: &UsageEvent, catalog: &PriceCatalog) -> EventCost {
 ///
 /// The counts carry no per-request prompt size, so prompt-length tiers cannot apply and
 /// the base rates are used (recorded when the rule has tiers); every request is taken to
-/// have used the standard service tier.
+/// have used the standard service tier. Cache tokens the rule has no rate for are priced
+/// as input: without that cache, they would have been sent as ordinary prompt tokens.
 #[must_use]
 pub fn price_tokens(tokens: &TokenCounts, rule: &PriceRule) -> (CostBreakdown, Assumptions) {
     let mut assumptions = Assumptions::default();
@@ -255,7 +263,21 @@ pub fn price_tokens(tokens: &TokenCounts, rule: &PriceRule) -> (CostBreakdown, A
         main: Multiplier::ONE,
         cache_read: Multiplier::ONE,
     };
-    let breakdown = compute(tokens, &rule.base, standard, &mut assumptions);
+    let rates = RateCard {
+        cache_read: rule.base.cache_read.or(Some(rule.base.input)),
+        cache_write_short: rule.base.cache_write_short.or(Some(rule.base.input)),
+        cache_write_long: rule.base.cache_write_long.or(Some(rule.base.input)),
+        ..rule.base
+    };
+    let used = |count: Option<u64>| count.is_some_and(|n| n > 0);
+    if (rule.base.cache_read.is_none() && used(tokens.cache_read))
+        || (rule.base.cache_write_short.is_none()
+            && (used(tokens.cache_write_short) || used(tokens.cache_write_unspecified)))
+        || (rule.base.cache_write_long.is_none() && used(tokens.cache_write_long))
+    {
+        assumptions.insert(Assumption::CachePricedAsInput);
+    }
+    let breakdown = compute(tokens, &rates, standard, &mut assumptions);
     (breakdown, assumptions)
 }
 
@@ -325,8 +347,11 @@ fn compute(
     let cache_read = price(tokens.cache_read, rates.cache_read, factors.cache_read);
     let output = match (rates.reasoning, tokens.reasoning, tokens.output_total) {
         (Some(reasoning_rate), Some(reasoning), Some(output)) => {
-            price(Some(output - reasoning), Some(rates.output), m)
-                + price(Some(reasoning), Some(reasoning_rate), m)
+            price(
+                Some(output.saturating_sub(reasoning)),
+                Some(rates.output),
+                m,
+            ) + price(Some(reasoning), Some(reasoning_rate), m)
         }
         _ => price(tokens.output_total, Some(rates.output), m),
     };

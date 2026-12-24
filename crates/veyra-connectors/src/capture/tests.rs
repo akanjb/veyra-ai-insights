@@ -35,6 +35,7 @@ fn scan(
         path,
         request_id,
         at: AT,
+        complete: true,
         fallback_id: "f1",
     })
 }
@@ -264,4 +265,50 @@ fn every_route_has_its_own_application() {
         );
         assert!(route.upstream.starts_with("https://"));
     }
+}
+
+#[test]
+fn openai_cache_writes_are_taken_out_of_the_input() {
+    for (written, uncached, kept) in [(300, 100, 300), (1_100, 0, 400)] {
+        let body = format!(
+            r#"{{"id":"resp_1","model":"gpt-6.2-sol","usage":{{"input_tokens":1000,"output_tokens":5,"input_tokens_details":{{"cached_tokens":600,"cache_write_tokens":{written}}}}}}}"#
+        );
+        let raw = scan("openai", JSON, "/v1/responses", None, &body, 4096).unwrap();
+        assert_eq!(raw.tokens.input_uncached, Some(uncached));
+        assert_eq!(raw.tokens.cache_read, Some(600));
+        assert_eq!(raw.tokens.cache_write_unspecified, Some(kept));
+    }
+}
+
+#[test]
+fn a_response_that_was_cut_off_keeps_what_it_said_as_partial() {
+    let mut scanner = route("anthropic").scanner(Some(SSE));
+    scanner.feed(
+        b"data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"model\":\"claude-opus-5\",\"usage\":{\"input_tokens\":900,\"output_tokens\":1}}}\n\ndata: {\"type\":\"conte",
+    );
+    let raw = scanner
+        .finish(&Exchange {
+            path: "/v1/messages",
+            request_id: Some("req_1"),
+            at: AT,
+            complete: false,
+            fallback_id: "f1",
+        })
+        .unwrap();
+    assert_eq!(raw.natural_key, "anthropic:req_1");
+    assert_eq!(raw.tokens.input_uncached, Some(900));
+    assert_eq!(raw.accuracy.tokens, Accuracy::Partial);
+    assert_eq!(raw.requests, Some(1));
+}
+
+#[test]
+fn usage_is_read_from_bodies_too_large_to_parse() {
+    // Text that looks like the fields comes with escaped quotes.
+    let vector = "0.123456789,".repeat(17 * 1024 * 1024 / 12);
+    let body = format!(
+        r#"{{"object":"list","data":[{{"embedding":[{vector}0],"note":"\"usage\":{{}}"}}],"model":"text-embedding-3-large","usage":{{"prompt_tokens":8000,"total_tokens":8000}},"note":"\"usage\": 1"}}"#
+    );
+    let raw = scan("openai", JSON, "/v1/embeddings", None, &body, 1 << 20).unwrap();
+    assert_eq!(raw.model.as_deref(), Some("text-embedding-3-large"));
+    assert_eq!(raw.tokens.input_uncached, Some(8_000));
 }

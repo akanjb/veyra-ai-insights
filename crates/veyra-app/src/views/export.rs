@@ -5,15 +5,17 @@
 use std::collections::BTreeMap;
 
 use sha2::{Digest, Sha256};
-use veyra_analytics::billing::daily_billing;
+use veyra_analytics::billing::{TOTALLED_CURRENCY, daily_billing};
 use veyra_analytics::dimension::Dimension;
 use veyra_analytics::engine::GroupResult;
 use veyra_analytics::metrics::{MetricId, MetricValue};
 use veyra_analytics::query::TimeGrain;
 use veyra_analytics::sums::BaseSums;
 use veyra_domain::billing::EntryKind;
+use veyra_domain::project::{ProjectRecord, folder_name};
 
 use super::kpis::token_accuracy;
+use super::project_names::ProjectNames;
 use super::rankings::{Labeller, groups_of};
 use super::{evaluated, internal, local_date, measures};
 use crate::DataServices;
@@ -101,6 +103,7 @@ pub(crate) fn report(data: &DataServices, request: ExportRequest) -> Result<Repo
             end: request.scope.end,
             time_zone: request.scope.time_zone,
             redaction: request.redaction,
+            filters: request.scope.filters,
         },
     })
 }
@@ -113,7 +116,7 @@ fn measured(mut cells: Vec<Cell>, sums: &BaseSums) -> Vec<Cell> {
         Some(MetricValue::Count(n)) => Cell::Count(n),
         _ => Cell::Empty,
     }));
-    cells.push(Cell::Money(sums.cost.total));
+    cells.push(sums.api_equivalent_cost().map_or(Cell::Empty, Cell::Money));
     cells.push(Cell::Text(API_EQUIVALENT.to_owned()));
     cells.push(token_accuracy(sums).map_or(Cell::Empty, |class| {
         Cell::Text(accuracy_label(class).to_owned())
@@ -146,14 +149,17 @@ fn by_tokens(mut groups: Vec<GroupResult>) -> Vec<GroupResult> {
     groups
 }
 
-/// One row per local day, week or month of the scope, empty periods included.
+/// One row per local day, week or month of the scope, empty periods included. A week or
+/// month that began before the scope is dated from the scope's first day, since only its
+/// usage from then on is counted.
 fn by_period(data: &DataServices, scope: &Resolved, grain: TimeGrain) -> Result<Rows, ApiError> {
     let series = evaluated(data, &scope.spec(vec![], grain, false))?.series;
     let rows = series
         .iter()
         .map(|point| {
+            let start = point.start.max(scope.period.from());
             Ok(measured(
-                vec![Cell::Text(local_date(point.start, &scope.time_zone)?)],
+                vec![Cell::Text(local_date(start, &scope.time_zone)?)],
                 &point.sums,
             ))
         })
@@ -161,22 +167,49 @@ fn by_period(data: &DataServices, scope: &Resolved, grain: TimeGrain) -> Result<
     Ok((vec![key("period_start", "Period start")], rows))
 }
 
+/// What to call each project in a report without folder paths: its name, or else its
+/// folder's name, with a number when several projects are called that. The label shown on
+/// the pages is not used, because it can include parent folders.
+fn names_without_paths(projects: &BTreeMap<i64, ProjectRecord>) -> BTreeMap<i64, String> {
+    let name_of = |p: &ProjectRecord| match (&p.display_name, folder_name(&p.path)) {
+        (Some(name), _) => name.clone(),
+        (None, "/") => format!("Project {}", p.id),
+        (None, folder) => folder.to_owned(),
+    };
+    let mut uses: BTreeMap<String, usize> = BTreeMap::new();
+    for project in projects.values() {
+        *uses.entry(name_of(project)).or_default() += 1;
+    }
+    projects
+        .values()
+        .map(|p| {
+            let name = name_of(p);
+            let shared = uses[&name] > 1;
+            let name = if shared {
+                format!("{name} (project {})", p.id)
+            } else {
+                name
+            };
+            (p.id, name)
+        })
+        .collect()
+}
+
 fn by_project(
     data: &DataServices,
     scope: &Resolved,
     redaction: ExportRedaction,
 ) -> Result<Rows, ApiError> {
-    let records: BTreeMap<String, (String, Option<String>)> = data
-        .projects
-        .list_projects()
-        .map_err(|e| internal(&e))?
-        .into_iter()
-        .map(|p| (p.id.to_string(), (p.path, p.display_name)))
-        .collect();
+    let names = ProjectNames::read(data)?;
     let hash = if redaction.hash_project_names {
         Some(ProjectHash::of(data)?)
     } else {
         None
+    };
+    let anonymous = if redaction.drop_paths {
+        names_without_paths(names.records())
+    } else {
+        BTreeMap::new()
     };
     // A path names its project, so hashed names never come with paths.
     let with_paths = !(redaction.drop_paths || redaction.hash_project_names);
@@ -189,15 +222,20 @@ fn by_project(
                 .first()
                 .cloned()
                 .flatten()
-                .and_then(|id| records.get(&id));
+                .and_then(|id| names.records().get(&id.parse().ok()?));
             let name = match (record, &hash) {
                 (None, _) => "No project".to_owned(),
-                (Some((path, _)), Some(hash)) => hash.name(path),
-                (Some((path, name)), None) => name.clone().unwrap_or_else(|| path.clone()),
+                (Some(p), Some(hash)) => hash.name(&p.path),
+                (Some(p), None) => anonymous
+                    .get(&p.id)
+                    .map(String::as_str)
+                    .or_else(|| names.label(p.id))
+                    .unwrap_or("No project")
+                    .to_owned(),
             };
             let mut cells = vec![Cell::Text(name)];
             if with_paths {
-                cells.push(record.map_or(Cell::Empty, |(path, _)| Cell::Text(path.clone())));
+                cells.push(record.map_or(Cell::Empty, |p| Cell::Text(p.path.clone())));
             }
             measured(cells, &group.totals)
         })
@@ -257,19 +295,22 @@ fn by_application(data: &DataServices, scope: &Resolved) -> Result<Rows, ApiErro
 }
 
 /// API-equivalent cost per provider, then each recorded subscription and charge in the
-/// period (US dollars only, as on the Cost page), each row in its own cost kind.
+/// period, each row in its own cost kind. Amounts in other currencies are named but not
+/// converted, as on the Cost page.
 fn cost_summary(data: &DataServices, scope: &Resolved) -> Result<Rows, ApiError> {
     let mut rows = by_dimension(data, scope, Dimension::Provider)?;
     let days = usize::try_from(scope.days).unwrap_or(0);
     let entries = data.billing.billing_entries().map_err(|e| internal(&e))?;
     for stored in entries {
-        let entry = stored.entry;
+        let mut entry = stored.entry;
+        let is_usd = entry.currency == TOTALLED_CURRENCY;
+        let currency = std::mem::replace(&mut entry.currency, TOTALLED_CURRENCY.to_owned());
         let billing = daily_billing(std::slice::from_ref(&entry), scope.start, days);
         let (kind, amount) = match entry.kind {
             EntryKind::Subscription => (SUBSCRIPTION, billing.subscription_total().amount()),
             EntryKind::Charge => (CHARGE, billing.charge_total().amount()),
         };
-        // Nothing in the period, or not in US dollars.
+        // Nothing in the period.
         if amount.0 == 0 {
             continue;
         }
@@ -277,13 +318,19 @@ fn cost_summary(data: &DataServices, scope: &Resolved) -> Result<Rows, ApiError>
             || "All providers".to_owned(),
             |p| data.names.label_provider(p).label,
         );
-        let mut cells = vec![Cell::Text(format!("{provider}: {}", entry.label))];
+        let (note, cost) = if is_usd {
+            (String::new(), Cell::Money(amount))
+        } else {
+            let amount = Cell::Money(amount).text();
+            let amount = amount.trim_end_matches('0').trim_end_matches('.');
+            (
+                format!(" ({amount} {currency}, not converted)"),
+                Cell::Empty,
+            )
+        };
+        let mut cells = vec![Cell::Text(format!("{provider}: {}{note}", entry.label))];
         cells.extend(MEASURES.iter().map(|_| Cell::Empty));
-        cells.extend([
-            Cell::Money(amount),
-            Cell::Text(kind.to_owned()),
-            Cell::Empty,
-        ]);
+        cells.extend([cost, Cell::Text(kind.to_owned()), Cell::Empty]);
         rows.push(cells);
     }
     Ok((vec![key("item", "Provider or item")], rows))

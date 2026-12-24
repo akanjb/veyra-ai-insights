@@ -1,3 +1,4 @@
-# Pricing catalogue metadata. Bump `version` whenever any pricing file changes; stored
-# event costs record the version that produced them, and changed versions are re-priced.
-version = "2026-11-08.1"
+# Pricing catalogue metadata. `version` is the date the prices were last checked. The
+# loader adds a fingerprint of the registry files to it, so any change to a price, a
+# model or an alias re-prices stored usage at the next start.
+version = "2026-12-24"

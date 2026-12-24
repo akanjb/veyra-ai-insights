@@ -13,6 +13,9 @@ macro_rules! for_each_command {
     ($callback:ident) => {
         $callback! {
             get_app_info($crate::dto::AppInfoRequest) -> $crate::dto::AppInfo;
+            get_start_status($crate::dto::StartStatusRequest) -> $crate::dto::StartStatus;
+            start_fresh($crate::dto::FreshStartRequest) -> $crate::dto::FreshStart;
+            get_diagnostics($crate::dto::DiagnosticsRequest) -> $crate::dto::Diagnostics;
             list_sources($crate::dto::ListSourcesRequest) -> $crate::dto::SourceList;
             set_source_enabled($crate::dto::SetSourceEnabledRequest) -> $crate::dto::SourceSummary;
             request_rescan($crate::dto::RescanRequest) -> $crate::dto::RescanAccepted;
@@ -46,7 +49,7 @@ macro_rules! for_each_command {
             create_backup($crate::dto::CreateBackupRequest) -> $crate::dto::BackupInfo;
             preview_restore($crate::dto::RestoreRequest) -> $crate::dto::RestorePreview;
             restore_backup($crate::dto::RestoreRequest) -> $crate::dto::RestoreScheduled;
-            preview_delete($crate::dto::DeleteDataRequest) -> $crate::dto::DeletePreview;
+            preview_delete($crate::dto::PreviewDeleteRequest) -> $crate::dto::DeletePreview;
             delete_data($crate::dto::DeleteDataRequest) -> $crate::dto::DataDeleted;
             list_sessions($crate::dto::SessionsRequest) -> $crate::dto::SessionList;
             get_session($crate::dto::SessionRequest) -> $crate::dto::SessionDetail;

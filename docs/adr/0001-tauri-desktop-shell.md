@@ -20,7 +20,7 @@ Use **Tauri 2** (pinned `tauri = 2.12.5`, CLI 2.12.4) with a Rust core and the s
 
 ## Consequences
 
-- Rendering differs between three webview engines, so it must be tested on each (CI builds on all three).
+- Rendering differs between three webview engines, so it must be tested on each (CI can build on all three; while the repository is private, macOS and Linux run on demand, see ADR-021).
 - Security advisories in Tauri 2.x are fixed at or above 2.11.6. We stay current via the supply-chain policy (ADR-017).
 
 ## Revisit when

@@ -42,3 +42,21 @@ test("a filter chosen in the sheet shows as a named chip and survives navigation
     .click();
   await expect(page).toHaveURL(/\/sessions\?.*model=claude-opus-5-5/);
 });
+
+test("results of the previous filter are marked and ignore clicks while new ones load", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await open(page, "/");
+  const body = page.locator("main [aria-busy]").first();
+  const project = page.getByRole("region", { name: "Projects" });
+  await page.clock.pauseAt(new Date(Date.now() + 60 * 60 * 1000));
+  await page.getByRole("button", { name: "Period: Last 30 days" }).click();
+  await page.getByRole("menuitemradio", { name: "Last 7 days" }).click();
+  await expect(body).toHaveAttribute("aria-busy", "true");
+  await project.getByRole("button", { name: /table/i }).click();
+  await expect(project.getByRole("table")).toHaveCount(0);
+
+  await page.clock.resume();
+  await expect(body).toHaveAttribute("aria-busy", "false");
+});

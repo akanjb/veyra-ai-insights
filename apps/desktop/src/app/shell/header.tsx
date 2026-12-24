@@ -8,7 +8,7 @@ import { ExportDialog, defaultPreset } from "@/shared/export";
 import { fmt } from "@/shared/format";
 import { Button, Kbd, Tip } from "@/shared/ui";
 
-import type { Page } from "../navigation";
+import type { PageHeading } from "../navigation";
 
 /** Re-renders periodically so relative times ("12s ago") stay current. */
 function useNow(intervalMs: number): number {
@@ -55,7 +55,7 @@ export function Header({
   lastChange,
   onOpenPalette,
 }: {
-  page: Page;
+  page: PageHeading;
   sources: readonly SourceSummary[];
   lastChange: number | null;
   onOpenPalette: () => void;
@@ -96,7 +96,7 @@ export function Header({
           </span>
         </Button>
       </div>
-      {exporting ? (
+      {exporting && page.to !== null ? (
         <ExportDialog
           initialPreset={defaultPreset(page.to)}
           onClose={() => {

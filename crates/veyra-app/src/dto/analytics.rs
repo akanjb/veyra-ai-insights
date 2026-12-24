@@ -54,8 +54,9 @@ pub enum AccuracyClass {
 pub struct Measures {
     #[ts(type = "number")]
     pub tokens: u64,
-    #[ts(type = "number")]
-    pub cost_nano_usd: i64,
+    /// `None` when there was usage and none of it has a published price.
+    #[ts(type = "number | null")]
+    pub cost_nano_usd: Option<i64>,
     #[ts(type = "number")]
     pub requests: u64,
 }
@@ -128,8 +129,7 @@ pub struct RankRow {
     /// Provider of a model row, for its identity colour.
     pub provider: Option<String>,
     pub measures: Measures,
-    /// Share (0–1) of the scope's total of the measure the ranking is ordered by: tokens,
-    /// or API-equivalent cost on the Cost page.
+    /// Share (0–1) of the scope's total of the measure the ranking is ordered by.
     pub share: f64,
     /// Groups merged into this row (1 for a single group).
     #[ts(type = "number")]
@@ -192,11 +192,24 @@ pub enum Highlight {
     CostChange { change: f64 },
 }
 
+/// The measure a ranking orders groups by, and that its shares are of.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum RankBy {
+    #[default]
+    Tokens,
+    /// API-equivalent cost.
+    Cost,
+    Requests,
+}
+
 /// Request for [`crate::Api::get_overview`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct OverviewRequest {
     pub scope: Scope,
+    /// What the model and project rankings are ordered by.
+    pub rank_by: RankBy,
 }
 
 /// Everything the Overview page shows for a scope.

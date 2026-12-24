@@ -25,7 +25,9 @@ pub static EVENT_SUMS_SELECT: LazyLock<String> = LazyLock::new(|| {
          COALESCE(SUM(c.status = 'partial'), 0), COALESCE(SUM(c.status = 'unpriced-model'), 0), \
          COALESCE(SUM({total}), 0), \
          COALESCE(SUM(CASE WHEN c.status IN ('priced', 'partial') THEN {total} ELSE 0 END), 0), \
-         {exact}, {provider}, {partial}, {estimated}, {unsupported}",
+         {exact}, {provider}, {partial}, {estimated}, {unsupported}, \
+         SUM(CASE WHEN c.status IN ('priced', 'partial') THEN e.request_count END), \
+         SUM(CASE WHEN c.status IN ('priced', 'partial') THEN e.output_total END)",
         exact = by_accuracy("exact"),
         provider = by_accuracy("provider-reported"),
         partial = by_accuracy("partial"),
@@ -105,7 +107,7 @@ pub fn dimension_info(
 
 /// Additive measures stored in every rollup table, in this order. Every analytics read
 /// aggregates exactly these with `SUM`.
-pub const ROLLUP_SUM_COLUMNS: [&str; 28] = [
+pub const ROLLUP_SUM_COLUMNS: [&str; 30] = [
     "events",
     "requests",
     "input_uncached",
@@ -134,6 +136,8 @@ pub const ROLLUP_SUM_COLUMNS: [&str; 28] = [
     "tokens_partial",
     "tokens_estimated",
     "tokens_unsupported",
+    "requests_priced",
+    "output_priced",
 ];
 
 /// `SUM(c1), SUM(c2), …` over [`ROLLUP_SUM_COLUMNS`].

@@ -23,10 +23,14 @@ import type { DeleteBillingEntryRequest } from "./DeleteBillingEntryRequest";
 import type { DeleteBudgetRequest } from "./DeleteBudgetRequest";
 import type { DeleteDataRequest } from "./DeleteDataRequest";
 import type { DeletePreview } from "./DeletePreview";
+import type { Diagnostics } from "./Diagnostics";
+import type { DiagnosticsRequest } from "./DiagnosticsRequest";
 import type { ExportImported } from "./ExportImported";
 import type { ExportPreview } from "./ExportPreview";
 import type { ExportRequest } from "./ExportRequest";
 import type { ExportSaved } from "./ExportSaved";
+import type { FreshStart } from "./FreshStart";
+import type { FreshStartRequest } from "./FreshStartRequest";
 import type { ImportExportRequest } from "./ImportExportRequest";
 import type { ListSourcesRequest } from "./ListSourcesRequest";
 import type { MergeProjectRequest } from "./MergeProjectRequest";
@@ -34,6 +38,7 @@ import type { Models } from "./Models";
 import type { ModelsRequest } from "./ModelsRequest";
 import type { Overview } from "./Overview";
 import type { OverviewRequest } from "./OverviewRequest";
+import type { PreviewDeleteRequest } from "./PreviewDeleteRequest";
 import type { ProjectDetail } from "./ProjectDetail";
 import type { ProjectInfo } from "./ProjectInfo";
 import type { ProjectList } from "./ProjectList";
@@ -57,6 +62,8 @@ import type { SetSourceEnabledRequest } from "./SetSourceEnabledRequest";
 import type { SetTelemetryReceiverRequest } from "./SetTelemetryReceiverRequest";
 import type { SourceList } from "./SourceList";
 import type { SourceSummary } from "./SourceSummary";
+import type { StartStatus } from "./StartStatus";
+import type { StartStatusRequest } from "./StartStatusRequest";
 import type { StorageOverview } from "./StorageOverview";
 import type { StorageRequest } from "./StorageRequest";
 import type { TelemetryReceiverInfo } from "./TelemetryReceiverInfo";
@@ -72,6 +79,9 @@ import type { WhatIfRequest } from "./WhatIfRequest";
 /** Request and response types of every command, keyed by command name. */
 export interface CommandMap {
   get_app_info: { request: AppInfoRequest; response: AppInfo };
+  get_start_status: { request: StartStatusRequest; response: StartStatus };
+  start_fresh: { request: FreshStartRequest; response: FreshStart };
+  get_diagnostics: { request: DiagnosticsRequest; response: Diagnostics };
   list_sources: { request: ListSourcesRequest; response: SourceList };
   set_source_enabled: { request: SetSourceEnabledRequest; response: SourceSummary };
   request_rescan: { request: RescanRequest; response: RescanAccepted };
@@ -105,7 +115,7 @@ export interface CommandMap {
   create_backup: { request: CreateBackupRequest; response: BackupInfo };
   preview_restore: { request: RestoreRequest; response: RestorePreview };
   restore_backup: { request: RestoreRequest; response: RestoreScheduled };
-  preview_delete: { request: DeleteDataRequest; response: DeletePreview };
+  preview_delete: { request: PreviewDeleteRequest; response: DeletePreview };
   delete_data: { request: DeleteDataRequest; response: DataDeleted };
   list_sessions: { request: SessionsRequest; response: SessionList };
   get_session: { request: SessionRequest; response: SessionDetail };
@@ -115,6 +125,9 @@ export type CommandName = keyof CommandMap;
 
 export const COMMAND_NAMES = [
   "get_app_info",
+  "get_start_status",
+  "start_fresh",
+  "get_diagnostics",
   "list_sources",
   "set_source_enabled",
   "request_rescan",

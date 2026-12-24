@@ -16,5 +16,6 @@ describe("highlight wording", () => {
     expect(highlightText({ kind: "cacheSaved", netNanoUsd: 4_000_000_000 }).value).toBe("≈$4.00");
     expect(highlightText({ kind: "costChange", change: -0.1 }).label).toBe("Cost down");
     expect(highlightText({ kind: "costChange", change: 0.2 }).label).toBe("Cost up");
+    expect(highlightText({ kind: "costChange", change: 0 }).label).toBe("Cost unchanged");
   });
 });

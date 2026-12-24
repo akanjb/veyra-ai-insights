@@ -64,11 +64,12 @@ fn valid_request(cmd: &str) -> Value {
         "comparison": "previous",
         "filters": { "providers": [], "models": [], "apps": [], "interfaces": [], "projects": [] }
     });
+    let deletion = json!({ "timeZone": "UTC", "start": null, "end": null, "connectorId": null });
     match cmd {
         "set_source_enabled" => json!({ "sourceId": 1, "enabled": false }),
         "set_telemetry_receiver" | "set_capture_proxy" => json!({ "enabled": false }),
-        "get_overview"
-        | "get_usage"
+        "get_overview" => json!({ "scope": scope, "rankBy": "tokens" }),
+        "get_usage"
         | "get_cost"
         | "get_cost_assumptions"
         | "get_cache"
@@ -80,8 +81,8 @@ fn valid_request(cmd: &str) -> Value {
             "format": "csv", "redaction": { "hashProjectNames": true, "dropPaths": true } }),
         "get_what_if" => json!({ "scope": scope, "model": null }),
         "get_storage" => json!({ "timeZone": "UTC" }),
-        "preview_delete" | "delete_data" => json!({ "timeZone": "UTC", "start": null,
-            "end": null, "connectorId": null }),
+        "preview_delete" => deletion,
+        "delete_data" => json!({ "scope": deletion, "expectedEvents": 1 }),
         "preview_restore" | "restore_backup" => json!({ "name": "veyra-1.db" }),
         "list_sessions" => {
             json!({ "scope": scope, "sort": "lastActive", "page": 0, "pageSize": 50 })
@@ -89,7 +90,7 @@ fn valid_request(cmd: &str) -> Value {
         "get_session" | "unmerge_project" | "delete_billing_entry" | "delete_budget" => {
             json!({ "id": 1 })
         }
-        "get_project" => json!({ "scope": scope, "id": 1 }),
+        "get_project" => json!({ "scope": scope, "id": 1, "rankBy": "tokens" }),
         "rename_project" => json!({ "id": 1, "name": "Veyra" }),
         "merge_project" => json!({ "from": 1, "into": 2 }),
         "save_billing_entry" => json!({ "id": null, "entry": {

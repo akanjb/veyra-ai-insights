@@ -24,6 +24,16 @@ pub enum ImportError {
     /// The file is an export but could not be read to the end.
     #[error("the export cannot be read: {0}")]
     Unreadable(String),
+    /// Reading stopped part-way, after some usage was stored.
+    #[error(
+        "the {app_name} export was not read to its end: {reason}. {stored} replies were stored"
+    )]
+    Interrupted {
+        app_name: &'static str,
+        /// Records added or updated before it stopped.
+        stored: u64,
+        reason: String,
+    },
     /// The usage could not be stored.
     #[error("the usage cannot be stored: {0}")]
     Storage(String),
@@ -81,6 +91,7 @@ pub trait ArchiveImport: Send + Sync {
     ///
     /// # Errors
     /// [`ImportError::NotRecognized`] when no importer reads the file; otherwise why it
-    /// stopped. Records stored before a failure stay stored.
+    /// stopped. Records stored before a failure stay stored, and the error is then
+    /// [`ImportError::Interrupted`].
     fn import(&self, file: &mut dyn ReadSeek) -> Result<ImportSummary, ImportError>;
 }

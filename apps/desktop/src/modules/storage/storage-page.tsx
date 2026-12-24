@@ -1,6 +1,5 @@
 /** The Storage page: Veyra's own database, what it holds, and its backups (ADR-033). */
-import type { BackupInfo, MonthEvents, StorageOverview, TableBytes } from "@veyra/contracts";
-import { useState } from "react";
+import type { AuditedAction, MonthEvents, StorageOverview, TableBytes } from "@veyra/contracts";
 
 import { useCommand, useCommandMutation } from "@/shared/api";
 import { DataTable } from "@/shared/charts";
@@ -8,8 +7,9 @@ import { systemTimeZone } from "@/shared/filters";
 import { fmt } from "@/shared/format";
 import { Button, Card, ErrorState, FormError, Skeleton, Stat } from "@/shared/ui";
 
+import { BackupList } from "./backup-list";
+import { CopyDiagnostics } from "./copy-diagnostics";
 import { DeleteData } from "./delete-data";
-import { RestoreDialog } from "./restore-dialog";
 
 function Footprint({ storage }: { storage: StorageOverview }) {
   return (
@@ -21,10 +21,7 @@ function Footprint({ storage }: { storage: StorageOverview }) {
           label="First event"
           value={storage.firstEventAt === null ? fmt.MISSING : fmt.dateTime(storage.firstEventAt)}
         />
-        <Stat
-          label="Backups"
-          value={`${String(storage.backups.length)} of ${String(storage.keptBackups)}`}
-        />
+        <Stat label="Backups" value={fmt.integer(storage.backups.length)} />
       </dl>
     </Card>
   );
@@ -32,39 +29,14 @@ function Footprint({ storage }: { storage: StorageOverview }) {
 
 function Backups({ storage }: { storage: StorageOverview }) {
   const create = useCommandMutation("create_backup");
-  const [restoring, setRestoring] = useState<BackupInfo | null>(null);
   return (
     <Card title="Backups">
       <div className="grid gap-3">
         <p className="text-xs text-muted">
-          Veyra backs up its database once a day and keeps the newest {String(storage.keptBackups)}.
-          Your tools&apos; own files are never touched.
+          Veyra backs up its database once a day and keeps the newest {String(storage.keptBackups)},
+          and a few more taken before deletions. Your tools&apos; own files are never touched.
         </p>
-        {storage.backups.length === 0 ? (
-          <p className="text-sm text-muted">No backups yet.</p>
-        ) : (
-          <ul className="grid gap-2" aria-label="Backups">
-            {storage.backups.map((b) => (
-              <li key={b.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                <span data-numeric>{fmt.dateTime(b.createdAt)}</span>
-                <span className="text-muted" data-numeric>
-                  {fmt.bytes(b.bytes)}
-                </span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="ml-auto"
-                  aria-label={`Restore the backup of ${fmt.dateTime(b.createdAt)}`}
-                  onClick={() => {
-                    setRestoring(b);
-                  }}
-                >
-                  Restore…
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <BackupList backups={storage.backups} />
         <FormError error={create.error} />
         <div>
           <Button
@@ -78,12 +50,28 @@ function Backups({ storage }: { storage: StorageOverview }) {
           </Button>
         </div>
       </div>
-      {restoring === null ? null : (
-        <RestoreDialog
-          backup={restoring}
-          onClose={() => {
-            setRestoring(null);
-          }}
+    </Card>
+  );
+}
+
+/** What the audit log recorded lately. */
+function RecentChanges({ log }: { log: readonly AuditedAction[] }) {
+  return (
+    <Card
+      title="Recent changes"
+      definition="What was changed, exported, imported or deleted in Veyra, newest first. Kept on this computer only."
+    >
+      {log.length === 0 ? (
+        <p className="text-sm text-muted">Nothing recorded yet.</p>
+      ) : (
+        <DataTable<AuditedAction & { key: string }>
+          caption="Recent changes"
+          columns={[
+            { header: "When", cell: (e) => fmt.dateTime(e.at) },
+            { header: "What", cell: (e) => <span className="break-words">{e.detail}</span> },
+          ]}
+          rows={log.map((e, i) => ({ ...e, key: String(i) }))}
+          rowKey={(e) => e.key}
         />
       )}
     </Card>
@@ -125,6 +113,13 @@ export function StoragePage() {
           />
         </Card>
       </div>
+      <RecentChanges log={data.auditLog} />
+      <Card
+        title="Diagnostics"
+        definition="The version, the system and the latest lines of Veyra's problem log. No project, file or usage is named."
+      >
+        <CopyDiagnostics />
+      </Card>
     </div>
   );
 }

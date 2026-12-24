@@ -56,8 +56,11 @@ export function localHourWeekday(at: number, timeZone: string): { weekday: numbe
 export const tokensOf = (e: FixtureEvent): number =>
   e.input + e.cacheRead + e.cacheWrite + e.output;
 
-export function measuresOf(events: readonly FixtureEvent[]): Measures {
-  return events.reduce<Measures>(
+/** Measures whose cost is known: every fixture model has a price. */
+export type PricedMeasures = Measures & { costNanoUsd: number };
+
+export function measuresOf(events: readonly FixtureEvent[]): PricedMeasures {
+  return events.reduce<PricedMeasures>(
     (m, e) => ({
       tokens: m.tokens + tokensOf(e),
       costNanoUsd: m.costNanoUsd + e.costNanoUsd,
@@ -80,7 +83,7 @@ export function select(flat: readonly Flat[], scope: Scope, start: string, end: 
       allowed(f.providers, event.provider) &&
       allowed(f.apps, session.app) &&
       allowed(f.interfaces, session.interface) &&
-      allowed(f.projects, String(session.projectId))
+      allowed(f.projects, String(session.project.id))
     );
   });
 }
@@ -139,12 +142,12 @@ export function rank(
   groups: Map<string, { label: string; provider: string | null; events: FixtureEvent[] }>,
   n: number,
   scopeTotal: number,
-  pick: (m: Measures) => number = (m) => m.tokens,
+  pick: (m: PricedMeasures) => number = (m) => m.tokens,
 ): RankRow[] {
   const rows = [...groups.entries()]
     .map(([key, g]) => ({ key, ...g, measures: measuresOf(g.events) }))
     .sort((a, b) => pick(b.measures) - pick(a.measures));
-  const share = (m: Measures) => (scopeTotal === 0 ? 0 : pick(m) / scopeTotal);
+  const share = (m: PricedMeasures) => (scopeTotal === 0 ? 0 : pick(m) / scopeTotal);
   const top: RankRow[] = rows.slice(0, n).map((r) => ({
     key: r.key,
     label: r.label,
@@ -170,18 +173,14 @@ export function rank(
   return top;
 }
 
-export function sessionRow(
-  session: FixtureSession,
-  events: readonly FixtureEvent[],
-  projects: readonly string[],
-): SessionRow {
+export function sessionRow(session: FixtureSession, events: readonly FixtureEvent[]): SessionRow {
   const times = events.map((e) => e.at).sort((a, b) => a - b);
   const flat = events.map((event) => ({ session, event }));
   return {
     id: session.id,
     key: session.key,
     app: session.app,
-    project: projects[session.projectId - 1] ?? null,
+    project: session.project,
     models: [...new Set(events.map((e) => e.model))].sort().map(fixtureLabel),
     isSubagent: session.parentId !== null,
     parentId: session.parentId,

@@ -84,38 +84,56 @@ interface ChartProps {
 export function Chart({ option, label, height = 260, onClick }: ChartProps) {
   const host = useRef<HTMLDivElement>(null);
   const instance = useRef<echarts.ECharts | null>(null);
+  const click = useRef(onClick);
+  // Series the user switched off in the legend stay off when the chart is redrawn.
+  const hidden = useRef(new Set<string>());
+
+  useEffect(() => {
+    click.current = onClick;
+  }, [onClick]);
 
   useEffect(() => {
     const element = host.current;
     if (element === null) return undefined;
     const chart = echarts.init(element, undefined, { renderer: "canvas" });
     instance.current = chart;
+    chart.on("click", (params: unknown) => {
+      click.current?.(params as ChartClick);
+    });
+    chart.on("legendselectchanged", (params: unknown) => {
+      const { selected } = params as { selected: Record<string, boolean> };
+      hidden.current = new Set(Object.keys(selected).filter((name) => selected[name] === false));
+    });
     const observer = new ResizeObserver(() => {
       chart.resize();
     });
     observer.observe(element);
     return () => {
       observer.disconnect();
+      // A long drawing continues over several frames. Drawing the empty chart ends it, so no
+      // frame is left to run on the disposed one.
+      chart.clear();
+      chart.getZr().flush();
       chart.dispose();
       instance.current = null;
     };
   }, []);
 
   useEffect(() => {
-    instance.current?.setOption(option, { notMerge: true });
+    const chart = instance.current;
+    if (chart === null) return;
+    chart.setOption(option, { notMerge: true });
+    for (const name of hidden.current) chart.dispatchAction({ type: "legendUnSelect", name });
   }, [option]);
 
-  useEffect(() => {
-    const chart = instance.current;
-    if (chart === null || onClick === undefined) return undefined;
-    const handler = (params: unknown) => {
-      onClick(params as ChartClick);
-    };
-    chart.on("click", handler);
-    return () => {
-      chart.off("click", handler);
-    };
-  }, [onClick]);
-
-  return <div ref={host} role="img" aria-label={label} className="w-full" style={{ height }} />;
+  // The drawing keeps its last width, so it must not hold its card open when that shrinks.
+  return (
+    <div
+      ref={host}
+      role="img"
+      aria-label={label}
+      className="w-full contain-inline-size"
+      style={{ height }}
+    />
+  );
 }

@@ -97,7 +97,7 @@ export function Segmented<T extends string>({
         const option = options.find((o) => o.value === next);
         if (option !== undefined) onChange(option.value);
       }}
-      className="inline-flex rounded-control border border-border bg-sunken p-0.5"
+      className="inline-flex max-w-full flex-wrap rounded-control border border-border bg-sunken p-0.5"
     >
       {options.map((o) => (
         <ToggleGroup.Item
@@ -137,7 +137,13 @@ export function Chip({
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div aria-hidden className={cn("animate-pulse rounded-control bg-gray-3", className)} />;
+  return (
+    <div
+      aria-hidden
+      data-loading
+      className={cn("animate-pulse rounded-control bg-gray-3", className)}
+    />
+  );
 }
 
 export function Kbd({ children }: { children: ReactNode }) {
@@ -153,7 +159,7 @@ export function Stat({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="min-w-0">
       <dt className="text-xs text-subtle">{label}</dt>
-      <dd className="truncate text-sm font-medium" data-numeric>
+      <dd className="text-sm font-medium break-words" data-numeric>
         {value}
       </dd>
     </div>

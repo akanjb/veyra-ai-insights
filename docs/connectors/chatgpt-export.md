@@ -17,10 +17,11 @@ Veyra records one usage record per assistant reply, marked **Estimated**:
 
 | Field | Source |
 |---|---|
+| Record | One per model turn: consecutive assistant messages, such as thoughts, a recap and the answer, are one request |
 | Time | The reply's creation time, else the conversation's |
 | Model | The reply's `model_slug`, else the conversation's default model |
-| Output tokens | The reply's text; reasoning summaries count as reasoning tokens |
-| Input tokens | The text of every message above the reply, capped at 128,000 tokens |
+| Output tokens | The text of all messages of the turn; thoughts and recaps count as reasoning tokens |
+| Input tokens | The text of every message above the turn, capped at 128,000 tokens |
 | Session | The conversation id |
 
 Tokens are estimated at four ASCII characters, or one and a half other characters, per token.

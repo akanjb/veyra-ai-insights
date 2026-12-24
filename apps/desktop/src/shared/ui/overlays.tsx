@@ -112,7 +112,7 @@ export function Modal({
         <Dialog.Content
           // Without a description, opt out explicitly instead of repeating the title.
           {...(description === undefined ? { "aria-describedby": undefined } : {})}
-          className="fixed top-[18%] left-1/2 z-50 w-[min(560px,92vw)] -translate-x-1/2 rounded-sheet border border-border bg-raised shadow-overlay outline-none"
+          className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[min(560px,92vw)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-sheet border border-border bg-raised shadow-overlay outline-none"
         >
           <Dialog.Title className={showTitle ? "px-5 pt-5 text-md font-semibold" : "sr-only"}>
             {title}

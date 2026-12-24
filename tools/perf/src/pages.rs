@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use veyra_app::dto::{
     ActivityRequest, BuildProfile, CacheRequest, Comparison, CostAssumptionsRequest, CostRequest,
-    ModelsRequest, OverviewRequest, ProjectsRequest, Scope, ScopeFilters, SessionSort,
-    SessionsRequest, ToolsRequest, UsageRequest, WhatIfRequest,
+    ListSourcesRequest, ModelsRequest, OverviewRequest, ProjectRequest, ProjectsRequest, RankBy,
+    Scope, ScopeFilters, SessionRequest, SessionSort, SessionsRequest, StorageRequest,
+    ToolsRequest, UsageRequest, WhatIfRequest,
 };
 use veyra_app::{
     Api, ApiError, AppControl, AppMetadata, DataServices, DisplayNames, FilePicker, FileSaver,
@@ -20,7 +21,7 @@ use veyra_domain::source::IngestControl;
 use veyra_domain::telemetry::{ReceiverStatus, TelemetryReceiver};
 use veyra_store::{Storage, Store};
 
-use crate::timing::{Budget, timed};
+use crate::timing::{Budget, report, timed};
 
 /// The dataset's last 30 local days in [`TIME_ZONE`]; it ends at 2026-11-08T00:00Z.
 pub const FIRST_DAY: &str = "2026-10-08";
@@ -33,6 +34,7 @@ struct NoIngest;
 impl IngestControl for NoIngest {
     fn request_scan(&self) {}
     fn sources_changed(&self) {}
+    fn stop(&self) {}
 }
 
 /// No receiver runs while pages are timed.
@@ -135,12 +137,16 @@ fn scope() -> Scope {
 }
 
 type PageCall = fn(&Api) -> Result<(), ApiError>;
+type DetailCall = Box<dyn Fn(&Api) -> Result<(), ApiError>>;
 
 /// Each page and the command it loads.
-const PAGES: [(&str, PageCall); 11] = [
+const PAGES: [(&str, PageCall); 12] = [
     ("Overview", |api| {
-        api.get_overview(OverviewRequest { scope: scope() })
-            .map(drop)
+        api.get_overview(OverviewRequest {
+            scope: scope(),
+            rank_by: RankBy::Tokens,
+        })
+        .map(drop)
     }),
     ("Usage", |api| {
         api.get_usage(UsageRequest { scope: scope() }).map(drop)
@@ -176,6 +182,9 @@ const PAGES: [(&str, PageCall); 11] = [
         api.list_projects(ProjectsRequest { scope: scope() })
             .map(drop)
     }),
+    ("Sources & Health", |api| {
+        api.list_sources(ListSourcesRequest {}).map(drop)
+    }),
     ("Sessions (first page)", |api| {
         api.list_sessions(SessionsRequest {
             scope: scope(),
@@ -186,6 +195,40 @@ const PAGES: [(&str, PageCall); 11] = [
         .map(drop)
     }),
 ];
+
+/// The pages of one record, by the record with the most usage.
+fn detail_pages(api: &Api) -> Result<Vec<(&'static str, DetailCall)>, ApiError> {
+    let projects = api.list_projects(ProjectsRequest { scope: scope() })?;
+    let sessions = api.list_sessions(SessionsRequest {
+        scope: scope(),
+        sort: SessionSort::Events,
+        page: 0,
+        page_size: 1,
+    })?;
+    let mut pages: Vec<(&'static str, DetailCall)> = Vec::new();
+    if let Some(row) = projects.rows.first() {
+        let id = row.project.id;
+        pages.push((
+            "Project detail",
+            Box::new(move |api| {
+                api.get_project(ProjectRequest {
+                    scope: scope(),
+                    id,
+                    rank_by: RankBy::Tokens,
+                })
+                .map(drop)
+            }),
+        ));
+    }
+    if let Some(row) = sessions.rows.first() {
+        let id = row.id;
+        pages.push((
+            "Session detail",
+            Box::new(move |api| api.get_session(SessionRequest { id }).map(drop)),
+        ));
+    }
+    Ok(pages)
+}
 
 /// Times every page. Returns whether each p95 is within `budget`.
 pub fn page_commands(
@@ -200,5 +243,16 @@ pub fn page_commands(
     for (name, call) in PAGES {
         passed &= budget.check(name, timed(|| call(&api))?);
     }
+    for (name, call) in detail_pages(&api)? {
+        passed &= budget.check(name, timed(|| call(&api))?);
+    }
+    // Measures every page of the database file, so it grows with the file by design.
+    let storage = timed(|| {
+        api.get_storage(StorageRequest {
+            time_zone: TIME_ZONE.to_owned(),
+        })
+        .map(drop)
+    })?;
+    report("INFO", "Storage (no budget)", storage);
     Ok(passed)
 }

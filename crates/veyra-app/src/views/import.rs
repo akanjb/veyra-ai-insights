@@ -1,17 +1,39 @@
 //! Importing a chat app's data export the user chooses (ADR-040).
 
-use veyra_domain::audit::{AuditAction, AuditActor, AuditEntry};
+use veyra_domain::audit::AuditAction;
 use veyra_domain::import::ImportError;
-use veyra_domain::time::UtcMillis;
 
 use crate::DataServices;
 use crate::dto::ExportImported;
 use crate::error::ApiError;
+use crate::views::audit::note;
 use crate::views::internal;
 
 /// File types the dialog offers: the archive as the provider sends it, or the
 /// conversations document from inside it.
 const EXTENSIONS: [&str; 2] = ["zip", "json"];
+
+/// What the user is told about a failed import, after recording what it stored.
+fn failed(data: &DataServices, error: &ImportError) -> ApiError {
+    if let ImportError::Interrupted {
+        app_name, stored, ..
+    } = error
+    {
+        note(
+            data,
+            AuditAction::Import,
+            &format!("a {app_name} export was read in part: {stored} replies stored"),
+        );
+    }
+    match error {
+        ImportError::NotRecognized
+        | ImportError::Unreadable(_)
+        | ImportError::Interrupted { .. } => ApiError::Validation {
+            message: error.to_string(),
+        },
+        ImportError::Storage(_) => internal(error),
+    }
+}
 
 /// Asks for an export, reads it and records the import in the audit log.
 pub fn import(data: &DataServices) -> Result<ExportImported, ApiError> {
@@ -31,29 +53,20 @@ pub fn import(data: &DataServices) -> Result<ExportImported, ApiError> {
             unchanged: 0,
         });
     };
-    let summary = data.importer.import(&mut *file).map_err(|e| match e {
-        ImportError::NotRecognized | ImportError::Unreadable(_) => ApiError::Validation {
-            message: e.to_string(),
-        },
-        ImportError::Storage(_) => internal(&e),
-    })?;
+    let summary = data
+        .importer
+        .import(&mut *file)
+        .map_err(|e| failed(data, &e))?;
     let counts = summary.counts;
     // The detail names the app, never the file.
-    data.audit
-        .record(&AuditEntry {
-            at: UtcMillis::now(),
-            actor: AuditActor::User,
-            action: AuditAction::Import,
-            detail: format!(
-                "{} replies read from a {} export: {} added, {} updated, {} already stored",
-                counts.replies,
-                summary.app_name,
-                summary.inserted,
-                summary.updated,
-                summary.unchanged
-            ),
-        })
-        .map_err(|e| internal(&e))?;
+    note(
+        data,
+        AuditAction::Import,
+        &format!(
+            "{} replies read from a {} export: {} added, {} updated, {} already stored",
+            counts.replies, summary.app_name, summary.inserted, summary.updated, summary.unchanged
+        ),
+    );
     Ok(ExportImported {
         imported: true,
         app: Some(summary.app_name.to_owned()),

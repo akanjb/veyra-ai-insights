@@ -1,6 +1,13 @@
 import { useCommand } from "@/shared/api";
 import { toggleValue, useFilters } from "@/shared/filters";
-import { CardGrid, ErrorState, NoUsageCard, PageSkeleton } from "@/shared/ui";
+import {
+  CardGrid,
+  ErrorState,
+  NoUsageCard,
+  NothingToShowCard,
+  PageBody,
+  PageSkeleton,
+} from "@/shared/ui";
 
 import {
   CacheKpiStrip,
@@ -16,13 +23,13 @@ import { hasCacheUse } from "./cache-model";
 export function CachePage() {
   const filters = useFilters();
   const cache = useCommand("get_cache", { scope: filters.scope });
-  if (cache.isPending) return <PageSkeleton label="Loading cache" />;
+  if (cache.isPending) return <PageSkeleton label="Loading cache" tiles={5} />;
   if (cache.isError) return <ErrorState error={cache.error} onRetry={() => void cache.refetch()} />;
 
   const data = cache.data;
   const { state, setState } = filters;
   return (
-    <div className="grid gap-4">
+    <PageBody refreshing={cache.isPlaceholderData}>
       <CacheKpiStrip cache={data} trend={data.daily.map((d) => d.reads)} />
       <CoverageNote cache={data} />
       {hasCacheUse(data) ? (
@@ -47,9 +54,14 @@ export function CachePage() {
           <TtlCard cache={data} />
           <LossesCard cache={data} />
         </>
-      ) : (
+      ) : data.pricingCoverage === null ? (
         <NoUsageCard title="Cache" />
+      ) : (
+        <NothingToShowCard title="Cache" reason="No cache activity in this period">
+          Requests were recorded, but none of them reported reading from or writing to a prompt
+          cache.
+        </NothingToShowCard>
       )}
-    </div>
+    </PageBody>
   );
 }

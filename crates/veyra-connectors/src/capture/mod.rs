@@ -18,7 +18,7 @@ pub use scanner::UsageScanner;
 
 /// Bump when usage reading changes. Captured events are never re-read, so this only
 /// records which rules produced an event.
-const PARSER_VERSION: u32 = 1;
+const PARSER_VERSION: u32 = 2;
 
 /// What relayed API responses report.
 const CAPABILITIES: Capabilities = Capabilities {

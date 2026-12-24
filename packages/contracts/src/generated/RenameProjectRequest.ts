@@ -5,6 +5,6 @@
  */
 export type RenameProjectRequest = { id: number, 
 /**
- * The new name; `null` or blank restores the path.
+ * The new name; `null` or blank removes it.
  */
 name: string | null, };

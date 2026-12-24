@@ -12,11 +12,16 @@ impl NanoUsd {
     pub const ZERO: Self = Self(0);
 }
 
+/// The largest amount one record can hold ($9 million): a plausible bill or budget, which
+/// the dashboard's numbers represent exactly (below 2^53).
+pub const MAX_AMOUNT: NanoUsd = NanoUsd(9_000_000_000_000_000);
+
+/// Sums stop at the largest amount instead of wrapping around to a negative one.
 impl Add for NanoUsd {
     type Output = Self;
 
     fn add(self, rhs: Self) -> Self {
-        Self(self.0 + rhs.0)
+        Self(self.0.saturating_add(rhs.0))
     }
 }
 

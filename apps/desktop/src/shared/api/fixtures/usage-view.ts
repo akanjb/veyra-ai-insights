@@ -22,7 +22,7 @@ import {
   tokensOf,
   type Flat,
 } from "./aggregate";
-import { FIXTURE_PROJECTS, fixtureLabel, type FixtureEvent } from "./dataset";
+import { fixtureLabel, type FixtureEvent } from "./dataset";
 import { daysOf, groupBy } from "./views";
 
 const TOP_ROWS = 10;
@@ -80,8 +80,8 @@ export const KEYS: Readonly<
     provider: null,
   }),
   project: (f) => ({
-    key: String(f.session.projectId),
-    label: FIXTURE_PROJECTS[f.session.projectId - 1] ?? "No project",
+    key: String(f.session.project.id),
+    label: f.session.project.label,
     provider: null,
   }),
   device: () => ({ key: "", label: "This device", provider: null }),

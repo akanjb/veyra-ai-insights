@@ -11,8 +11,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use veyra_analytics::dimension::{Dimension, Filters};
-use veyra_analytics::port::{BaseSumsQuery, BaseSumsReader, LabelReader};
+use veyra_analytics::port::{BaseSumsQuery, BaseSumsReader};
 use veyra_analytics::sums::BaseSums;
+use veyra_domain::project::ProjectRepository;
 use veyra_domain::source::{DiscoveryEnv, SourceConnector};
 use veyra_domain::time::UtcMillis;
 use veyra_ingest::{DEFAULT_CHUNK_BYTES, IngestContext, ScanReport, discover, scan_all};
@@ -69,6 +70,7 @@ impl Fixture {
             cancel: &self.cancel,
             chunk_bytes: DEFAULT_CHUNK_BYTES,
             throttle: None,
+            scratch: self.dir.path(),
         };
         scan_all(&context, "manual").unwrap()
     }
@@ -98,7 +100,7 @@ impl Fixture {
     fn projects(&self) -> Vec<String> {
         let mut paths: Vec<String> = self
             .store
-            .projects()
+            .list_projects()
             .unwrap()
             .into_iter()
             .map(|p| p.path)
@@ -358,4 +360,21 @@ mod copilot_cli {
         };
         assert_eq!(keys, [row("anthropic"), row("openai")]);
     }
+}
+
+/// Reading a file that is too large on every scan would fill the memory again and again.
+#[test]
+fn a_file_too_large_to_read_is_reported_once_until_it_changes() {
+    let fixture = Fixture::enabled(&copilot_home(), ".copilot");
+    fixture.scan();
+    let stored = fixture.totals().events;
+    let huge = fixture.home.join(".copilot/session-state/huge.jsonl");
+    let file = std::fs::File::create(&huge).unwrap();
+    file.set_len(256 * 1024 * 1024 + 1).unwrap();
+    assert_eq!(fixture.scan().issues, 1);
+    let again = fixture.scan();
+    assert_eq!((again.files_read, again.issues), (0, 0));
+    file.set_len(0).unwrap();
+    assert_eq!(fixture.scan().issues, 0, "read again once it changed");
+    assert_eq!(fixture.totals().events, stored);
 }

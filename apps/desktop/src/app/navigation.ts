@@ -18,32 +18,41 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-export interface Page {
-  to:
-    | "/"
-    | "/usage"
-    | "/cost"
-    | "/cache"
-    | "/models"
-    | "/activity"
-    | "/tools"
-    | "/projects"
-    | "/sessions"
-    | "/sources"
-    | "/storage"
-    | "/settings";
+/** What the header shows about the current location. */
+export interface PageHeading {
+  /** `null` for a path that is not a page. */
+  to: PagePath | null;
   title: string;
   /** The question the page answers. */
   purpose: string;
-  section: string;
-  icon: LucideIcon;
-  /** Second key of the "g" shortcut. */
-  shortcut: string;
   /** Whether the global query bar applies to this page. */
   scoped: boolean;
 }
 
-/** The home page, and the page of any unknown path. */
+type PagePath =
+  | "/"
+  | "/usage"
+  | "/cost"
+  | "/cache"
+  | "/models"
+  | "/activity"
+  | "/tools"
+  | "/projects"
+  | "/sessions"
+  | "/sources"
+  | "/storage"
+  | "/settings";
+
+export interface Page extends PageHeading {
+  to: PagePath;
+  section: string;
+  icon: LucideIcon;
+  /** Second key of the "g" shortcut. */
+  shortcut: string;
+  /** Whether single items have a page of their own under this one ("/projects/7"). */
+  details?: true;
+}
+
 const OVERVIEW: Page = {
   to: "/",
   title: "Overview",
@@ -112,6 +121,7 @@ export const PAGES: readonly Page[] = [
   },
   {
     to: "/projects",
+    details: true,
     title: "Projects",
     purpose: "Which projects drive usage, and what happened in them?",
     section: "Explore",
@@ -121,6 +131,7 @@ export const PAGES: readonly Page[] = [
   },
   {
     to: "/sessions",
+    details: true,
     title: "Sessions",
     purpose: "Which sessions drove usage, and what happened in them?",
     section: "Explore",
@@ -157,7 +168,18 @@ export const PAGES: readonly Page[] = [
   },
 ];
 
-/** The page a pathname belongs to (detail pages belong to their list). */
-export function pageFor(pathname: string): Page {
-  return [...PAGES].reverse().find((p) => p.to !== "/" && pathname.startsWith(p.to)) ?? OVERVIEW;
+const NOT_FOUND: PageHeading = {
+  to: null,
+  title: "Page not found",
+  purpose: "No page of Veyra has this address.",
+  scoped: false,
+};
+
+/** The page a pathname belongs to; detail pages belong to their list. */
+export function pageFor(pathname: string): PageHeading {
+  return (
+    PAGES.find(
+      (p) => pathname === p.to || (p.details === true && pathname.startsWith(`${p.to}/`)),
+    ) ?? NOT_FOUND
+  );
 }

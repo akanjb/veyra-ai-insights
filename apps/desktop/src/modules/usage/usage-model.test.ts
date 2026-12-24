@@ -19,7 +19,7 @@ const row = (key: string | null, tokens: number, extra: Partial<RankRow> = {}): 
   label: key ?? "Other",
   provider: null,
   measures: { tokens, costNanoUsd: 0, requests: 1 },
-  share: 0,
+  share: tokens / 100,
   groupCount: 1,
   isOther: false,
   ...extra,

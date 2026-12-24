@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 
 import { MISSING, fmt } from "../format";
-import { dateAxis, valueAxis } from "./axes";
+import { dateAxis, labelledGrid, valueAxis } from "./axes";
 import { Chart, baseOption, legendStyle, tooltipStyle, type ChartOption } from "./chart";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
@@ -89,7 +89,7 @@ function trendOption(
   return {
     ...baseOption(theme),
     legend: named > 1 ? legendStyle(theme, "roundRect") : { show: false },
-    grid: { left: 4, right: 8, top: named > 1 ? 32 : 12, bottom: 4, containLabel: true },
+    grid: labelledGrid({ left: 4, right: 8, top: named > 1 ? 32 : 12, bottom: 4 }),
     xAxis: dateAxis(theme, dates),
     yAxis:
       overlay !== undefined && overlayAxis === "own"
@@ -152,6 +152,18 @@ export function StackedTrend({
   );
 }
 
+function dayRows(
+  dates: readonly string[],
+  series: readonly TrendSeries[],
+  overlay: TrendSeries | undefined,
+) {
+  return dates.map((date, i) => ({
+    date,
+    values: series.map((s) => s.values[i] ?? 0),
+    overlay: overlay?.values[i] ?? null,
+  }));
+}
+
 /**
  * The table twin of {@link StackedTrend}: one row per day, one column per series, the
  * total of the stack, then the overlay.
@@ -162,24 +174,28 @@ export function TrendTable({
   format,
   caption,
   overlay,
+  onSelectDate,
 }: {
   dates: readonly string[];
   series: readonly TrendSeries[];
   format: (v: number) => string;
   caption: string;
   overlay?: TrendSeries | undefined;
+  onSelectDate?: (date: string) => void;
 }) {
-  const rows = dates.map((date, i) => ({
-    date,
-    values: series.map((s) => s.values[i] ?? 0),
-    overlay: overlay?.values[i] ?? null,
-  }));
-  type Row = (typeof rows)[number];
+  type Row = ReturnType<typeof dayRows>[number];
   return (
     <DataTable
       caption={caption}
-      rows={[...rows].reverse()}
+      rows={dayRows(dates, series, overlay).reverse()}
       rowKey={(r) => r.date}
+      onRowClick={
+        onSelectDate === undefined
+          ? undefined
+          : (r) => {
+              onSelectDate(r.date);
+            }
+      }
       columns={[
         { header: "Day", cell: (r: Row) => fmt.day(r.date) },
         ...series.map((s, i) => ({

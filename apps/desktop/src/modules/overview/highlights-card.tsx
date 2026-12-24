@@ -18,10 +18,12 @@ export function HighlightsCard({ highlights }: { highlights: readonly Highlight[
           return (
             <li
               key={h.kind}
-              className="flex items-baseline gap-2 rounded-control border border-border bg-sunken px-3 py-1.5 text-sm"
+              className="flex max-w-full min-w-0 items-baseline gap-2 rounded-control border border-border bg-sunken px-3 py-1.5 text-sm"
             >
-              <span className="text-muted">{text.label}</span>
-              <span className="font-medium" data-numeric>
+              <span className="truncate text-muted" title={text.label}>
+                {text.label}
+              </span>
+              <span className="shrink-0 font-medium" data-numeric>
                 {text.value}
               </span>
             </li>

@@ -4,4 +4,8 @@
  * One local day: API-equivalent cost, its running total, and the running total of the
  * previous period's day at the same position.
  */
-export type CostDay = { date: string, apiEquivalentNanoUsd: number, cumulativeNanoUsd: number, previousCumulativeNanoUsd: number, };
+export type CostDay = { date: string, apiEquivalentNanoUsd: number, cumulativeNanoUsd: number, 
+/**
+ * The previous period's running total on the same day; `null` without a comparison.
+ */
+previousCumulativeNanoUsd: number | null, };

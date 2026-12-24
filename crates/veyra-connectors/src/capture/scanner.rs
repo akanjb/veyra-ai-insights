@@ -2,7 +2,8 @@
 //!
 //! Event streams (`text/event-stream`) are read one `data:` line at a time; each line is
 //! parsed, its usage fields are kept, and the line is dropped. Other bodies are held
-//! only until they end, up to [`MAX_BODY`], then parsed once and dropped.
+//! only until they end, then parsed once and dropped. Of a body above [`MAX_BODY`], only
+//! the first and last bytes are held, where the identifiers and the usage are.
 
 use serde_json::Value;
 use veyra_domain::capture::{Exchange, UsageScan};
@@ -11,8 +12,10 @@ use veyra_domain::source::RawUsage;
 use super::Route;
 use super::wire::{Seen, raw_usage};
 
-/// Largest non-streamed body read for usage. Larger bodies are still relayed.
+/// Largest non-streamed body parsed as a whole.
 const MAX_BODY: usize = 16 * 1024 * 1024;
+/// How much of each end of a larger one is read.
+const END: usize = 64 * 1024;
 /// Longest event-stream line read for usage. Longer lines are skipped.
 const MAX_LINE: usize = 4 * 1024 * 1024;
 
@@ -28,7 +31,9 @@ pub struct UsageScanner {
     route: Route,
     mode: Mode,
     pending: Vec<u8>,
-    /// The body or the current line outgrew its limit and is being skipped.
+    /// The first bytes of a body that outgrew its limit; `pending` then holds the latest.
+    first: Option<Vec<u8>>,
+    /// The current line outgrew its limit and is being skipped.
     skipping: bool,
     seen: Seen,
 }
@@ -46,6 +51,7 @@ impl UsageScanner {
             route,
             mode: if events { Mode::Events } else { Mode::Body },
             pending: Vec::new(),
+            first: None,
             skipping: false,
             seen: Seen::default(),
         }
@@ -69,11 +75,14 @@ impl UsageScan for UsageScanner {
     fn feed(&mut self, mut chunk: &[u8]) {
         match self.mode {
             Mode::Body => {
-                if self.skipping || self.pending.len() + chunk.len() > MAX_BODY {
-                    self.skipping = true;
-                    self.pending = Vec::new();
-                } else {
-                    self.pending.extend_from_slice(chunk);
+                self.pending.extend_from_slice(chunk);
+                if self.first.is_none() && self.pending.len() > MAX_BODY {
+                    self.first = Some(self.pending[..END].to_vec());
+                }
+                // Dropped in larger steps, so few bytes are moved more than once.
+                if self.first.is_some() && self.pending.len() > 2 * END {
+                    let kept = self.pending.split_off(self.pending.len() - END);
+                    self.pending = kept;
                 }
             }
             Mode::Events => {
@@ -101,7 +110,11 @@ impl UsageScan for UsageScanner {
     fn finish(mut self: Box<Self>, exchange: &Exchange<'_>) -> Option<RawUsage> {
         let wire = self.route.wire;
         match self.mode {
-            Mode::Body if !self.skipping => {
+            Mode::Body if self.first.is_some() => {
+                let first = self.first.take().unwrap_or_default();
+                self.seen.absorb_ends(wire, &first, &self.pending);
+            }
+            Mode::Body => {
                 match serde_json::from_slice::<Value>(&self.pending) {
                     // Gemini streams without `alt=sse` as one JSON array of responses.
                     Ok(Value::Array(items)) => {
@@ -117,7 +130,7 @@ impl UsageScan for UsageScanner {
                 let line = std::mem::take(&mut self.pending);
                 self.event_line(&line);
             }
-            Mode::Body | Mode::Events => {}
+            Mode::Events => {}
         }
         raw_usage(&self.route, &self.seen, exchange)
     }

@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::analytics::Labelled;
+
 /// Request for [`crate::Api::get_storage`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -39,6 +41,19 @@ pub struct BackupInfo {
     pub created_at: i64,
     #[ts(type = "number")]
     pub bytes: u64,
+    /// Taken just before stored usage was deleted, rather than daily or on request.
+    pub before_deletion: bool,
+}
+
+/// Something the user did that the audit log records.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditedAction {
+    /// UTC epoch milliseconds.
+    #[ts(type = "number")]
+    pub at: i64,
+    /// What was done, in words, without personal data.
+    pub detail: String,
 }
 
 /// The Storage page: Veyra's own database and its backups.
@@ -56,12 +71,17 @@ pub struct StorageOverview {
     pub first_event_at: Option<i64>,
     #[ts(type = "number | null")]
     pub last_event_at: Option<i64>,
+    /// Every application with stored usage, by name: what a deletion can be limited to.
+    /// `key` is the connector.
+    pub applications: Vec<Labelled>,
     /// From the first event's month to the last's, empty months included.
     pub months: Vec<MonthEvents>,
     /// Newest first.
     pub backups: Vec<BackupInfo>,
-    /// How many backups are kept; older ones are deleted.
+    /// How many regular backups are kept; older ones are deleted.
     pub kept_backups: u32,
+    /// The latest entries of the audit log, newest first.
+    pub audit_log: Vec<AuditedAction>,
 }
 
 /// Request for [`crate::Api::create_backup`].
@@ -89,9 +109,10 @@ pub struct RestorePreview {
     pub first_event_at: Option<i64>,
     #[ts(type = "number | null")]
     pub last_event_at: Option<i64>,
-    /// Events stored now, which the backup replaces.
-    #[ts(type = "number")]
-    pub current_events: u64,
+    /// Events stored now, which the backup replaces. Unknown when the database could not be
+    /// opened.
+    #[ts(type = "number | null")]
+    pub current_events: Option<u64>,
 }
 
 /// A restore is staged; Veyra restarts to apply it.
@@ -99,12 +120,12 @@ pub struct RestorePreview {
 #[serde(rename_all = "camelCase")]
 pub struct RestoreScheduled {}
 
-/// Request for [`crate::Api::preview_delete`] and [`crate::Api::delete_data`]: which
-/// stored usage to delete. Every part left out widens the scope; all left out means
+/// Request for [`crate::Api::preview_delete`], and what [`crate::Api::delete_data`]
+/// deletes: which stored usage to delete. Every part left out widens the scope; all left out means
 /// everything Veyra stored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-pub struct DeleteDataRequest {
+pub struct PreviewDeleteRequest {
     /// IANA time zone the days are in.
     pub time_zone: String,
     /// First local day (`YYYY-MM-DD`), inclusive.
@@ -113,6 +134,17 @@ pub struct DeleteDataRequest {
     pub end: Option<String>,
     /// Only usage read by this connector.
     pub connector_id: Option<String>,
+}
+
+/// Request for [`crate::Api::delete_data`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteDataRequest {
+    pub scope: PreviewDeleteRequest,
+    /// The events the user was shown and confirmed ([`DeletePreview::events`]). Nothing is
+    /// deleted when the scope covers a different number by now.
+    #[ts(type = "number")]
+    pub expected_events: u64,
 }
 
 /// The stored usage a deletion covers, before anything changes.

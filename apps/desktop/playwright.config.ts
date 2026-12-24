@@ -3,8 +3,10 @@
  * same one `pnpm dev` serves). They cover the M3 journeys, keyboard use and automated
  * accessibility checks in both themes; the Rust core has its own tests.
  *
- * Two projects:
+ * Projects:
  * - `dev`: the dev server, for journeys and accessibility;
+ * - `layout-*`: the layout guards, once per window size;
+ * - `webkit` (CI only): the layout guards in the engine macOS and Linux use;
  * - `production-csp`: a production build (fixture mode) served with the Content Security
  *   Policy of tauri.conf.json, to catch what only the strict policy blocks.
  *
@@ -15,7 +17,21 @@ import { defineConfig, devices } from "@playwright/test";
 
 const CI = process.env["CI"] !== undefined;
 const channel = process.env["PLAYWRIGHT_CHANNEL"];
-const browser = { ...devices["Desktop Chrome"], ...(channel === undefined ? {} : { channel }) };
+const viewport = { width: 1440, height: 900 };
+// The device preset has a viewport of its own, so ours comes after it.
+const browser = {
+  ...devices["Desktop Chrome"],
+  viewport,
+  ...(channel === undefined ? {} : { channel }),
+};
+
+/** The smallest window (tauri.conf.json), a common laptop and a large monitor. */
+const WINDOWS = [
+  { width: 960, height: 640 },
+  { width: 1366, height: 768 },
+  { width: 1920, height: 1080 },
+];
+const LAYOUT = "layout.spec.ts";
 
 const DEV_URL = "http://127.0.0.1:1420";
 const CSP_URL = "http://127.0.0.1:4181";
@@ -32,16 +48,29 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   use: {
-    viewport: { width: 1440, height: 900 },
     navigationTimeout: 45_000,
     trace: "retain-on-failure",
   },
   projects: [
     {
       name: "dev",
-      testIgnore: "csp.spec.ts",
+      testIgnore: ["csp.spec.ts", LAYOUT],
       use: { ...browser, baseURL: DEV_URL },
     },
+    ...WINDOWS.map((size) => ({
+      name: `layout-${String(size.width)}x${String(size.height)}`,
+      testMatch: LAYOUT,
+      use: { ...browser, viewport: size, baseURL: DEV_URL },
+    })),
+    ...(CI
+      ? [
+          {
+            name: "webkit",
+            testMatch: LAYOUT,
+            use: { ...devices["Desktop Safari"], viewport, baseURL: DEV_URL },
+          },
+        ]
+      : []),
     {
       name: "production-csp",
       testMatch: "csp.spec.ts",

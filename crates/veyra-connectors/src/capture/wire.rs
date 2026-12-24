@@ -1,7 +1,8 @@
 //! The documented usage fields of each wire format, and their canonical form.
 //!
 //! - OpenAI: `prompt_tokens`/`input_tokens` include cached tokens, which are reported
-//!   in `*_tokens_details.cached_tokens`; reasoning is part of output. Streamed Chat
+//!   in `*_tokens_details.cached_tokens`, and tokens written to the cache, reported in
+//!   `*_tokens_details.cache_write_tokens`; reasoning is part of output. Streamed Chat
 //!   Completions carry usage only when the client sets `stream_options.include_usage`.
 //! - Anthropic: the Messages `usage` block, read with the same rules as Claude Code's
 //!   logs. In a stream, `message_start` carries the input side and `message_delta` the
@@ -9,6 +10,7 @@
 //! - Gemini: `usageMetadata`, where `promptTokenCount` includes cached tokens and
 //!   thoughts are reported apart from candidates.
 
+use memchr::memmem;
 use serde_json::{Map, Value};
 use veyra_domain::accuracy::{Accuracy, AccuracyMap};
 use veyra_domain::capture::Exchange;
@@ -78,6 +80,23 @@ impl Seen {
         }
     }
 
+    /// Keeps what can be told from the first and last bytes of a body that is too large to
+    /// parse: OpenAI, Anthropic and Gemini all report usage after the content.
+    pub fn absorb_ends(&mut self, wire: Wire, first: &[u8], last: &[u8]) {
+        let (usage, model, id) = match wire {
+            Wire::OpenAi | Wire::Anthropic => ("usage", "model", "id"),
+            Wire::Gemini => ("usageMetadata", "modelVersion", "responseId"),
+        };
+        if let Some(Value::Object(usage)) = field(last, usage, Last) {
+            self.usage = Some(usage);
+        }
+        let named = |key| {
+            let value = field(first, key, First).or_else(|| field(last, key, Last));
+            value.and_then(|v| v.as_str().map(str::to_owned))
+        };
+        self.identify(named(id), named(model));
+    }
+
     fn identify(&mut self, id: Option<String>, model: Option<String>) {
         if id.is_some() {
             self.id = id;
@@ -94,6 +113,35 @@ impl Seen {
                 kept.insert(key.clone(), value.clone());
             }
         }
+    }
+}
+
+/// Which of several fields with the same name counts.
+#[derive(Clone, Copy)]
+enum Which {
+    First,
+    Last,
+}
+use Which::{First, Last};
+
+/// The value of a field somewhere in a piece of JSON. Quotes inside a text are escaped, so
+/// a name within quotes is never part of the content.
+fn field(json: &[u8], name: &str, which: Which) -> Option<Value> {
+    let quoted = format!("\"{name}\"");
+    let value_at = |at: usize| {
+        if at > 0 && json[at - 1] == b'\\' {
+            return None;
+        }
+        let rest = json[at + quoted.len()..].trim_ascii_start();
+        let value = rest.strip_prefix(b":")?;
+        serde_json::Deserializer::from_slice(value)
+            .into_iter()
+            .next()?
+            .ok()
+    };
+    match which {
+        First => memmem::find_iter(json, &quoted).find_map(value_at),
+        Last => memmem::rfind_iter(json, &quoted).find_map(value_at),
     }
 }
 
@@ -120,7 +168,14 @@ fn openai(seen: &Seen, usage: &Map<String, Value>, gateway: bool) -> Reading {
         .or_else(|| count(usage, &["input_tokens_details", "cached_tokens"]));
     let thinking = count(usage, &["completion_tokens_details", "reasoning_tokens"])
         .or_else(|| count(usage, &["output_tokens_details", "reasoning_tokens"]));
+    let written = count(usage, &["prompt_tokens_details", "cache_write_tokens"])
+        .or_else(|| count(usage, &["input_tokens_details", "cache_write_tokens"]));
     let cached = cached.zip(input).map(|(c, i)| c.min(i));
+    // Each input token has one price: written, read or neither. What was written can also
+    // count tokens that were read.
+    let written = written
+        .zip(input)
+        .map(|(w, i)| w.min(i - cached.unwrap_or(0)));
     let reasoning = match (thinking, output) {
         (Some(t), Some(o)) if t <= o => Some(t),
         _ => None,
@@ -132,8 +187,9 @@ fn openai(seen: &Seen, usage: &Map<String, Value>, gateway: bool) -> Reading {
     };
     Reading {
         tokens: TokenCounts {
-            input_uncached: input.map(|i| i - cached.unwrap_or(0)),
+            input_uncached: input.map(|i| i - cached.unwrap_or(0) - written.unwrap_or(0)),
             cache_read: input.map(|_| cached.unwrap_or(0)),
+            cache_write_unspecified: written,
             output_total: output,
             reasoning,
             ..TokenCounts::default()
@@ -159,9 +215,9 @@ fn gemini(usage: &Map<String, Value>) -> Reading {
     let thoughts = count(usage, &["thoughtsTokenCount"]).unwrap_or(0);
     Reading {
         tokens: TokenCounts {
-            input_uncached: Some(input - cached + tool),
+            input_uncached: Some((input - cached).saturating_add(tool)),
             cache_read: Some(cached),
-            output_total: Some(candidates + thoughts),
+            output_total: Some(candidates.saturating_add(thoughts)),
             reasoning: Some(thoughts),
             tool_tokens: Some(tool),
             ..TokenCounts::default()
@@ -192,8 +248,9 @@ fn model_in_path(path: &str) -> Option<String> {
     (!model.is_empty()).then(|| model.to_owned())
 }
 
-/// The usage record of a finished response. A response that reported no usage is
-/// still one request when it named itself; its tokens are then marked Partial.
+/// The usage record of an ended response. A response that reported no usage is still one
+/// request when it named itself. Its tokens are then marked Partial, as are those of a
+/// response that was cut off.
 pub fn raw_usage(route: &Route, seen: &Seen, exchange: &Exchange<'_>) -> Option<RawUsage> {
     let reading = match (&seen.usage, route.wire) {
         (Some(usage), Wire::OpenAi) => Some(openai(seen, usage, route.gateway.is_some())),
@@ -227,7 +284,7 @@ pub fn raw_usage(route: &Route, seen: &Seen, exchange: &Exchange<'_>) -> Option<
         Wire::Gemini => model_in_path(exchange.path),
         Wire::OpenAi | Wire::Anthropic => None,
     });
-    let measured = reading.is_some();
+    let measured = reading.is_some() && exchange.complete;
     let reading = reading.unwrap_or(Reading {
         tokens: TokenCounts::default(),
         tier: ServiceTier::Standard,

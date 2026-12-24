@@ -16,13 +16,16 @@ use std::time::{Duration, Instant};
 use veyra_analytics::dimension::Filters;
 use veyra_analytics::port::{BaseSumsQuery, BaseSumsReader};
 use veyra_analytics::sums::BaseSums;
-use veyra_domain::source::{DiscoveryEnv, SourceConnector};
+use veyra_domain::connector::Reading;
+use veyra_domain::source::{
+    ConnectorDescriptor, DiscoveryEnv, FileContext, ParsedRecords, SourceConnector,
+};
 use veyra_domain::time::UtcMillis;
 use veyra_ingest::{
-    DEFAULT_CHUNK_BYTES, IngestContext, IngestWorker, ScanReport, WorkerConfig, discover, scan_all,
-    scan_source,
+    DEFAULT_CHUNK_BYTES, IngestContext, IngestWorker, ScanReport, WorkerConfig, discover, reprice,
+    scan_all, scan_source,
 };
-use veyra_registry::Registry;
+use veyra_registry::{BUNDLED, Registry, Sources};
 use veyra_store::{SourceRecord, Store};
 use veyra_testkit::{TempDir, claude_code_projects};
 
@@ -71,6 +74,7 @@ impl Fixture {
             cancel: &self.cancel,
             chunk_bytes,
             throttle: None,
+            scratch: self.dir.path(),
         }
     }
 
@@ -331,6 +335,35 @@ fn source_health_reports_files_and_the_latest_issues() {
 }
 
 #[test]
+fn a_file_that_comes_back_unchanged_is_no_longer_missing() {
+    let fixture = Fixture::new().enabled();
+    fixture.scan();
+    let (log, away) = (
+        fixture.projects().join(SUBAGENT),
+        fixture.dir.path().join("away.jsonl"),
+    );
+    std::fs::rename(&log, &away).unwrap();
+    assert_eq!(fixture.scan().files_missing, 1);
+    std::fs::rename(&away, &log).unwrap();
+    assert_eq!(fixture.scan().files_read, 0, "its content is known");
+    let health = fixture.store.source_health(UtcMillis(0)).unwrap();
+    assert_eq!((health[0].files_active, health[0].files_missing), (2, 0));
+}
+
+/// Links are not followed while reading, so a linked folder is registered as its target.
+#[cfg(unix)]
+#[test]
+fn a_linked_folder_is_read_where_it_is() {
+    let fixture = Fixture::new();
+    let target = fixture.dir.path().join("elsewhere");
+    std::fs::rename(fixture.projects(), &target).unwrap();
+    std::os::unix::fs::symlink(&target, fixture.projects()).unwrap();
+    let fixture = fixture.enabled();
+    fixture.scan();
+    assert_fixture_totals(&fixture.totals(), 0);
+}
+
+#[test]
 fn a_disabled_source_is_not_read_again() {
     let fixture = Fixture::new().enabled();
     fixture.scan();
@@ -410,8 +443,9 @@ fn worker(fixture: &Fixture, watch: bool, changes: mpsc::Sender<u64>) -> IngestW
     IngestWorker {
         store: Arc::new(Store::open(&fixture.dir.path().join("veyra.db")).unwrap()),
         registry: Arc::new(Registry::bundled().unwrap()),
-        connectors: veyra_connectors::all(),
+        connectors: veyra_connectors::all().into(),
         env: fixture.env(),
+        scratch: fixture.dir.path().join("snapshots"),
         config: WorkerConfig {
             periodic: Duration::from_hours(1),
             debounce: Duration::from_millis(100),
@@ -448,6 +482,65 @@ fn the_worker_picks_up_changes_without_being_asked() {
     fixture.append(SUBAGENT, &request_line("N", "2026-11-08T11:00:00.000Z"));
     assert_eq!(changes.recv_timeout(Duration::from_secs(30)).unwrap(), 1);
     handle.shutdown();
+}
+
+#[test]
+fn a_source_turned_off_during_a_scan_is_not_read_any_further() {
+    let fixture = Fixture::new().enabled();
+    let source = fixture.store.sources().unwrap().remove(0);
+    // As if the user turned it off just after the scan had listed the sources.
+    fixture
+        .store
+        .set_source_enabled(source.id, false, UtcMillis(2))
+        .unwrap();
+    let run = fixture.store.start_run("test", UtcMillis(2)).unwrap();
+    let context = fixture.context(DEFAULT_CHUNK_BYTES);
+    let report = scan_source(&context, &source, run).unwrap();
+    assert_eq!((report.inserted, report.files_read), (0, 0));
+    assert_eq!(fixture.totals().events, 0);
+}
+
+/// A connector whose parser has a defect.
+struct Defective(Box<dyn SourceConnector>);
+
+impl SourceConnector for Defective {
+    fn descriptor(&self) -> &ConnectorDescriptor {
+        self.0.descriptor()
+    }
+
+    fn default_roots(&self, env: &DiscoveryEnv) -> Vec<PathBuf> {
+        self.0.default_roots(env)
+    }
+
+    fn is_source_file(&self, relative: &Path) -> bool {
+        self.0.is_source_file(relative)
+    }
+
+    fn reading(&self, relative: &Path) -> Reading {
+        self.0.reading(relative)
+    }
+
+    fn parse(&self, _: &FileContext<'_>, _: &[u8]) -> ParsedRecords {
+        panic!("a defect in a parser")
+    }
+}
+
+#[test]
+fn a_panic_in_a_reader_fails_only_its_source() {
+    let mut fixture = Fixture::new().enabled();
+    let working = std::mem::take(&mut fixture.connectors);
+    fixture.connectors = working
+        .into_iter()
+        .map(|connector| Box::new(Defective(connector)) as Box<dyn SourceConnector>)
+        .collect();
+    assert_eq!(fixture.scan().inserted, 0, "the scan itself ends normally");
+    assert!(fixture.source().last_error.is_some());
+
+    // Nothing was marked as read, so a repaired parser reads everything.
+    fixture.connectors = veyra_connectors::all();
+    fixture.scan();
+    assert_fixture_totals(&fixture.totals(), 0);
+    assert_eq!(fixture.source().last_error, None);
 }
 
 /// Throughput budget (ADR-023): at least 35,000 events per second end to end on one
@@ -502,4 +595,46 @@ fn throughput() {
         best >= 35_000.0,
         "best ingest rate {best:.0} events/s is below 35,000"
     );
+}
+
+/// A registry that has never heard of `model`.
+fn registry_without(model: &str) -> Registry {
+    let (known, unknown) = (format!("\"{model}\""), "\"claude-other\"");
+    let models = BUNDLED.models.replace(&known, unknown);
+    let pricing: Vec<(&str, String)> = BUNDLED
+        .pricing
+        .iter()
+        .map(|(file, text)| (*file, text.replace(&known, unknown)))
+        .collect();
+    let pricing: Vec<(&str, &str)> = pricing.iter().map(|(f, t)| (*f, t.as_str())).collect();
+    Registry::parse(&Sources {
+        models: &models,
+        pricing: &pricing,
+        ..BUNDLED
+    })
+    .unwrap()
+}
+
+/// Usage recorded before Veyra knew a model is attributed and priced once it does,
+/// exactly as if it had been read with the new registry.
+#[test]
+fn a_registry_update_reprices_stored_usage() {
+    let mut fixture = Fixture::new();
+    fixture.registry = registry_without("claude-opus-5-5");
+    let mut fixture = fixture.enabled();
+    fixture.scan();
+    let before = fixture.totals();
+    assert!(before.events_unpriced > 0);
+
+    fixture.registry = Registry::bundled().unwrap();
+    let run = || reprice(&fixture.store, &fixture.registry, &fixture.cancel).unwrap();
+    assert_eq!(run(), 4, "every event has a cost of the old catalogue");
+    let expected = Fixture::new().enabled();
+    expected.scan();
+    assert_eq!(fixture.totals(), expected.totals());
+    assert_eq!(fixture.totals().events_unpriced, 0);
+
+    let version = fixture.store.data_version();
+    assert_eq!(run(), 0, "done once per registry");
+    assert_eq!(fixture.store.data_version(), version);
 }

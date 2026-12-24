@@ -1,5 +1,4 @@
-//! Session-level reads: activity spans, the session explorer, timelines and project
-//! labels. Rows come from `rollup_15m_sessions` when it answers a query exactly and from
+//! Session-level reads: activity spans, the session explorer and timelines. Rows come from `rollup_15m_sessions` when it answers a query exactly and from
 //! the events otherwise (ADR-030); both sum like the rollups, so a session's numbers
 //! always add up to the dashboard's.
 
@@ -9,9 +8,10 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, Row, params_from_iter};
 use veyra_analytics::activity::{DEFAULT_IDLE_THRESHOLD_MS, Span, spans_of};
 use veyra_analytics::dimension::Filters;
-use veyra_analytics::port::{ActivityReader, LabelReader, ProjectLabel, RangeQuery, ReadError};
+use veyra_analytics::port::{ActivityReader, RangeQuery, ReadError};
 use veyra_analytics::sessions::{
-    SessionDetail, SessionEvent, SessionPage, SessionQuery, SessionReader, SessionSummary, ToolUse,
+    SessionDetail, SessionEvent, SessionPage, SessionQuery, SessionReader, SessionSort,
+    SessionSummary, ToolUse,
 };
 use veyra_domain::money::NanoUsd;
 use veyra_domain::time::UtcMillis;
@@ -24,8 +24,8 @@ use crate::sql::{count_from, dimension_info};
 use crate::{Store, StoreError, spans};
 
 /// The column of the models list in a summary row; the sums start at [`SUMS_START`].
-const MODELS_COLUMN: usize = 8;
-const SUMS_START: usize = 9;
+const MODELS_COLUMN: usize = 7;
+const SUMS_START: usize = 8;
 
 fn read_error(error: &StoreError) -> ReadError {
     ReadError(error.to_string())
@@ -54,9 +54,12 @@ pub(crate) fn range_clauses(
     ];
     for (dimension, allowed) in filters.iter() {
         let (_, column, integer) = dimension_info(dimension);
-        if let Some(clause) = filter_clause(&format!("e.{column}"), integer, allowed, values) {
-            clauses.push(clause);
-        }
+        clauses.push(filter_clause(
+            &format!("e.{column}"),
+            integer,
+            allowed,
+            values,
+        ));
     }
     clauses
 }
@@ -89,7 +92,7 @@ fn summary_from(row: &Row<'_>) -> Result<SessionSummary, StoreError> {
         parent_id: row.get(4)?,
         is_subagent: row.get::<_, i64>(5)? != 0,
         app: row.get(6)?,
-        project: row.get(7)?,
+        project: None,
         models,
         sums: sums_from(row, SUMS_START)?,
     })
@@ -100,14 +103,13 @@ fn summaries(
     connection: &Connection,
     source: &SessionSource,
     where_sql: &str,
-    values: Vec<Value>,
+    values: &[Value],
     tail: &str,
 ) -> Result<Vec<SessionSummary>, StoreError> {
     let sql = format!(
         "SELECT e.session_id, {first}, {last}, s.key, s.parent_session_id, s.is_subagent, \
-         MAX(e.app_id), MAX(p.key), {models}, {sums} FROM {from} \
+         MAX(e.app_id), {models}, {sums} FROM {from} \
          JOIN sessions s ON s.id = e.session_id \
-         LEFT JOIN projects p ON p.id = e.project_id \
          WHERE {where_sql} GROUP BY e.session_id {tail}",
         first = source.first_at,
         last = source.last_at,
@@ -117,8 +119,41 @@ fn summaries(
     );
     let mut statement = connection.prepare(&sql)?;
     let rows = statement.query_map(params_from_iter(values), |row| Ok(summary_from(row)))?;
-    rows.map(|row| row.map_err(StoreError::from).and_then(|summary| summary))
-        .collect()
+    let mut found = rows
+        .map(|row| row.map_err(StoreError::from).and_then(|summary| summary))
+        .collect::<Result<Vec<_>, _>>()?;
+    let projects = main_projects(connection, source, where_sql, values)?;
+    for summary in &mut found {
+        summary.project = projects.get(&summary.id).copied();
+    }
+    Ok(found)
+}
+
+/// The project each selected session made most of its requests in. A session can change
+/// folder; on a tie the project recorded first wins.
+fn main_projects(
+    connection: &Connection,
+    source: &SessionSource,
+    where_sql: &str,
+    values: &[Value],
+) -> Result<HashMap<i64, i64>, StoreError> {
+    let mut statement = connection.prepare(&format!(
+        "SELECT e.session_id, e.project_id FROM {from} \
+         JOIN sessions s ON s.id = e.session_id \
+         WHERE {where_sql} AND e.project_id IS NOT NULL \
+         GROUP BY e.session_id, e.project_id ORDER BY {events} DESC, e.project_id",
+        from = source.from,
+        events = source.order(SessionSort::Events),
+    ))?;
+    let rows = statement.query_map(params_from_iter(values), |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+    })?;
+    let mut projects = HashMap::new();
+    for row in rows {
+        let (session, project) = row?;
+        projects.entry(session).or_insert(project);
+    }
+    Ok(projects)
 }
 
 /// The ids of one page of sessions, in display order. Ranking needs only each
@@ -169,7 +204,7 @@ fn page(connection: &Connection, query: &SessionQuery) -> Result<SessionPage, St
             connection,
             &source,
             &format!("{where_sql} AND {}", sessions_in(&ids)),
-            values,
+            &values,
             "",
         )?
     };
@@ -218,7 +253,7 @@ fn detail(connection: &Connection, id: i64) -> Result<Option<SessionDetail>, Sto
         connection,
         &event_source(),
         "e.session_id = ?1",
-        vec![Value::Integer(id)],
+        &[Value::Integer(id)],
         "",
     )?
     .into_iter()
@@ -266,7 +301,7 @@ fn detail(connection: &Connection, id: i64) -> Result<Option<SessionDetail>, Sto
         connection,
         &event_source(),
         "s.parent_session_id = ?1",
-        vec![Value::Integer(id)],
+        &[Value::Integer(id)],
         "ORDER BY MIN(e.occurred_at)",
     )?;
     Ok(Some(SessionDetail {
@@ -278,12 +313,12 @@ fn detail(connection: &Connection, id: i64) -> Result<Option<SessionDetail>, Sto
 
 impl SessionReader for Store {
     fn sessions(&self, query: &SessionQuery) -> Result<SessionPage, ReadError> {
-        self.with_reader(|connection| page(connection, query))
+        self.with_snapshot(|connection| page(connection, query))
             .map_err(|e| read_error(&e))
     }
 
     fn session(&self, id: i64) -> Result<Option<SessionDetail>, ReadError> {
-        self.with_reader(|connection| detail(connection, id))
+        self.with_snapshot(|connection| detail(connection, id))
             .map_err(|e| read_error(&e))
     }
 }
@@ -468,24 +503,6 @@ impl ActivityReader for Store {
                 .into_iter()
                 .filter_map(|(project, span)| Some((project?, span)))
                 .collect())
-        })
-        .map_err(|e| read_error(&e))
-    }
-}
-
-impl LabelReader for Store {
-    fn projects(&self) -> Result<Vec<ProjectLabel>, ReadError> {
-        self.with_reader(|connection| {
-            let mut statement = connection
-                .prepare_cached("SELECT id, key, display_name FROM projects ORDER BY key")?;
-            let rows = statement.query_map([], |row| {
-                Ok(ProjectLabel {
-                    id: row.get(0)?,
-                    path: row.get(1)?,
-                    name: row.get(2)?,
-                })
-            })?;
-            Ok(rows.collect::<Result<Vec<_>, _>>()?)
         })
         .map_err(|e| read_error(&e))
     }

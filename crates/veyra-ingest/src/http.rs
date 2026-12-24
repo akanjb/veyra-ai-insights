@@ -2,7 +2,7 @@
 //! need: one request per connection, a body framed by `Content-Length` or chunked
 //! transfer coding, and strict size limits. Anything else is refused with a status code.
 
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, BufRead, Read, Take, Write};
 
 /// Longest request line plus headers accepted.
 const MAX_HEAD: u64 = 16 * 1024;
@@ -76,6 +76,16 @@ impl Status {
 /// The status to answer with when the request is malformed, too large or uses a
 /// framing this reader does not support; [`Status::BAD_REQUEST`] on read failures.
 pub fn read_request(reader: &mut impl BufRead, max_body: u64) -> Result<Request, Status> {
+    let mut request = read_head(reader)?;
+    request.body = read_body(reader, &request, max_body)?;
+    Ok(request)
+}
+
+/// Reads the request line and the headers of a request, leaving its body empty.
+///
+/// # Errors
+/// As [`read_request`].
+pub fn read_head(reader: &mut impl BufRead) -> Result<Request, Status> {
     let mut head = reader.take(MAX_HEAD + 1);
     let request_line = read_line(&mut head)?;
     let mut parts = request_line.split_whitespace();
@@ -96,45 +106,54 @@ pub fn read_request(reader: &mut impl BufRead, max_body: u64) -> Result<Request,
         let (name, value) = line.split_once(':').ok_or(Status::BAD_REQUEST)?;
         headers.push((name.trim().to_ascii_lowercase(), value.trim().to_owned()));
     }
-    let reader = head.into_inner();
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    let mut request = Request {
+    Ok(Request {
         method: method.to_owned(),
         path: path.to_owned(),
         query: query.to_owned(),
         headers,
         body: Vec::new(),
-    };
-    request.body = match (
+    })
+}
+
+/// Reads the body that follows the head of `request`.
+///
+/// # Errors
+/// As [`read_request`].
+pub fn read_body(
+    reader: &mut impl BufRead,
+    request: &Request,
+    max_body: u64,
+) -> Result<Vec<u8>, Status> {
+    match (
         request.header("transfer-encoding"),
         request.header("content-length"),
     ) {
         (Some(coding), _) if coding.eq_ignore_ascii_case("chunked") => {
-            read_chunked(reader, max_body)?
+            read_chunked(reader, max_body)
         }
-        (Some(_), _) => return Err(Status::NOT_IMPLEMENTED),
+        (Some(_), _) => Err(Status::NOT_IMPLEMENTED),
         (None, Some(length)) => {
             let length: u64 = length.parse().map_err(|_| Status::BAD_REQUEST)?;
-            read_exact(reader, length, max_body)?
+            read_exact(reader, length, max_body)
         }
-        (None, None) if request.method == "POST" => return Err(Status::LENGTH_REQUIRED),
-        (None, None) => Vec::new(),
-    };
-    Ok(request)
+        (None, None) if request.method == "POST" => Err(Status::LENGTH_REQUIRED),
+        (None, None) => Ok(Vec::new()),
+    }
 }
 
 /// One CRLF- or LF-terminated line, without its terminator.
-fn read_line(reader: &mut impl BufRead) -> Result<String, Status> {
+fn read_line(reader: &mut Take<impl BufRead>) -> Result<String, Status> {
     let mut line = Vec::new();
     reader
         .read_until(b'\n', &mut line)
         .map_err(|_| Status::BAD_REQUEST)?;
     if line.last() != Some(&b'\n') {
         // Cut off by the size limit, or the connection closed mid-line.
-        return Err(if line.is_empty() {
-            Status::BAD_REQUEST
-        } else {
+        return Err(if reader.limit() == 0 {
             Status::HEAD_TOO_LARGE
+        } else {
+            Status::BAD_REQUEST
         });
     }
     line.pop();
@@ -148,11 +167,13 @@ fn read_exact(reader: &mut impl Read, length: u64, max_body: u64) -> Result<Vec<
     if length > max_body {
         return Err(Status::TOO_LARGE);
     }
-    let mut body = vec![0; usize::try_from(length).map_err(|_| Status::TOO_LARGE)?];
-    reader
-        .read_exact(&mut body)
-        .map_err(|_| Status::BAD_REQUEST)?;
-    Ok(body)
+    // Grows with what arrives: the announced length alone reserves no memory.
+    let mut body = Vec::new();
+    let read = reader.take(length).read_to_end(&mut body);
+    match read.map(u64::try_from) {
+        Ok(Ok(read)) if read == length => Ok(body),
+        _ => Err(Status::BAD_REQUEST),
+    }
 }
 
 fn read_chunked(reader: &mut impl BufRead, max_body: u64) -> Result<Vec<u8>, Status> {
@@ -167,11 +188,12 @@ fn read_chunked(reader: &mut impl BufRead, max_body: u64) -> Result<Vec<u8>, Sta
             while !read_line(&mut reader.by_ref().take(MAX_HEAD))?.is_empty() {}
             return Ok(body);
         }
-        if u64::try_from(body.len()).unwrap_or(u64::MAX) + size > max_body {
+        let read = u64::try_from(body.len()).unwrap_or(u64::MAX);
+        if read.checked_add(size).is_none_or(|total| total > max_body) {
             return Err(Status::TOO_LARGE);
         }
         body.extend(read_exact(reader, size, max_body)?);
-        if !read_line(&mut reader.by_ref().take(2))?.is_empty() {
+        if read_line(&mut reader.by_ref().take(2)) != Ok(String::new()) {
             return Err(Status::BAD_REQUEST);
         }
     }
@@ -262,6 +284,22 @@ mod tests {
         assert_eq!(
             read("POST / HTTP/1.1\r\nContent-Length: 10\r\n\r\nshort"),
             Err(Status::BAD_REQUEST)
+        );
+    }
+
+    #[test]
+    fn tells_an_interrupted_request_from_one_that_is_too_large() {
+        assert_eq!(
+            read("POST /v1/logs HTTP/1.1\r\nHost: 127"),
+            Err(Status::BAD_REQUEST)
+        );
+        // Added to the three bytes already read, this size does not fit in 64 bits.
+        assert_eq!(
+            read(
+                "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n\
+                 3\r\nabc\r\nffffffffffffffff\r\n"
+            ),
+            Err(Status::TOO_LARGE)
         );
     }
 

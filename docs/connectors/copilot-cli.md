@@ -5,7 +5,7 @@
 | **Connector id** | `copilot-cli` |
 | **Covers** | GitHub Copilot CLI (`@github/copilot`) |
 | **Format** | JSON Lines session events; the event schema is published with the Copilot SDK, the files themselves are not documented |
-| **Parser version** | 1 |
+| **Parser version** | 2 |
 | **Verified against** | The session event schema (`github/copilot-sdk`, 2026-11-07), the CLI changelog, and the CLI's shipped code for 0.0.350 to 1.0.80 |
 | **Accuracy** | Tokens and requests: **Provider-reported**, per session run. Cache: **Partial**. Cost: **Estimated** (Copilot bills premium requests) |
 | **Granularity** | One record per session run and model, not per request |
@@ -34,7 +34,8 @@ Copilot CLI writes no per-request usage to disk in any version: the per-request 
 | Rule | Detail |
 |---|---|
 | Summaries before 1.0.66 | Each covers its own run: every summary counts in full |
-| Summaries from 1.0.66 | Each covers the whole session so far: a run is the difference from the previous summary. A summary whose totals went down started over (resumed by an older version) and counts in full. The version comes from `session.start` |
+| Summaries from 1.0.66 | Each covers the whole session so far: a run is the difference from the previous summary. A summary whose totals went down, or that lacks a model it had before, started over and counts in full |
+| Version | From `session.start` and each `session.resume`, because a session can be resumed by another version. The first summary of a newer version covers the older runs too, so it counts as the difference from their sum |
 | Keys | `copilot:<session>:<shutdown event id>:<model>`, stable across re-reads |
 | Tokens | `inputTokens` includes cached tokens; uncached input = input − cache reads − cache writes. Whether cache writes are included in input is not documented, so cache figures are marked partial |
 | Attribution | Gateway `github-copilot`; the vendor comes from the model (`claude-sonnet-4.5` resolves to Anthropic's `claude-sonnet-4-5`); application Copilot CLI |

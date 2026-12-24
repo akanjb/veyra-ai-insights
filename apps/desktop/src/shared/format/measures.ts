@@ -9,8 +9,8 @@ import { compact, integer, usd } from "./format";
 
 export interface MeasureMeta {
   label: string;
-  /** Reads the measure from a group's measures. */
-  pick: (measures: Measures) => number;
+  /** Reads the measure from a group's measures; `null` when it is not known. */
+  pick: (measures: Measures) => number | null;
   /** Compact display, e.g. "12.4M" or "≈$4.4K". */
   format: (value: number | null) => string;
   /** Full precision, for tooltips and tables. */

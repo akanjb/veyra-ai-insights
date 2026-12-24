@@ -212,6 +212,7 @@ function budgetRows(flat: readonly Flat[], scope: Scope, billing: FixtureBilling
     id,
     label: budget.label,
     project: null,
+    matchesScope: Object.values(scope.filters).every((values) => values.length === 0),
     limitNanoUsd: budget.limitNanoUsd,
     warnPercent: budget.warnPercent,
     monthToDateNanoUsd: month.monthToDateNanoUsd,
@@ -283,7 +284,7 @@ export function costView(
       date,
       apiEquivalentNanoUsd: daily[i] ?? 0,
       cumulativeNanoUsd: totals[i] ?? 0,
-      previousCumulativeNanoUsd: previousRunning[i] ?? 0,
+      previousCumulativeNanoUsd: p.compared ? (previousRunning[i] ?? 0) : null,
     })),
     month: outlook(flat, scope, now),
     budgets: budgetRows(flat, scope, billing, now),
@@ -302,10 +303,9 @@ export function costView(
     })),
     sessions: sessions(flat, { scope, sort: "cost", page: 0, pageSize: 10 }).rows,
     ...byModel(p.selected),
-    waterfalls: [
-      waterfall("model", p.selected, p.previous),
-      waterfall("project", p.selected, p.previous),
-    ],
+    waterfalls: p.compared
+      ? [waterfall("model", p.selected, p.previous), waterfall("project", p.selected, p.previous)]
+      : [],
     definitions: DEFINITIONS,
   };
 }

@@ -1,9 +1,10 @@
 //! The application facade: one method per use case, named after its command.
 
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use veyra_analytics::port::{
-    ActivityReader, BaseSumsReader, LabelReader, PricingReader, SizeReader, ToolReader,
+    ActivityReader, BaseSumsReader, PricingReader, SizeReader, ToolReader,
 };
 use veyra_analytics::sessions::SessionReader;
 use veyra_domain::audit::{AuditAction, AuditActor, AuditEntry, AuditLog};
@@ -14,7 +15,7 @@ use veyra_domain::pricing::PriceCatalog;
 use veyra_domain::project::ProjectRepository;
 use veyra_domain::settings::SettingsRepository;
 use veyra_domain::source::{ConnectorDescriptor, IngestControl, SourceRepository};
-use veyra_domain::storage::{BackupError, StorageRepository};
+use veyra_domain::storage::{BackupError, BackupReason, DeletionChanged, StorageRepository};
 use veyra_domain::telemetry::TelemetryReceiver;
 use veyra_domain::time::UtcMillis;
 
@@ -26,10 +27,10 @@ use crate::dto::{
     DeleteBillingEntryRequest, DeleteBudgetRequest, DeleteDataRequest, DeletePreview,
     ExportImported, ExportPreview, ExportRequest, ExportSaved, ImportExportRequest,
     ListSourcesRequest, MergeProjectRequest, Models, ModelsRequest, Overview, OverviewRequest,
-    ProjectDetail, ProjectInfo, ProjectList, ProjectRequest, ProjectsChanged, ProjectsRequest,
-    RenameProjectRequest, RescanAccepted, RescanRequest, RestorePreview, RestoreRequest,
-    RestoreScheduled, SaveBillingEntryRequest, SaveBudgetRequest, SessionDetail, SessionList,
-    SessionRequest, SessionsRequest, SetCaptureProxyRequest, SetSourceEnabledRequest,
+    PreviewDeleteRequest, ProjectDetail, ProjectInfo, ProjectList, ProjectRequest, ProjectsChanged,
+    ProjectsRequest, RenameProjectRequest, RescanAccepted, RescanRequest, RestorePreview,
+    RestoreRequest, RestoreScheduled, SaveBillingEntryRequest, SaveBudgetRequest, SessionDetail,
+    SessionList, SessionRequest, SessionsRequest, SetCaptureProxyRequest, SetSourceEnabledRequest,
     SetTelemetryReceiverRequest, SourceList, SourceSummary, StorageOverview, StorageRequest,
     TelemetryReceiverInfo, TelemetryReceiverRequest, Tools, ToolsRequest, UnmergeProjectRequest,
     Usage, UsageRequest, WhatIf, WhatIfRequest,
@@ -38,6 +39,8 @@ use crate::error::ApiError;
 use crate::export::{self, FileSaver};
 use crate::names::DisplayNames;
 use crate::shell::{AppControl, FilePicker};
+use crate::start::{StartFailure, Started};
+use crate::views::audit::note;
 use crate::{scope, views};
 
 /// Static facts about the build, supplied by the composition root.
@@ -53,7 +56,6 @@ pub trait AnalyticsReader:
     BaseSumsReader
     + ActivityReader
     + SessionReader
-    + LabelReader
     + SizeReader
     + PricingReader
     + ToolReader
@@ -66,7 +68,6 @@ impl<T> AnalyticsReader for T where
     T: BaseSumsReader
         + ActivityReader
         + SessionReader
-        + LabelReader
         + SizeReader
         + PricingReader
         + ToolReader
@@ -122,7 +123,9 @@ impl std::fmt::Debug for DataServices {
 pub struct Api {
     metadata: AppMetadata,
     /// Set once at startup: the services, or why they could not start.
-    data: OnceLock<Result<DataServices, ApiError>>,
+    started: OnceLock<Started>,
+    /// The file problems are logged to.
+    pub(crate) log_file: OnceLock<PathBuf>,
 }
 
 impl Api {
@@ -130,17 +133,15 @@ impl Api {
     pub fn new(metadata: AppMetadata) -> Self {
         Self {
             metadata,
-            data: OnceLock::new(),
+            started: OnceLock::new(),
+            log_file: OnceLock::new(),
         }
     }
 
     /// Attaches the data services, or records why they failed to start. Only the first
     /// call has an effect; returns whether it was this one.
-    pub fn attach(&self, services: Result<DataServices, String>) -> bool {
-        let attached = self
-            .data
-            .set(services.map_err(|reason| ApiError::internal(&reason)))
-            .is_ok();
+    pub fn attach(&self, services: Result<DataServices, StartFailure>) -> bool {
+        let attached = self.started.set(Started::new(services)).is_ok();
         if attached && let Ok(data) = self.data() {
             views::telemetry::restore(data);
             views::capture::restore(data);
@@ -148,13 +149,15 @@ impl Api {
         attached
     }
 
-    fn data(&self) -> Result<&DataServices, ApiError> {
-        match self.data.get() {
-            Some(Ok(services)) => Ok(services),
-            Some(Err(error)) => Err(error.clone()),
-            None => Err(ApiError::Busy {
-                message: "the database is still starting".to_owned(),
-            }),
+    pub(crate) fn started(&self) -> Option<&Started> {
+        self.started.get()
+    }
+
+    pub(crate) fn data(&self) -> Result<&DataServices, ApiError> {
+        match self.started() {
+            Some(Started::Ready(services)) => Ok(services),
+            Some(Started::Failed { error, .. }) => Err(error.clone()),
+            None => Err(ApiError::starting()),
         }
     }
 
@@ -199,6 +202,12 @@ impl Api {
                 message: format!("source {} does not exist", request.source_id),
             })?;
         data.ingest.sources_changed();
+        let switched = if record.enabled { "on" } else { "off" };
+        note(
+            data,
+            AuditAction::Source,
+            &format!("{} source turned {switched}", record.connector_id),
+        );
         Ok(views::sources::list(data, UtcMillis::now())?
             .sources
             .into_iter()
@@ -226,7 +235,15 @@ impl Api {
         &self,
         request: SetTelemetryReceiverRequest,
     ) -> Result<TelemetryReceiverInfo, ApiError> {
-        views::telemetry::set(self.data()?, request.enabled)
+        let data = self.data()?;
+        let info = views::telemetry::set(data, request.enabled)?;
+        let switched = if request.enabled { "on" } else { "off" };
+        note(
+            data,
+            AuditAction::Capture,
+            &format!("OpenTelemetry receiver turned {switched}"),
+        );
+        Ok(info)
     }
 
     /// The local capture proxy: whether it is on, what it has relayed and the base URL
@@ -250,7 +267,15 @@ impl Api {
         &self,
         request: SetCaptureProxyRequest,
     ) -> Result<CaptureProxyInfo, ApiError> {
-        views::capture::set(self.data()?, request.enabled)
+        let data = self.data()?;
+        let info = views::capture::set(data, request.enabled)?;
+        let switched = if request.enabled { "on" } else { "off" };
+        note(
+            data,
+            AuditAction::Capture,
+            &format!("API capture proxy turned {switched}"),
+        );
+        Ok(info)
     }
 
     /// Asks the user for a chat app's data export and imports its usage as Estimated
@@ -280,9 +305,12 @@ impl Api {
     /// [`ApiError::Validation`] for an invalid scope; [`ApiError::Busy`] while starting;
     /// [`ApiError::Internal`] on database failure.
     pub fn get_overview(&self, request: OverviewRequest) -> Result<Overview, ApiError> {
-        let OverviewRequest { scope: requested } = request;
+        let OverviewRequest {
+            scope: requested,
+            rank_by,
+        } = request;
         let resolved = scope::resolve(&requested)?;
-        views::overview::overview(self.data()?, &resolved)
+        views::overview::overview(self.data()?, &resolved, rank_by)
     }
 
     /// The Usage page for a scope: token kinds over time, breakdowns with concentration,
@@ -359,7 +387,10 @@ impl Api {
         request: SaveBillingEntryRequest,
     ) -> Result<BillingEntryInfo, ApiError> {
         let SaveBillingEntryRequest { id, entry } = request;
-        views::billing::save_entry(self.data()?, id, entry)
+        let data = self.data()?;
+        let saved = views::billing::save_entry(data, id, entry)?;
+        note(data, AuditAction::Billing, "billing entry saved");
+        Ok(saved)
     }
 
     /// Deletes a billing entry.
@@ -372,10 +403,11 @@ impl Api {
         request: DeleteBillingEntryRequest,
     ) -> Result<BillingChanged, ApiError> {
         let DeleteBillingEntryRequest { id } = request;
-        self.data()?
-            .billing
+        let data = self.data()?;
+        data.billing
             .delete_billing_entry(id)
             .map_err(|e| views::billing::billing_error(&e))?;
+        note(data, AuditAction::Billing, "billing entry deleted");
         Ok(BillingChanged {})
     }
 
@@ -387,7 +419,10 @@ impl Api {
     /// database failure.
     pub fn save_budget(&self, request: SaveBudgetRequest) -> Result<BudgetInfo, ApiError> {
         let SaveBudgetRequest { id, budget } = request;
-        views::billing::save_budget(self.data()?, id, budget)
+        let data = self.data()?;
+        let saved = views::billing::save_budget(data, id, budget)?;
+        note(data, AuditAction::Billing, "budget saved");
+        Ok(saved)
     }
 
     /// Deletes a budget.
@@ -397,10 +432,11 @@ impl Api {
     /// [`ApiError::Internal`] on database failure.
     pub fn delete_budget(&self, request: DeleteBudgetRequest) -> Result<BillingChanged, ApiError> {
         let DeleteBudgetRequest { id } = request;
-        self.data()?
-            .billing
+        let data = self.data()?;
+        data.billing
             .delete_budget(id)
             .map_err(|e| views::billing::billing_error(&e))?;
+        note(data, AuditAction::Billing, "budget deleted");
         Ok(BillingChanged {})
     }
 
@@ -475,9 +511,10 @@ impl Api {
         let ProjectRequest {
             scope: requested,
             id,
+            rank_by,
         } = request;
         let resolved = scope::resolve(&requested)?;
-        views::projects::detail(self.data()?, &resolved, id)
+        views::projects::detail(self.data()?, &resolved, id, rank_by)
     }
 
     /// Sets or clears a project's name.
@@ -488,7 +525,10 @@ impl Api {
     /// database failure.
     pub fn rename_project(&self, request: RenameProjectRequest) -> Result<ProjectInfo, ApiError> {
         let RenameProjectRequest { id, name } = request;
-        views::projects::rename(self.data()?, id, name.as_deref())
+        let data = self.data()?;
+        let saved = views::projects::rename(data, id, name.as_deref())?;
+        note(data, AuditAction::Project, "project name changed");
+        Ok(saved)
     }
 
     /// Merges a project into another: its usage, past and future, counts toward the
@@ -500,10 +540,11 @@ impl Api {
     /// failure.
     pub fn merge_project(&self, request: MergeProjectRequest) -> Result<ProjectsChanged, ApiError> {
         let MergeProjectRequest { from, into } = request;
-        self.data()?
-            .projects
+        let data = self.data()?;
+        data.projects
             .merge_project(from, into)
             .map_err(|e| views::projects::project_error(&e))?;
+        note(data, AuditAction::Project, "project merged into another");
         Ok(ProjectsChanged {})
     }
 
@@ -518,10 +559,11 @@ impl Api {
         request: UnmergeProjectRequest,
     ) -> Result<ProjectsChanged, ApiError> {
         let UnmergeProjectRequest { id } = request;
-        self.data()?
-            .projects
+        let data = self.data()?;
+        data.projects
             .unmerge_project(id)
             .map_err(|e| views::projects::project_error(&e))?;
+        note(data, AuditAction::Project, "merged project separated again");
         Ok(ProjectsChanged {})
     }
 
@@ -602,14 +644,11 @@ impl Api {
             )
             .map_err(|e| ApiError::internal(&e))?;
         if saved {
-            data.audit
-                .record(&AuditEntry {
-                    at: UtcMillis::now(),
-                    actor: AuditActor::User,
-                    action: AuditAction::Export,
-                    detail: export::audit_detail(&report.info, format, rows),
-                })
-                .map_err(|e| ApiError::internal(&e))?;
+            note(
+                data,
+                AuditAction::Export,
+                &export::audit_detail(&report.info, format, rows),
+            );
         }
         Ok(ExportSaved {
             saved,
@@ -640,7 +679,7 @@ impl Api {
         let backup = self
             .data()?
             .storage
-            .create_backup(UtcMillis::now())
+            .create_backup(UtcMillis::now(), BackupReason::Regular)
             .map_err(|e| ApiError::internal(&e))?;
         Ok(views::storage::backup_info(backup))
     }
@@ -652,13 +691,9 @@ impl Api {
     /// version cannot restore; [`ApiError::Busy`] while starting.
     pub fn preview_restore(&self, request: RestoreRequest) -> Result<RestorePreview, ApiError> {
         let RestoreRequest { name } = request;
-        let data = self.data()?;
-        let contents = data
-            .storage
-            .backup_contents(&name)
-            .map_err(|e| backup_error(&e))?;
-        let backup = data
-            .storage
+        let (files, _) = self.backup_files()?;
+        let contents = files.backup_contents(&name).map_err(|e| backup_error(&e))?;
+        let backup = files
             .backups()
             .map_err(|e| ApiError::internal(&e))?
             .into_iter()
@@ -666,16 +701,21 @@ impl Api {
             .ok_or_else(|| ApiError::NotFound {
                 message: format!("no backup is named `{name}`"),
             })?;
-        let current = data
-            .storage
-            .footprint()
-            .map_err(|e| ApiError::internal(&e))?;
+        // Unknown when the database could not be opened, which is when it matters less.
+        let current = match self.data() {
+            Ok(data) => Some(
+                data.storage
+                    .footprint()
+                    .map_err(|e| ApiError::internal(&e))?,
+            ),
+            Err(_) => None,
+        };
         Ok(RestorePreview {
             backup: views::storage::backup_info(backup),
             events: contents.events,
             first_event_at: contents.first_event_at.map(|at| at.0),
             last_event_at: contents.last_event_at.map(|at| at.0),
-            current_events: current.events,
+            current_events: current.map(|held| held.events),
         })
     }
 
@@ -687,19 +727,26 @@ impl Api {
     /// staged.
     pub fn restore_backup(&self, request: RestoreRequest) -> Result<RestoreScheduled, ApiError> {
         let RestoreRequest { name } = request;
-        let data = self.data()?;
-        data.storage
+        let (files, control) = self.backup_files()?;
+        files
             .schedule_restore(&name)
             .map_err(|e| backup_error(&e))?;
-        data.audit
-            .record(&AuditEntry {
+        // The entry is carried over to the restored database when Veyra starts. There is no
+        // log to write to when the database could not be opened.
+        if let Ok(data) = self.data() {
+            let recorded = data.audit.record(&AuditEntry {
                 at: UtcMillis::now(),
                 actor: AuditActor::User,
                 action: AuditAction::Restore,
-                detail: "backup set to replace the database at the next start".to_owned(),
-            })
-            .map_err(|e| ApiError::internal(&e))?;
-        data.control.restart();
+                detail: "database replaced with a backup".to_owned(),
+            });
+            if let Err(error) = recorded {
+                // The user is told that nothing was restored, so nothing may be later.
+                files.cancel_restore().map_err(|e| ApiError::internal(&e))?;
+                return Err(ApiError::internal(&error));
+            }
+        }
+        control.restart();
         Ok(RestoreScheduled {})
     }
 
@@ -709,7 +756,7 @@ impl Api {
     /// [`ApiError::Validation`] for an unknown time zone or connector, a malformed day or
     /// a last day before the first; [`ApiError::Busy`] while starting;
     /// [`ApiError::Internal`] on database failure.
-    pub fn preview_delete(&self, request: DeleteDataRequest) -> Result<DeletePreview, ApiError> {
+    pub fn preview_delete(&self, request: PreviewDeleteRequest) -> Result<DeletePreview, ApiError> {
         let data = self.data()?;
         let scope = views::storage::deletion_scope(data, request)?;
         let held = data
@@ -723,32 +770,58 @@ impl Api {
     /// the deletion in the audit log (ADR-037). The tools' own files are never touched.
     ///
     /// # Errors
-    /// As [`Self::preview_delete`]; [`ApiError::Internal`] when the backup or the deletion
+    /// As [`Self::preview_delete`]; [`ApiError::Validation`] when the scope no longer covers
+    /// the number of events the user confirmed; [`ApiError::Internal`] when the backup or the deletion
     /// fails, in which case nothing is deleted.
     pub fn delete_data(&self, request: DeleteDataRequest) -> Result<DataDeleted, ApiError> {
         let data = self.data()?;
-        let scope = views::storage::deletion_scope(data, request)?;
+        let DeleteDataRequest {
+            scope,
+            expected_events: events,
+        } = request;
+        let scope = views::storage::deletion_scope(data, scope)?;
+        // Checked again as it is deleted; checking first spares a backup.
+        let held = data
+            .storage
+            .deletion_preview(&scope)
+            .map_err(|e| ApiError::internal(&e))?;
+        if held.events != events {
+            return Err(deletion_error(
+                &DeletionChanged {
+                    expected: events,
+                    found: held.events,
+                }
+                .into(),
+            ));
+        }
         let now = UtcMillis::now();
         let backup = data
             .storage
-            .create_backup(now)
+            .create_backup(now, BackupReason::BeforeDeletion)
             .map_err(|e| ApiError::internal(&e))?;
-        let events = data
-            .storage
-            .delete_events(&scope)
-            .map_err(|e| ApiError::internal(&e))?;
-        data.audit
-            .record(&AuditEntry {
-                at: now,
-                actor: AuditActor::User,
-                action: AuditAction::Delete,
-                detail: format!("{events} stored events deleted after a backup"),
-            })
-            .map_err(|e| ApiError::internal(&e))?;
+        let entry = AuditEntry {
+            at: now,
+            actor: AuditActor::User,
+            action: AuditAction::Delete,
+            detail: format!("{events} stored events deleted after a backup"),
+        };
+        data.storage
+            .delete_events(&scope, events, &entry)
+            .map_err(|e| deletion_error(&e))?;
         Ok(DataDeleted {
             events,
             backup: views::storage::backup_info(backup),
         })
+    }
+}
+
+/// A scope that covers other events than the user confirmed must be confirmed again.
+fn deletion_error(error: &veyra_domain::source::PortError) -> ApiError {
+    match error.downcast_ref::<DeletionChanged>() {
+        Some(changed) => ApiError::Validation {
+            message: changed.to_string(),
+        },
+        None => ApiError::internal(error),
     }
 }
 
@@ -781,13 +854,13 @@ mod tests {
     use veyra_store::Store;
 
     use super::{Api, AppMetadata, DataServices, DisplayNames};
-    use crate::ApiError;
     use crate::dto::{
         AppInfoRequest, BuildProfile, CaptureProxyRequest, Comparison, ListSourcesRequest,
         OverviewRequest, RescanRequest, Scope, ScopeFilters, SessionRequest, SessionSort,
         SessionsRequest, SetCaptureProxyRequest, SetSourceEnabledRequest,
-        SetTelemetryReceiverRequest, TelemetryReceiverRequest,
+        SetTelemetryReceiverRequest, StartProblem, TelemetryReceiverRequest,
     };
+    use crate::{ApiError, StartFailure};
 
     fn api() -> Api {
         Api::new(AppMetadata {
@@ -843,6 +916,15 @@ mod tests {
         }
         fn sources_changed(&self) {
             self.0.changes.fetch_add(1, Ordering::Relaxed);
+        }
+        fn stop(&self) {}
+    }
+
+    fn failure(details: &str) -> StartFailure {
+        StartFailure {
+            problem: StartProblem::Other,
+            details: details.to_owned(),
+            recovery: None,
         }
     }
 
@@ -965,13 +1047,13 @@ mod tests {
             api.list_sources(ListSourcesRequest {}),
             Err(ApiError::Busy { .. })
         ));
-        assert!(api.attach(Err("disk full".to_owned())));
+        assert!(api.attach(Err(failure("disk full"))));
         assert!(matches!(
             api.request_rescan(RescanRequest {}),
             Err(ApiError::Internal { .. })
         ));
         assert!(
-            !api.attach(Err("again".to_owned())),
+            !api.attach(Err(failure("again"))),
             "only the first attach counts"
         );
     }
@@ -1116,6 +1198,7 @@ mod tests {
         let overview = api
             .get_overview(OverviewRequest {
                 scope: day_scope("UTC"),
+                rank_by: crate::dto::RankBy::Tokens,
             })
             .unwrap();
         assert_eq!(overview.kpis.sessions.value, Some(0.0));
@@ -1127,6 +1210,7 @@ mod tests {
         assert!(matches!(
             api.get_overview(OverviewRequest {
                 scope: day_scope("Nowhere/Invalid"),
+                rank_by: crate::dto::RankBy::Tokens,
             }),
             Err(ApiError::Validation { .. })
         ));

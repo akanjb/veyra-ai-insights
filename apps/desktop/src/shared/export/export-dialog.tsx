@@ -37,7 +37,7 @@ function Toggle({
 }
 
 function Preview({ request }: { request: ExportRequest }) {
-  const preview = useCommand("preview_export", request);
+  const preview = useCommand("preview_export", request, { keepPrevious: false });
   if (preview.error !== null) return <FormError error={preview.error} />;
   const data = preview.data;
   if (data === undefined) return <p className="text-xs text-muted">Preparing the preview…</p>;
@@ -183,7 +183,8 @@ export function ExportDialog({
         </div>
         {namesProjects(preset) ? <Privacy redaction={redaction} onChange={setRedaction} /> : null}
         <Preview request={request} />
-        <SaveActions request={request} onClose={onClose} />
+        {/* Starts afresh with other options, so it never reports an earlier report as saved. */}
+        <SaveActions key={JSON.stringify(request)} request={request} onClose={onClose} />
       </div>
     </Modal>
   );

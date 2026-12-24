@@ -7,9 +7,11 @@ import type { Cache, RatioRow } from "@veyra/contracts";
 import {
   categoryColor,
   modelColors,
+  modelKey,
   otherColor,
   type ChartTheme,
   type GroupSeries,
+  type Groups,
   type MirroredSeries,
   type RankItem,
 } from "@/shared/charts";
@@ -51,7 +53,7 @@ export function ratioItems(
   const color = (row: RatioRow, index: number) => {
     if (row.isOther || row.key === null) return otherColor(theme);
     return coloring === "model"
-      ? (models.get(row.key) ?? otherColor(theme))
+      ? (models.get(modelKey({ id: row.key, provider: row.provider })) ?? otherColor(theme))
       : categoryColor(theme, index);
   };
   return rows.flatMap((row, i) =>
@@ -75,8 +77,8 @@ export function ttlInput(cache: Cache, theme: ChartTheme) {
   const rows = cache.writesByModel;
   const color = (slot: number) => theme.data[slot] ?? theme.accent;
   const series: GroupSeries[] = [
-    { name: "5-minute writes", color: color(4), values: rows.map((r) => r.short) },
-    { name: "1-hour writes", color: color(8), values: rows.map((r) => r.long) },
+    { name: "Short-lifetime writes", color: color(4), values: rows.map((r) => r.short) },
+    { name: "Long-lifetime writes", color: color(8), values: rows.map((r) => r.long) },
     {
       name: "Writes, lifetime not reported",
       color: color(5),
@@ -86,5 +88,6 @@ export function ttlInput(cache: Cache, theme: ChartTheme) {
   ];
   // Drop the columns no model has, so the chart shows only what was reported.
   const shown = series.filter((s, i) => i === series.length - 1 || s.values.some((v) => v > 0));
-  return { categories: rows.map((r) => r.label), series: shown };
+  const groups: Groups = { kind: "names", names: rows.map((r) => r.label) };
+  return { groups, series: shown };
 }

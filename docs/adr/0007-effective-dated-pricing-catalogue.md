@@ -1,7 +1,7 @@
 # 0007. Effective-dated, version-controlled pricing catalogue
 
 - **Status:** Accepted
-- **Date:** 2026-11-08
+- **Date:** 2026-11-08, amended 2026-12-24 (versions and re-pricing)
 
 ## Context
 
@@ -17,6 +17,9 @@ Prices change over time (announced changes on 2026-12-01 and 2027-01-01, for exa
   - `source_url` and `verified_at`.
 - **Pricing an event.** Each event is priced with the rule in effect at its timestamp.
 - **Stored with provenance.** Costs are stored per event with the catalogue version used. A catalogue change triggers re-pricing of the affected events.
+- **The version follows the content.** The version is the date in `catalog.toml` plus a fingerprint of every registry file, so a change can never ship under a version that events already carry.
+- **Re-pricing.** At each start, before the first scan, Veyra prices again every event whose stored version is another one, in batches. It resolves the provider and model again too, so usage of a model that was unknown gets its name and price. An event that changed in the meantime is left to the write that changed it. A finished pass is remembered, so later starts skip the check.
+- **Missing cache rates.** Where a price has no rate for cache reads or writes, those tokens are priced at the input rate, and the cost says that this was assumed.
 - **Updates.** An opt-in update downloads a signed catalogue from GitHub Releases.
 
 ## Alternatives considered

@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::analytics::{AccuracyClass, Labelled, Measures, Scope};
+use super::projects::ProjectRef;
 
 /// How the session explorer is ordered (always descending).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -32,6 +33,9 @@ pub struct SessionList {
     /// Matching sessions across all pages.
     #[ts(type = "number")]
     pub total: u64,
+    /// The page these rows are: the requested one, or the last one when fewer sessions
+    /// match than that.
+    pub page: u32,
     pub rows: Vec<SessionRow>,
 }
 
@@ -45,8 +49,8 @@ pub struct SessionRow {
     /// Source-scoped key, e.g. `claude-code:<session-id>`.
     pub key: String,
     pub app: String,
-    /// Normalised project path.
-    pub project: Option<String>,
+    /// The project most of its requests count toward.
+    pub project: Option<ProjectRef>,
     /// Models used, with display names.
     pub models: Vec<Labelled>,
     pub is_subagent: bool,

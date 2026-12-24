@@ -13,10 +13,9 @@
 //!   request in progress when the proxy is turned off is allowed to finish.
 
 use std::io::{self, BufReader, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::thread::JoinHandle;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use reqwest::blocking::{Client, Response};
@@ -29,6 +28,7 @@ use veyra_store::Store;
 
 use crate::ChangeListener;
 use crate::http::{Request, Status, read_request, write_response};
+use crate::listener::{LocalListener, Timed, accept, lock};
 use crate::push::{local_only, store_usage};
 
 /// The proxy's port, next to the OpenTelemetry receiver's.
@@ -37,7 +37,10 @@ pub const PROXY_PORT: u16 = 4320;
 const MAX_REQUEST: u64 = 64 * 1024 * 1024;
 /// Connections answered at once; further ones are told to retry.
 pub const MAX_CONNECTIONS: usize = 32;
-/// How long the client may take to send its request or to read each part of the reply.
+/// How often a silent connection to a provider is checked.
+const KEEPALIVE: Duration = Duration::from_secs(30);
+/// How long the client may take to send its whole request, and to read each part of the
+/// reply.
 const CLIENT_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long reaching a provider may take. Responses themselves may stream for minutes.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -45,7 +48,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const PIECE: usize = 16 * 1024;
 /// Headers that describe one connection rather than the request, plus those the proxy
 /// sets itself.
-const NOT_FORWARDED: [&str; 12] = [
+const NOT_FORWARDED: [&str; 13] = [
     "connection",
     "keep-alive",
     "proxy-authenticate",
@@ -58,6 +61,8 @@ const NOT_FORWARDED: [&str; 12] = [
     "host",
     "content-length",
     "expect",
+    // API clients use none; one could only come from a browser.
+    "cookie",
 ];
 
 /// Everything the proxy needs to relay requests and store their usage.
@@ -72,8 +77,7 @@ pub struct ProxyParts {
 /// The capture proxy. Stopped until [`CaptureProxy::set_enabled`] turns it on.
 pub struct Proxy {
     shared: Arc<Shared>,
-    port: u16,
-    running: Mutex<Option<Running>>,
+    listener: LocalListener,
 }
 
 struct Shared {
@@ -95,14 +99,20 @@ struct Stats {
     failure: Option<String>,
 }
 
-struct Running {
-    address: SocketAddr,
-    stop: Arc<AtomicBool>,
-    thread: JoinHandle<()>,
+/// One of the [`MAX_CONNECTIONS`] places, free again when dropped, also after a panic.
+struct Place(Arc<Shared>);
+
+impl Place {
+    fn take(shared: &Arc<Shared>) -> Option<Self> {
+        let place = Self(Arc::clone(shared));
+        (shared.active.fetch_add(1, Ordering::AcqRel) < MAX_CONNECTIONS).then_some(place)
+    }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.active.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 impl Proxy {
@@ -119,83 +129,42 @@ impl Proxy {
                 active: AtomicUsize::new(0),
                 sequence: AtomicU64::new(0),
             }),
-            port,
-            running: Mutex::new(None),
-        }
-    }
-
-    fn start(&self, running: &mut Option<Running>) {
-        if running.is_some() {
-            return;
-        }
-        let result = TcpListener::bind((Ipv4Addr::LOCALHOST, self.port)).and_then(|listener| {
-            let address = listener.local_addr()?;
-            let stop = Arc::new(AtomicBool::new(false));
-            let (shared, flag) = (Arc::clone(&self.shared), Arc::clone(&stop));
-            let thread = std::thread::Builder::new()
-                .name("veyra-proxy".to_owned())
-                .spawn(move || serve(&listener, &shared, address.port(), &flag))?;
-            Ok(Running {
-                address,
-                stop,
-                thread,
-            })
-        });
-        lock(&self.shared.stats).error = match result {
-            Ok(started) => {
-                *running = Some(started);
-                None
-            }
-            Err(error) => Some(format!("Cannot listen on 127.0.0.1:{}: {error}", self.port)),
-        };
-    }
-
-    fn stop(running: &mut Option<Running>) {
-        if let Some(Running {
-            address,
-            stop,
-            thread,
-        }) = running.take()
-        {
-            stop.store(true, Ordering::Release);
-            // Wakes the blocking accept so the thread sees the flag.
-            let _ = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT);
-            let _ = thread.join();
+            listener: LocalListener::new(port),
         }
     }
 }
 
 impl CaptureProxy for Proxy {
     fn set_enabled(&self, enabled: bool) {
-        let mut running = lock(&self.running);
+        // Cleared first: the listener's thread may report an error of its own.
+        lock(&self.shared.stats).error = None;
         if enabled {
-            self.start(&mut running);
+            let shared = Arc::clone(&self.shared);
+            let started = self
+                .listener
+                .start("veyra-proxy", move |listener, port, stop| {
+                    serve(listener, &shared, port, stop);
+                });
+            if let Err(error) = started {
+                lock(&self.shared.stats).error = Some(error);
+            }
         } else {
-            Self::stop(&mut running);
-            lock(&self.shared.stats).error = None;
+            self.listener.stop();
         }
     }
 
     fn status(&self) -> ProxyStatus {
-        let running = lock(&self.running);
         let stats = lock(&self.shared.stats);
-        let port = running.as_ref().map_or(self.port, |r| r.address.port());
         ProxyStatus {
             // The thread ends early only when the HTTPS client could not be built.
-            listening: running.as_ref().is_some_and(|r| !r.thread.is_finished()),
-            endpoint: format!("http://127.0.0.1:{port}"),
+            listening: self.listener.is_listening(),
+            endpoint: self.listener.endpoint(),
             error: stats.error.clone(),
             relayed: stats.relayed,
             records: stats.records,
             last_relayed_at: stats.last_relayed_at,
             failure: stats.failure.clone(),
         }
-    }
-}
-
-impl Drop for Proxy {
-    fn drop(&mut self) {
-        Self::stop(&mut lock(&self.running));
     }
 }
 
@@ -206,6 +175,8 @@ fn client() -> reqwest::Result<Client> {
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(None::<Duration>)
+        // A long answer may take its time, but a connection that is gone must be noticed.
+        .tcp_keepalive(KEEPALIVE)
         .build()
 }
 
@@ -221,30 +192,20 @@ fn serve(listener: &TcpListener, shared: &Arc<Shared>, port: u16, stop: &AtomicB
             return;
         }
     };
-    for stream in listener.incoming() {
-        if stop.load(Ordering::Acquire) {
-            break;
-        }
-        let Ok(mut stream) = stream else { continue };
-        if shared.active.fetch_add(1, Ordering::AcqRel) >= MAX_CONNECTIONS {
-            shared.active.fetch_sub(1, Ordering::AcqRel);
+    accept(listener, stop, |mut stream| {
+        let Some(place) = Place::take(shared) else {
             let _ = write_response(
                 &mut stream,
                 Status::new(503, "too many requests at once; try again"),
             );
-            continue;
-        }
-        let (own, own_client) = (Arc::clone(shared), client.clone());
-        let spawned = std::thread::Builder::new()
+            return;
+        };
+        let client = client.clone();
+        // When no thread can be started, the connection closes and its place is free again.
+        let _ = std::thread::Builder::new()
             .name("veyra-proxy-request".to_owned())
-            .spawn(move || {
-                relay(stream, &own, &own_client, port);
-                own.active.fetch_sub(1, Ordering::AcqRel);
-            });
-        if spawned.is_err() {
-            shared.active.fetch_sub(1, Ordering::AcqRel);
-        }
-    }
+            .spawn(move || relay(stream, &place.0, &client, port));
+    });
 }
 
 /// The route named by the first path segment, and the path after it.
@@ -276,9 +237,9 @@ fn forwarded_headers(request: &Request) -> HeaderMap {
 /// Answers one connection: checks the request, forwards it, relays the response and
 /// stores its usage.
 fn relay(mut stream: TcpStream, shared: &Shared, client: &Client, port: u16) {
-    let _ = stream.set_read_timeout(Some(CLIENT_TIMEOUT));
     let _ = stream.set_write_timeout(Some(CLIENT_TIMEOUT));
-    let request = match read_request(&mut BufReader::new(&stream), MAX_REQUEST) {
+    let mut reader = BufReader::new(Timed::new(&stream, CLIENT_TIMEOUT));
+    let mut request = match read_request(&mut reader, MAX_REQUEST) {
         Ok(request) => request,
         Err(status) => {
             let _ = write_response(&mut stream, status);
@@ -311,7 +272,7 @@ fn relay(mut stream: TcpStream, shared: &Shared, client: &Client, port: u16) {
     let sent = client
         .request(method, url)
         .headers(forwarded_headers(&request))
-        .body(request.body.clone())
+        .body(std::mem::take(&mut request.body))
         .send();
     let response = match sent {
         Ok(response) => response,
@@ -328,11 +289,24 @@ fn relay(mut stream: TcpStream, shared: &Shared, client: &Client, port: u16) {
         }
     };
     let recording = response.status().is_success() && route.records(&request.method, rest);
-    match pass_on(&mut stream, response, recording.then_some(route)) {
-        Ok((scanner, request_id)) => shared.relayed(route, rest, request_id.as_deref(), scanner),
-        Err(Cut::Provider) => shared.failed("the provider's response was cut off"),
+    let bodiless = request.method == "HEAD" || matches!(response.status().as_u16(), 204 | 304);
+    let relayed = pass_on(&mut stream, response, bodiless, recording.then_some(route));
+    let complete = relayed.cut.is_none();
+    // Usage is stored also when the response was cut off: the provider charges for it.
+    match relayed.cut {
+        None => shared.relayed(),
+        Some(Cut::Provider) => shared.failed("the provider's response was cut off"),
         // The client went away; there is nothing to report to it.
-        Err(Cut::Client) => {}
+        Some(Cut::Client) => {}
+    }
+    if let Some(scanner) = relayed.scanner {
+        shared.record(
+            route,
+            rest,
+            relayed.request_id.as_deref(),
+            complete,
+            scanner,
+        );
     }
 }
 
@@ -342,16 +316,24 @@ enum Cut {
     Client,
 }
 
-/// A relayed response's scanner, when it is recorded, and the provider's request id.
-type Relayed = (Option<Box<dyn UsageScan>>, Option<String>);
+/// A response that was passed on.
+struct Relayed {
+    /// What its usage was read with, when it is recorded.
+    scanner: Option<Box<dyn UsageScan>>,
+    /// The provider's request id.
+    request_id: Option<String>,
+    /// Why it was not passed on in full.
+    cut: Option<Cut>,
+}
 
 /// Relays `response` to the client as it arrives, with chunked framing, feeding it to
 /// the scanner of the `recording` route.
 fn pass_on(
     stream: &mut TcpStream,
     mut response: Response,
+    bodiless: bool,
     recording: Option<&dyn CaptureRoute>,
-) -> Result<Relayed, Cut> {
+) -> Relayed {
     let header = |name: &str| {
         response
             .headers()
@@ -361,7 +343,26 @@ fn pass_on(
     };
     let request_id = header("request-id").or_else(|| header("x-request-id"));
     let mut scanner = recording.map(|route| route.scanner(header("content-type").as_deref()));
-    write_head(stream, &response).map_err(|_| Cut::Client)?;
+    let cut = if bodiless {
+        // Framing a body here is forbidden, even an empty one.
+        write_head(stream, &response, "").map_err(|_| Cut::Client)
+    } else {
+        copy(stream, &mut response, &mut scanner)
+    }
+    .err();
+    Relayed {
+        scanner,
+        request_id,
+        cut,
+    }
+}
+
+fn copy(
+    stream: &mut TcpStream,
+    response: &mut Response,
+    scanner: &mut Option<Box<dyn UsageScan>>,
+) -> Result<(), Cut> {
+    write_head(stream, response, "Transfer-Encoding: chunked\r\n").map_err(|_| Cut::Client)?;
     let mut piece = vec![0; PIECE];
     loop {
         let read = match response.read(&mut piece) {
@@ -371,24 +372,25 @@ fn pass_on(
             Err(_) => return Err(Cut::Provider),
         };
         let data = &piece[..read];
+        // Read before it is passed on, which fails when the client is gone.
+        if let Some(scanner) = scanner.as_mut() {
+            scanner.feed(data);
+        }
         write!(stream, "{read:x}\r\n")
             .and_then(|()| stream.write_all(data))
             .and_then(|()| stream.write_all(b"\r\n"))
             .and_then(|()| stream.flush())
             .map_err(|_| Cut::Client)?;
-        if let Some(scanner) = scanner.as_mut() {
-            scanner.feed(data);
-        }
     }
     stream
         .write_all(b"0\r\n\r\n")
         .and_then(|()| stream.flush())
-        .map_err(|_| Cut::Client)?;
-    Ok((scanner, request_id))
+        .map_err(|_| Cut::Client)
 }
 
-/// The status line and the provider's headers, except those describing its connection.
-fn write_head(stream: &mut TcpStream, response: &Response) -> io::Result<()> {
+/// The status line and the provider's headers, except those describing its connection,
+/// which `framing` replaces.
+fn write_head(stream: &mut TcpStream, response: &Response, framing: &str) -> io::Result<()> {
     let status = response.status();
     let mut head = format!(
         "HTTP/1.1 {} {}\r\n",
@@ -405,7 +407,8 @@ fn write_head(stream: &mut TcpStream, response: &Response) -> io::Result<()> {
         head.extend_from_slice(value.as_bytes());
         head.extend_from_slice(b"\r\n");
     }
-    head.extend_from_slice(b"Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n");
+    head.extend_from_slice(framing.as_bytes());
+    head.extend_from_slice(b"Connection: close\r\n\r\n");
     stream.write_all(&head)
 }
 
@@ -414,27 +417,30 @@ impl Shared {
         lock(&self.stats).failure = Some(reason.to_owned());
     }
 
-    /// Counts a relayed request and stores the usage its response reported.
-    fn relayed(
+    /// Counts a request whose response was passed on in full.
+    fn relayed(&self) {
+        let mut stats = lock(&self.stats);
+        stats.relayed += 1;
+        stats.last_relayed_at = Some(UtcMillis::now());
+        stats.failure = None;
+    }
+
+    /// Stores the usage a response reported, as far as it got.
+    fn record(
         &self,
         route: &dyn CaptureRoute,
         path: &str,
         request_id: Option<&str>,
-        scanner: Option<Box<dyn UsageScan>>,
+        complete: bool,
+        scanner: Box<dyn UsageScan>,
     ) {
         let at = UtcMillis::now();
-        {
-            let mut stats = lock(&self.stats);
-            stats.relayed += 1;
-            stats.last_relayed_at = Some(at);
-            stats.failure = None;
-        }
-        let Some(scanner) = scanner else { return };
         let fallback_id = format!("{}-{}", at.0, self.sequence.fetch_add(1, Ordering::Relaxed));
         let usage = scanner.finish(&Exchange {
             path,
             request_id,
             at,
+            complete,
             fallback_id: &fallback_id,
         });
         if let Some(usage) = usage {
@@ -443,7 +449,12 @@ impl Shared {
     }
 
     fn store(&self, usage: RawUsage, descriptor: &ConnectorDescriptor) {
-        match store_usage(&self.store, &self.registry, [(usage, descriptor)]) {
+        match store_usage(
+            &self.store,
+            &self.registry,
+            [(usage, descriptor)],
+            Store::write_events,
+        ) {
             Ok((stored, report)) => {
                 lock(&self.stats).records += stored;
                 if report.changed() {

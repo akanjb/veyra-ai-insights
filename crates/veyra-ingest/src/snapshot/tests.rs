@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use veyra_domain::connector::DatabaseQuery;
 use veyra_testkit::{OWNER_BUSY_TIMEOUT, TempDir};
 
-use super::database_rows_in;
+use super::database_rows;
 
 /// A live database in WAL mode, as applications such as OpenCode keep theirs.
 fn live_database(dir: &TempDir) -> std::path::PathBuf {
@@ -40,7 +40,7 @@ fn turns_rows_into_json_lines_and_deletes_the_snapshot() {
     let scratch = TempDir::new("snapshot-scratch");
     let path = live_database(&dir);
 
-    let rows = database_rows_in(&path, &[MESSAGES, MISSING], scratch.path()).unwrap();
+    let rows = database_rows(&path, &[MESSAGES, MISSING], scratch.path()).unwrap();
 
     // Binary columns are left out; queries over missing tables are skipped.
     assert_eq!(
@@ -57,7 +57,7 @@ fn reports_a_database_that_cannot_be_read() {
     let path = dir.path().join("not-a-db.db");
     std::fs::write(&path, b"plain text, not SQLite").unwrap();
 
-    let error = database_rows_in(&path, &[MESSAGES], scratch.path()).unwrap_err();
+    let error = database_rows(&path, &[MESSAGES], scratch.path()).unwrap_err();
 
     assert_eq!(error.file_issue(), Some("unreadable-database"));
     assert_eq!(scratch_entries(&scratch), 0);
@@ -87,10 +87,22 @@ fn never_blocks_the_owning_applications_writer() {
         })
     };
     for _ in 0..25 {
-        database_rows_in(&path, &[MESSAGES], scratch.path()).unwrap();
+        database_rows(&path, &[MESSAGES], scratch.path()).unwrap();
     }
     stop.store(true, Ordering::Relaxed);
 
     assert!(writer.join().unwrap() > 0, "the writer kept writing");
     assert_eq!(scratch_entries(&scratch), 0);
+}
+
+#[test]
+fn deletes_only_snapshots_left_by_an_earlier_process() {
+    let scratch = TempDir::new("snapshot-leftovers");
+    for name in ["veyra-snapshot-1-0", "something-else"] {
+        std::fs::create_dir(scratch.path().join(name)).unwrap();
+        std::fs::write(scratch.path().join(name).join("snapshot.db"), b"x").unwrap();
+    }
+    super::remove_leftovers(scratch.path());
+    assert!(!scratch.path().join("veyra-snapshot-1-0").exists());
+    assert!(scratch.path().join("something-else").exists());
 }

@@ -198,32 +198,6 @@ pub trait ToolReader {
     fn category_calls(&self, query: &RangeQuery) -> Result<Vec<CategoryCalls>, ReadError>;
 }
 
-/// A project as stored: its id (the analytics dimension value), normalised path and the
-/// name the user gave it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProjectLabel {
-    pub id: i64,
-    pub path: String,
-    pub name: Option<String>,
-}
-
-impl ProjectLabel {
-    /// What the project is called: its name, or else its path.
-    #[must_use]
-    pub fn label(&self) -> &str {
-        self.name.as_deref().unwrap_or(&self.path)
-    }
-}
-
-/// Human-readable labels for dimension values stored as ids.
-pub trait LabelReader {
-    /// Every known project.
-    ///
-    /// # Errors
-    /// Returns [`ReadError`] when the underlying store fails.
-    fn projects(&self) -> Result<Vec<ProjectLabel>, ReadError>;
-}
-
 /// How a group of events was priced: one row per provider, model, rule, outcome and set
 /// of assumptions.
 #[derive(Debug, Clone, PartialEq, Eq)]

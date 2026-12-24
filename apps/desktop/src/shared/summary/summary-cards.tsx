@@ -38,6 +38,7 @@ export function TrendCard({
           series={series}
           format={meta.exact}
           caption={`Daily ${meta.label} by application`}
+          onSelectDate={onSelectDate}
         />
       }
     />
@@ -65,7 +66,15 @@ export function ModelMixCard({
           {...(onSelect === undefined ? {} : { onSelect })}
         />
       }
-      table={<RankTable items={items} format={meta.exact} caption="Model mix" header="Model" />}
+      table={
+        <RankTable
+          items={items}
+          format={meta.exact}
+          caption="Model mix"
+          header="Model"
+          onSelect={onSelect}
+        />
+      }
     />
   );
 }

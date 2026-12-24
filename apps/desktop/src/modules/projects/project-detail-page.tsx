@@ -1,11 +1,12 @@
 import type { ProjectDetail } from "@veyra/contracts";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, Navigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { useCommand, useCommandMutation } from "@/shared/api";
 import { RankTable, Ranking, useChartTheme } from "@/shared/charts";
-import { useFilters, withDay } from "@/shared/filters";
+import { useFilters, withDay, type Measure } from "@/shared/filters";
 import { MEASURE, fmt } from "@/shared/format";
+import { useRecordId } from "@/shared/links";
 import { rankItems } from "@/shared/rankings";
 import {
   ExpensiveSessionsCard,
@@ -22,6 +23,8 @@ import {
   ErrorState,
   KpiTile,
   NoUsageCard,
+  NotFound,
+  PageBody,
   PageSkeleton,
 } from "@/shared/ui";
 
@@ -117,21 +120,64 @@ function CacheTiles({ detail }: { detail: ProjectDetail }) {
   );
 }
 
+/** What the project used, for a period with usage. */
+function Usage({
+  detail,
+  measure,
+  onSelectDate,
+}: {
+  detail: ProjectDetail;
+  measure: Measure;
+  onSelectDate: (date: string) => void;
+}) {
+  return (
+    <>
+      <TrendCard summary={detail} measure={measure} onSelectDate={onSelectDate} />
+      <CardGrid>
+        <ModelMixCard summary={detail} measure={measure} />
+        <ProvidersCard detail={detail} />
+      </CardGrid>
+      <CacheTiles detail={detail} />
+      <ExpensiveSessionsCard
+        sessions={detail.sessions}
+        definition="This project's sessions with the highest API-equivalent cost in the period."
+      />
+    </>
+  );
+}
+
 /** One project over the period (docs/planning/03-ux.md §4, Project detail). */
 export function ProjectDetailPage() {
-  const params: Record<string, string | undefined> = useParams({ strict: false });
-  const id = Number(params["projectId"]);
+  const id = useRecordId("projectId");
+  return id === null ? <NotFound what="project" /> : <ProjectDetails id={id} />;
+}
+
+function ProjectDetails({ id }: { id: number }) {
   const filters = useFilters();
-  const detail = useCommand("get_project", { scope: filters.scope, id });
+  const detail = useCommand("get_project", {
+    scope: filters.scope,
+    id,
+    rankBy: filters.state.measure,
+  });
   const [renaming, setRenaming] = useState(false);
   if (detail.isPending) return <PageSkeleton label="Loading project" />;
   if (detail.isError)
     return <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />;
 
   const data = detail.data;
+  // A link from before the project was merged leads to the project it is part of now.
+  if (data.project.id !== id && !detail.isPlaceholderData)
+    return (
+      <Navigate
+        to="/projects/$projectId"
+        params={{ projectId: String(data.project.id) }}
+        search={true}
+        replace
+      />
+    );
   const { state, setState } = filters;
   return (
-    <div className="grid gap-4">
+    <PageBody refreshing={detail.isPlaceholderData}>
       <Header
         detail={data}
         onRename={() => {
@@ -140,24 +186,13 @@ export function ProjectDetailPage() {
       />
       <KpiStrip summary={data} measure={state.measure} />
       {hasUsage(data) ? (
-        <>
-          <TrendCard
-            summary={data}
-            measure={state.measure}
-            onSelectDate={(date) => {
-              setState(withDay(state, date));
-            }}
-          />
-          <CardGrid>
-            <ModelMixCard summary={data} measure={state.measure} />
-            <ProvidersCard detail={data} />
-          </CardGrid>
-          <CacheTiles detail={data} />
-          <ExpensiveSessionsCard
-            sessions={data.sessions}
-            definition="This project's sessions with the highest API-equivalent cost in the period."
-          />
-        </>
+        <Usage
+          detail={data}
+          measure={state.measure}
+          onSelectDate={(date) => {
+            setState(withDay(state, date));
+          }}
+        />
       ) : (
         <NoUsageCard title="Project usage" />
       )}
@@ -169,6 +204,6 @@ export function ProjectDetailPage() {
           }}
         />
       ) : null}
-    </div>
+    </PageBody>
   );
 }

@@ -19,7 +19,7 @@ pub const STEPS_PER_DOUBLING: u32 = 4;
 pub const LAST_BIN: u32 = 32 * STEPS_PER_DOUBLING;
 
 /// What the request-size percentiles mean (shown with every such figure).
-pub const REQUEST_PERCENTILES_DEFINITION: &str = "Median (P50) and 90th percentile (P90) of the tokens per request, read from size bins a quarter of a doubling wide, so within about ±9% of the exact value. Only sources that record individual requests are included.";
+pub const REQUEST_PERCENTILES_DEFINITION: &str = "Median (P50) and 90th percentile (P90) of the tokens per request, read from size bins a quarter of a doubling wide, so within about ±9% of the exact value. Only sources that record individual requests are included; the mean covers every request.";
 
 /// What the session-size figures mean.
 pub const SESSION_SIZES_DEFINITION: &str = "Mean, median (P50) and 90th percentile (P90) of the tokens per session, counting each session on the day of its first request in the period.";

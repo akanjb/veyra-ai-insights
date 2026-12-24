@@ -10,8 +10,9 @@ import {
   Ranking,
   useChartTheme,
 } from "@/shared/charts";
-import { MISSING, fmt } from "@/shared/format";
+import { fmt } from "@/shared/format";
 import { useOpenSession } from "@/shared/links";
+import { ProjectName } from "@/shared/projects";
 import { Card, ChartCard, EmptyState, KpiGrid, KpiTile, Segmented } from "@/shared/ui";
 
 import {
@@ -55,29 +56,37 @@ export function ActivityKpiStrip({ activity }: { activity: Activity }) {
   );
 }
 
-export function DailyTimeCard({ activity }: { activity: Activity }) {
+export function DailyTimeCard({
+  activity,
+  onSelectDate,
+}: {
+  activity: Activity;
+  onSelectDate: (date: string) => void;
+}) {
   const theme = useChartTheme();
-  const { categories, series } = dailyInput(activity, theme);
+  const { groups, series } = dailyInput(activity, theme);
   return (
     <ChartCard
       title="Active and wall time per day"
-      definition={`${activity.activeDefinition} ${activity.wallDefinition}`}
+      definition={`${activity.activeDefinition} ${activity.wallDefinition} Click a day to narrow the period to it.`}
       accuracy="derived"
       chart={
         <GroupedBars
-          categories={categories}
+          groups={groups}
           series={series}
           format={durationBound}
           label="Active and wall time per day"
+          onSelectDate={onSelectDate}
         />
       }
       table={
         <GroupedTable
-          categories={categories}
+          groups={groups}
           series={series}
           format={durationBound}
           caption="Active and wall time per day"
           header="Day"
+          onSelectDate={onSelectDate}
         />
       }
     />
@@ -172,10 +181,7 @@ export function LongestCard({ activity }: { activity: Activity }) {
           }}
           columns={[
             { header: "Started", cell: (r) => fmt.dateTime(r.startedAt) },
-            {
-              header: "Project",
-              cell: (r) => (r.project === null ? MISSING : fmt.basename(r.project)),
-            },
+            { header: "Project", cell: (r) => <ProjectName project={r.project} /> },
             { header: "Application", cell: (r) => r.app },
             { header: "Models", cell: (r) => r.models.map((m) => m.label).join(", ") },
             { header: "Wall time", numeric: true, cell: (r) => fmt.duration(r.wallMs) },

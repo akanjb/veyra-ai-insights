@@ -7,7 +7,7 @@
 
 mod support;
 
-use veyra_app::dto::{OverviewRequest, ToolKind, ToolsRequest};
+use veyra_app::dto::{OverviewRequest, RankBy, ToolKind, ToolsRequest};
 
 use support::{api, ingested, scope};
 
@@ -42,7 +42,10 @@ fn the_page_counts_every_call_once() {
 
     // Calls per request divides by the requests the Overview counts.
     let overview = api
-        .get_overview(OverviewRequest { scope: scope() })
+        .get_overview(OverviewRequest {
+            scope: scope(),
+            rank_by: RankBy::Tokens,
+        })
         .unwrap();
     let requests = overview.kpis.requests.value.unwrap();
     assert_eq!(page.kpis.calls_per_request.value, Some(3.0 / requests));

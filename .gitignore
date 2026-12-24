@@ -20,6 +20,9 @@ test-results/
 *.log
 !tests/fixtures/**/*.log
 
+# Local assistant and tool settings
+.claude/
+
 # OS and editor files
 .DS_Store
 Thumbs.db

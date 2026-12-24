@@ -13,7 +13,7 @@ mod support;
 use veyra_app::Api;
 use veyra_app::dto::{
     BillingEntryInput, BillingKind, BillingRecurrence, ExportFormat, ExportPreset, ExportRedaction,
-    ExportRequest, Overview, OverviewRequest, SaveBillingEntryRequest,
+    ExportRequest, Overview, OverviewRequest, RankBy, SaveBillingEntryRequest,
 };
 use veyra_domain::audit::{AuditAction, AuditActor, AuditLog};
 
@@ -43,8 +43,11 @@ fn request(
 }
 
 fn overview(api: &Api) -> Overview {
-    api.get_overview(OverviewRequest { scope: scope() })
-        .unwrap()
+    api.get_overview(OverviewRequest {
+        scope: scope(),
+        rank_by: RankBy::Tokens,
+    })
+    .unwrap()
 }
 
 /// The JSON report of `preset`.
@@ -126,6 +129,7 @@ fn hashed_reports_name_no_project_and_no_path() {
         },
     );
     assert!(no_paths["rows"][0].get("path").is_none());
+    assert_eq!(no_paths["rows"][0]["project"], "demo");
 }
 
 #[test]

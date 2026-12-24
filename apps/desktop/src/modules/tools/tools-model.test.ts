@@ -1,11 +1,9 @@
 import type { Tools } from "@veyra/contracts";
 import { describe, expect, it } from "vitest";
 
-import type { ChartTheme } from "@/shared/charts";
+import { TEST_THEME as theme } from "@/shared/charts/test-theme";
 
 import { failureRate, hasToolCalls, kindSeries, toolItems, toolLabel } from "./tools-model";
-
-const theme = { data: Array.from({ length: 12 }, (_, i) => `#${String(i)}`) } as ChartTheme;
 
 const counts = (calls: number, failed = 0, withOutcome = calls) => ({
   calls,

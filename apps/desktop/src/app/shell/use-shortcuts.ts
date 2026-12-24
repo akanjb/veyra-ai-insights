@@ -10,9 +10,14 @@ function typing(target: EventTarget | null): boolean {
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
 
+/** Whether a dialog or menu is open; its keys must not act on the page underneath. */
+function overlayOpen(): boolean {
+  return document.querySelector('[role="dialog"], [role="menu"]') !== null;
+}
+
 /**
  * Global keyboard shortcuts: Ctrl/⌘ K opens the palette; every other key comes from the
- * actions' `keys` (single keys, or "g" chords). Ignored while typing.
+ * actions' `keys` (single keys, or "g" chords). Ignored while typing and while a dialog or menu is open.
  */
 export function useShortcuts(list: readonly Action[], openPalette: () => void): void {
   const latest = useRef(list);
@@ -22,6 +27,7 @@ export function useShortcuts(list: readonly Action[], openPalette: () => void): 
   useEffect(() => {
     let chordAt = 0;
     const onKey = (event: KeyboardEvent) => {
+      if (overlayOpen()) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         openPalette();

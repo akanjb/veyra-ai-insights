@@ -1,5 +1,5 @@
 # Gemini Developer API prices, USD per 1M tokens (paid tier, text input).
-# Source: https://aistudio.google.com/docs/pricing (read 2026-11-08 via its Markdown
+# Source: https://aistudio.google.com/docs/pricing (read 2026-12-24 via its Markdown
 # rendering, which includes every Standard / Batch / Flex / Priority tab).
 #
 # Mapping: cache_read = context caching price. Gemini has no per-token cache-write price;
@@ -19,8 +19,31 @@
 [defaults]
 provider = "google"
 source_url = "https://aistudio.google.com/docs/pricing"
-verified_at = "2026-11-08"
+verified_at = "2026-12-24"
 history_assumed = true
+
+# --- Current flagship models -----------------------------------------------------------
+
+[[rule]]
+id = "google/gemini-4-carbon"
+models = ["gemini-4-carbon"]
+rates = { input = 4.0, output = 20.0, cache_read = 0.20 }
+modifiers = { batch = { factor = 0.5 }, flex = { factor = 0.5 }, priority = { factor = 1.8 } }
+
+[[rule]]
+id = "google/gemini-4-neon"
+models = ["gemini-4-neon"]
+rates = { input = 3.0, output = 15.0, cache_read = 0.15 }
+modifiers = { batch = { factor = 0.5 }, flex = { factor = 0.5 }, priority = { factor = 1.8 } }
+
+[[rule]]
+id = "google/gemini-helium-and-hydrogen"
+models = ["gemini-helium", "gemini-4-hydrogen"]
+rates = { input = 1.50, output = 7.50, cache_read = 0.075 }
+modifiers = { batch = { factor = 0.5 }, flex = { factor = 0.5 }, priority = { factor = 1.8 } }
+
+# Gemini 4 Argon and Gemini 2.5 Pro and Flash are no longer on the page; their rules are
+# as read on 2026-11-08, for requests recorded with them.
 
 # --- Gemini 4 Argon: prices double on 2026-12-01 -------------------------------------
 

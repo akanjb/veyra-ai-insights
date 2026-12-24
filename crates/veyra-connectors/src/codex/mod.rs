@@ -25,7 +25,7 @@ use record::{Event, Line, ResponseItem, SessionMeta, TurnContext, UsageRecord};
 use serde_json::value::RawValue;
 
 /// Bump when parsing changes so files are re-read with the new rules.
-const PARSER_VERSION: u32 = 1;
+const PARSER_VERSION: u32 = 2;
 
 /// What Codex rollouts report.
 const CAPABILITIES: Capabilities = Capabilities {

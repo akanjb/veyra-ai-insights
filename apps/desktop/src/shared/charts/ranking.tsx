@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import { fmt } from "../format";
+import { labelledGrid, nameAxis } from "./axes";
 import { Chart, baseOption, tooltipStyle, type ChartClick, type ChartOption } from "./chart";
 import { DataTable } from "./table";
 import { readableOn } from "./colors";
@@ -11,7 +12,8 @@ export interface RankItem {
   /** Filter value; `null` for "Other" and unknown values (not selectable). */
   key: string | null;
   label: string;
-  value: number;
+  /** `null` when it is not known, such as the cost of a model without a price. */
+  value: number | null;
   /** Share of the whole (0–1). */
   share: number;
   color: string;
@@ -22,19 +24,36 @@ export interface RankItem {
 /** What the label at the end of each bar shows. */
 export type BarLabel = "share" | "value";
 
-type Format = (v: number) => string;
+/** Formats a value, which is `null` when it is not known. */
+export type ValueFormat = (v: number | null) => string;
 
 interface ItemParam {
   dataIndex?: number;
+  data?: unknown;
 }
 
+/** Finds the item an ECharts event or tooltip is about. */
+type FindItem = (p: ItemParam) => RankItem | undefined;
+
+/** In a flat series, `dataIndex` is the position in the data. */
+const byIndex =
+  (items: readonly RankItem[]): FindItem =>
+  (p) =>
+    items[p.dataIndex ?? -1];
+
+/**
+ * In a treemap it is not (ECharts numbers an invisible root node first), so every datum
+ * carries its item.
+ */
+export const treemapItem: FindItem = (p) => (p.data as { item?: RankItem } | undefined)?.item;
+
 /** Tooltip of one ranked item: label, value and share. */
-function itemTooltip(theme: ChartTheme, items: readonly RankItem[], format: Format) {
+function itemTooltip(theme: ChartTheme, find: FindItem, format: ValueFormat) {
   return {
     ...tooltipStyle(theme),
     trigger: "item",
     formatter: (p: unknown) => {
-      const item = items[(p as ItemParam).dataIndex ?? -1];
+      const item = find(p as ItemParam);
       if (item === undefined) return "";
       return tooltipContent(item.label, [
         {
@@ -48,10 +67,10 @@ function itemTooltip(theme: ChartTheme, items: readonly RankItem[], format: Form
 }
 
 /** A click handler selecting the clicked item's key (ignoring "Other" and unknowns). */
-function selectByIndex(items: readonly RankItem[], onSelect: ((key: string) => void) | undefined) {
+function selectItem(find: FindItem, onSelect: ((key: string) => void) | undefined) {
   if (onSelect === undefined) return undefined;
   return (p: ChartClick) => {
-    const key = items[p.dataIndex ?? -1]?.key;
+    const key = find(p)?.key;
     if (key !== undefined && key !== null) onSelect(key);
   };
 }
@@ -60,21 +79,18 @@ function selectByIndex(items: readonly RankItem[], onSelect: ((key: string) => v
 export function rankingOption(
   theme: ChartTheme,
   ordered: readonly RankItem[],
-  format: Format,
+  format: ValueFormat,
   barLabel: BarLabel = "share",
 ): ChartOption {
   return {
     ...baseOption(theme),
-    grid: { left: 4, right: 56, top: 4, bottom: 4, containLabel: true },
+    grid: labelledGrid({ left: 4, right: 56, top: 4, bottom: 4 }),
     xAxis: { type: "value", show: false },
-    yAxis: {
-      type: "category",
-      data: ordered.map((i) => i.label),
-      axisLine: { show: false },
-      axisTick: { show: false },
-      axisLabel: { color: theme.text, width: 160, overflow: "truncate" },
-    },
-    tooltip: itemTooltip(theme, ordered, format),
+    yAxis: nameAxis(
+      theme,
+      ordered.map((i) => i.label),
+    ),
+    tooltip: itemTooltip(theme, byIndex(ordered), format),
     series: [
       {
         type: "bar",
@@ -101,29 +117,31 @@ export function rankingOption(
 export function treemapOption(
   theme: ChartTheme,
   items: readonly RankItem[],
-  format: Format,
+  format: ValueFormat,
 ): ChartOption {
   return {
     ...baseOption(theme),
-    tooltip: itemTooltip(theme, items, format),
+    tooltip: itemTooltip(theme, treemapItem, format),
     series: [
       {
         type: "treemap",
         roam: false,
         nodeClick: false,
         breadcrumb: { show: false },
-        width: "100%",
-        height: "100%",
+        // Fill the canvas: by default ECharts keeps a margin around the map.
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
         itemStyle: { borderColor: theme.surface, borderWidth: 2, gapWidth: 2 },
-        label: {
-          fontSize: 12,
-          formatter: (p: unknown) => fmt.basename((p as { name?: string }).name ?? ""),
-        },
-        data: items.map((i) => ({
-          name: i.label,
-          value: i.value,
-          itemStyle: { color: i.color },
-          label: { color: readableOn(i.color) },
+        // Names are cut with an ellipsis to fit their box; the tooltip has the full name.
+        label: { fontSize: 12, overflow: "truncate", ellipsis: "…" },
+        data: items.map((item) => ({
+          name: item.label,
+          value: item.value,
+          item,
+          itemStyle: { color: item.color },
+          label: { color: readableOn(item.color) },
         })),
       },
     ],
@@ -132,7 +150,7 @@ export function treemapOption(
 
 interface RankChartProps {
   items: readonly RankItem[];
-  format: Format;
+  format: ValueFormat;
   label: string;
   onSelect?: (key: string) => void;
 }
@@ -160,7 +178,7 @@ export function Ranking({
       option={option}
       label={label}
       height={height}
-      onClick={selectByIndex(ordered, onSelect)}
+      onClick={selectItem(byIndex(ordered), onSelect)}
     />
   );
 }
@@ -170,7 +188,7 @@ export function Treemap({ items, format, label, onSelect }: RankChartProps) {
   const theme = useChartTheme();
   const option = useMemo(() => treemapOption(theme, items, format), [theme, items, format]);
   return (
-    <Chart option={option} label={label} height={280} onClick={selectByIndex(items, onSelect)} />
+    <Chart option={option} label={label} height={280} onClick={selectItem(treemapItem, onSelect)} />
   );
 }
 
@@ -180,17 +198,27 @@ export function RankTable({
   format,
   caption,
   header,
+  onSelect,
 }: {
   items: readonly RankItem[];
-  format: Format;
+  format: ValueFormat;
   caption: string;
   header: string;
+  onSelect?: ((key: string) => void) | undefined;
 }) {
   return (
     <DataTable
       caption={caption}
       rows={items}
       rowKey={(r, i) => `${r.key ?? "none"}-${String(i)}`}
+      isActionable={(r) => r.key !== null}
+      onRowClick={
+        onSelect === undefined
+          ? undefined
+          : (r) => {
+              if (r.key !== null) onSelect(r.key);
+            }
+      }
       columns={[
         { header, cell: (r) => <span className="break-all">{r.label}</span> },
         { header: "Value", numeric: true, cell: (r) => format(r.value) },

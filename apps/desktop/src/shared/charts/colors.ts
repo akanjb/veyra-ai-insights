@@ -9,8 +9,12 @@ import type { ChartTheme } from "./theme";
 const PROVIDER_SLOTS: Readonly<Record<string, number>> = { anthropic: 0, openai: 1, google: 2 };
 /** First slot for non-provider categories, so they never look like a provider. */
 const CATEGORY_START = 3;
-/** How far successive models of one provider move toward the surface colour. */
-const TINT_STEP = 0.26;
+/**
+ * How far the `rank`-th colour of one hue moves toward the surface colour: in ever smaller
+ * steps up to {@link MAX_TINT}, so later ones still differ and stay visible.
+ */
+const MAX_TINT = 0.75;
+const tintAt = (rank: number) => MAX_TINT * (1 - 0.65 ** rank);
 
 /** `hex` mixed toward `toward` by `amount` (0–1). */
 export function tint(hex: string, amount: number, toward: string): string {
@@ -26,10 +30,14 @@ export function tint(hex: string, amount: number, toward: string): string {
     .join("")}`;
 }
 
-/** The colour of the `index`-th non-provider category (application, project, …). */
+/**
+ * The colour of the `index`-th non-provider category (application, project, …); once the
+ * palette is used up, tints of it.
+ */
 export function categoryColor(theme: ChartTheme, index: number): string {
   const slots = theme.data.length - CATEGORY_START;
-  return theme.data[CATEGORY_START + (index % slots)] ?? theme.accent;
+  const base = theme.data[CATEGORY_START + (index % slots)] ?? theme.accent;
+  return tint(base, tintAt(Math.floor(index / slots)), theme.surface);
 }
 
 /** The identity hue of a provider; unknown providers take category slots. */
@@ -44,23 +52,31 @@ export function providerColor(
     : (theme.data[slot] ?? theme.accent);
 }
 
+interface ModelRef {
+  id: string;
+  provider: string | null;
+}
+
+/** Identifies a model in {@link modelColors}: two providers can offer the same one. */
+export function modelKey({ id, provider }: ModelRef): string {
+  return `${provider ?? ""}/${id}`;
+}
+
 /**
- * Colours for models, in the given order (most used first): the first model of a provider
- * takes its pure hue, later ones progressively lighter tints of it.
+ * Colours for models by {@link modelKey}, in the given order (most used first): the first
+ * model of a provider takes its pure hue, later ones progressively lighter tints of it.
  */
-export function modelColors(
-  theme: ChartTheme,
-  models: readonly { id: string; provider: string | null }[],
-): Map<string, string> {
+export function modelColors(theme: ChartTheme, models: readonly ModelRef[]): Map<string, string> {
   const seen = new Map<string, number>();
   const colors = new Map<string, string>();
   for (const [index, model] of models.entries()) {
-    if (colors.has(model.id)) continue;
+    const key = modelKey(model);
+    if (colors.has(key)) continue;
     const family = model.provider ?? "unknown";
     const rank = seen.get(family) ?? 0;
     seen.set(family, rank + 1);
     const base = providerColor(theme, model.provider, index);
-    colors.set(model.id, tint(base, Math.min(rank * TINT_STEP, 0.7), theme.surface));
+    colors.set(key, tint(base, tintAt(rank), theme.surface));
   }
   return colors;
 }
@@ -79,7 +95,18 @@ function luminance(hex: string): number {
   return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
 }
 
-/** Black or white, whichever reads better on `background` (labels inside data marks). */
+const DARK_TEXT = "#0b0d11";
+const LIGHT_TEXT = "#ffffff";
+
+/** The WCAG contrast ratio of two colours. */
+function contrast(a: string, b: string): number {
+  const [low = 0, high = 0] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+  return (high + 0.05) / (low + 0.05);
+}
+
+/** Dark or light text, whichever reads better on `background` (labels inside data marks). */
 export function readableOn(background: string): string {
-  return luminance(background) > 0.32 ? "#0b0d11" : "#ffffff";
+  return contrast(DARK_TEXT, background) > contrast(LIGHT_TEXT, background)
+    ? DARK_TEXT
+    : LIGHT_TEXT;
 }

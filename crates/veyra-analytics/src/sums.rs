@@ -19,6 +19,9 @@ pub struct BaseSums {
     pub events_unpriced: u64,
     /// Tokens on events that were priced (fully or partially).
     pub tokens_priced: u64,
+    /// Requests and output tokens on those events: what the cost sums were spent on.
+    pub requests_priced: Option<u64>,
+    pub output_priced: Option<u64>,
     /// Tokens per accuracy class of the token measurement, indexed like [`Accuracy::ALL`].
     pub tokens_by_accuracy: [u64; 5],
 }
@@ -57,6 +60,8 @@ impl BaseSums {
         self.events_partial += other.events_partial;
         self.events_unpriced += other.events_unpriced;
         self.tokens_priced += other.tokens_priced;
+        self.requests_priced = add_opt(self.requests_priced, other.requests_priced);
+        self.output_priced = add_opt(self.output_priced, other.output_priced);
         for (mine, theirs) in self
             .tokens_by_accuracy
             .iter_mut()
@@ -64,6 +69,14 @@ impl BaseSums {
         {
             *mine += theirs;
         }
+    }
+
+    /// API-equivalent cost, or `None` when there was usage and none of it has a price:
+    /// an unknown cost is never shown as $0 (ADR-007).
+    #[must_use]
+    pub fn api_equivalent_cost(&self) -> Option<NanoUsd> {
+        let unknown = self.tokens_priced == 0 && self.tokens.total().unwrap_or(0) > 0;
+        (!unknown).then_some(self.cost.total)
     }
 
     /// Tokens measured with the given accuracy class.

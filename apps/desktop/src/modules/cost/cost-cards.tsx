@@ -28,14 +28,14 @@ const FORMATS: Readonly<
 };
 
 /** The three cost kinds as separate tiles, with the estimate's ratios. Never a total. */
-export function CostKpiStrip({ data }: { data: Cost }) {
+export function CostKpiStrip({ data, filtered }: { data: Cost; filtered: boolean }) {
   const trend = data.daily.map((d) => d.apiEquivalentNanoUsd);
   return (
     <KpiGrid>
       {TILES.map((tile, i) => (
         <KpiTile
           key={tile.key}
-          label={tile.label}
+          label={filtered && tile.format === "recorded" ? `${tile.label} (all usage)` : tile.label}
           kpi={data.kpis[tile.key]}
           {...FORMATS[tile.format]}
           hero={i === 0}
@@ -47,7 +47,7 @@ export function CostKpiStrip({ data }: { data: Cost }) {
 }
 
 /** "Subscription $X · usage would cost $Y at API rates": a comparison, never a sum. */
-export function ValueFraming({ data }: { data: Cost }) {
+export function ValueFraming({ data, filtered }: { data: Cost; filtered: boolean }) {
   const framing = valueFraming(data);
   const notes = [
     data.otherCurrencyEntries > 0
@@ -59,7 +59,8 @@ export function ValueFraming({ data }: { data: Cost }) {
     <p className="text-sm text-muted" data-numeric>
       {framing === null ? null : (
         <>
-          Subscriptions {RECORDED_MONEY.exact(framing.subscription)} · the same usage would cost{" "}
+          Subscriptions {RECORDED_MONEY.exact(framing.subscription)}
+          {filtered ? " for all usage · the filtered part" : " · the same usage"} would cost{" "}
           {cost.exact(framing.apiEquivalent)} at API rates. These are compared, never added.{" "}
         </>
       )}
@@ -100,6 +101,7 @@ export function DailyCostCard({
           overlay={overlay}
           format={cost.exact}
           caption="Daily API-equivalent cost and running total"
+          onSelectDate={onSelectDate}
         />
       }
     />

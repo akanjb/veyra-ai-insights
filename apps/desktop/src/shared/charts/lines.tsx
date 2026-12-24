@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 
 import { MISSING, fmt } from "../format";
-import { dateAxis, valueAxis } from "./axes";
+import { dateAxis, labelledGrid, valueAxis } from "./axes";
 import { Chart, baseOption, legendStyle, tooltipStyle, type ChartOption } from "./chart";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
@@ -73,7 +73,7 @@ function lineOption(
   return {
     ...baseOption(theme),
     legend: series.length > 1 ? legendStyle(theme, "roundRect") : { show: false },
-    grid: { left: 4, right: 8, top: series.length > 1 ? 32 : 12, bottom: 4, containLabel: true },
+    grid: labelledGrid({ left: 4, right: 8, top: series.length > 1 ? 32 : 12, bottom: 4 }),
     xAxis: dateAxis(theme, dates),
     // Thresholds above the data stay visible.
     yAxis: { ...valueAxis(theme, format), max: (v: { max: number }) => Math.max(v.max, highest) },
@@ -95,13 +95,15 @@ function lineOption(
   };
 }
 
+const NO_THRESHOLDS: readonly Threshold[] = [];
+
 /** Lines over local days, with optional dashed series and threshold lines. */
 export function LineTrend({
   dates,
   series,
   format,
   label,
-  thresholds = [],
+  thresholds = NO_THRESHOLDS,
 }: {
   dates: readonly string[];
   series: readonly LineSeries[];

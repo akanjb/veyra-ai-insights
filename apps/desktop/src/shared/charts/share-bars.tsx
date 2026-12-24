@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import { fmt } from "../format";
+import { labelledGrid, nameAxis } from "./axes";
 import { Chart, baseOption, legendStyle, tooltipStyle, type ChartOption } from "./chart";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
@@ -38,20 +39,17 @@ function shareOption(
   return {
     ...baseOption(theme),
     legend: legendStyle(theme, "roundRect"),
-    grid: { left: 4, right: 12, top: 32, bottom: 4, containLabel: true },
+    grid: labelledGrid({ left: 4, right: 12, top: 32, bottom: 4 }),
     xAxis: {
       type: "value",
       max: 1,
       splitLine: { lineStyle: { color: theme.border } },
       axisLabel: { color: theme.subtle, formatter: (v: number) => fmt.percent(v) },
     },
-    yAxis: {
-      type: "category",
-      data: ordered.map((r) => r.label),
-      axisLine: { show: false },
-      axisTick: { show: false },
-      axisLabel: { color: theme.text, width: 160, overflow: "truncate" },
-    },
+    yAxis: nameAxis(
+      theme,
+      ordered.map((r) => r.label),
+    ),
     tooltip: {
       ...tooltipStyle(theme),
       trigger: "item",

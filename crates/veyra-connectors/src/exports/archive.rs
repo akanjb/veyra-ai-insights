@@ -2,6 +2,7 @@
 //! sends or from a document the user already extracted, and reading their top-level
 //! array one element at a time so memory stays bounded by the largest element.
 
+use std::cell::Cell;
 use std::fmt;
 use std::io::{BufReader, Read, SeekFrom};
 
@@ -11,6 +12,26 @@ use veyra_domain::import::{ImportError, ReadSeek};
 
 /// The first bytes of a ZIP archive: a local file header or an empty archive's end.
 const ZIP_MAGIC: [&[u8; 4]; 2] = [b"PK\x03\x04", b"PK\x05\x06"];
+
+/// The most bytes one element may have. Elements are held in memory one at a time, and a
+/// damaged or hostile archive can unpack to any size.
+const MAX_ELEMENT: u64 = 256 * 1024 * 1024;
+
+/// Reads on until an element uses up its allowance.
+struct Allowance<'a> {
+    reader: &'a mut dyn Read,
+    left: &'a Cell<u64>,
+}
+
+impl Read for Allowance<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.reader.read(buffer)?;
+        let left = self.left.get().checked_sub(read as u64);
+        self.left
+            .set(left.ok_or_else(|| std::io::Error::other("a conversation is too large"))?);
+        Ok(read)
+    }
+}
 
 fn unreadable(e: impl fmt::Display) -> ImportError {
     ImportError::Unreadable(e.to_string())
@@ -65,12 +86,26 @@ pub fn each_element(
     reader: &mut dyn Read,
     each: &mut dyn FnMut(&RawValue) -> Result<(), ImportError>,
 ) -> Result<(), ImportError> {
+    each_element_within(reader, MAX_ELEMENT, each)
+}
+
+fn each_element_within(
+    reader: &mut dyn Read,
+    max_element: u64,
+    each: &mut dyn FnMut(&RawValue) -> Result<(), ImportError>,
+) -> Result<(), ImportError> {
+    let left = Cell::new(max_element);
     let mut visitor = Elements {
         each,
+        max_element,
+        left: &left,
         stopped: None,
         started: false,
     };
-    let mut parser = serde_json::Deserializer::from_reader(reader);
+    let mut parser = serde_json::Deserializer::from_reader(Allowance {
+        reader,
+        left: &left,
+    });
     let outcome = (&mut parser).deserialize_seq(&mut visitor);
     if let Some(stopped) = visitor.stopped {
         return Err(stopped);
@@ -91,6 +126,9 @@ struct Elements<'a> {
     stopped: Option<ImportError>,
     /// The document opened as an array.
     started: bool,
+    max_element: u64,
+    /// What the element being read may still use.
+    left: &'a Cell<u64>,
 }
 
 impl<'de> Visitor<'de> for &mut Elements<'_> {
@@ -107,7 +145,29 @@ impl<'de> Visitor<'de> for &mut Elements<'_> {
                 self.stopped = Some(e);
                 return Err(de::Error::custom("stopped"));
             }
+            self.left.set(self.max_element);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::each_element_within;
+    use veyra_domain::import::ImportError;
+
+    #[test]
+    fn each_element_has_its_own_allowance() {
+        let read = |max| {
+            let mut elements = 0;
+            let result =
+                each_element_within(&mut "[\"12345\", \"12345\"]".as_bytes(), max, &mut |_| {
+                    elements += 1;
+                    Ok(())
+                });
+            (elements, result)
+        };
+        assert_eq!(read(12), (2, Ok(())));
+        assert!(matches!(read(4), (0, Err(ImportError::Unreadable(_)))));
     }
 }

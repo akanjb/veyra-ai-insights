@@ -25,12 +25,21 @@ describe("usage summary model", () => {
     expect(dailyTotals(overview, "requests")).toEqual([3, 0]);
   });
 
-  it("re-ranks by the selected measure and keeps Other last", () => {
-    const byCost = modelItems(overview, "cost", theme);
-    expect(byCost.map((i) => i.key)).toEqual(["claude-sonnet-5-5", "claude-opus-5-5", null]);
-    expect(byCost.reduce((sum, i) => sum + i.share, 0)).toBeCloseTo(1);
-    expect(byCost[2]?.label).toBe("Other (3 models)");
-    expect(byCost[0]?.color).toBe("#d0602a");
-    expect(byCost[1]?.color).not.toBe("#d0602a");
+  it("keeps the core's order and shares, with the selected measure's values", () => {
+    const items = modelItems(overview, "cost", theme);
+    expect(items.map((i) => [i.key, i.value, i.share])).toEqual(
+      overview.models.map((r) => [r.key, r.measures.costNanoUsd, r.share]),
+    );
+    expect(items.at(-1)?.label).toBe("Other (3 models)");
+    expect(items[0]?.color).toBe("#d0602a");
+    expect(items[1]?.color).not.toBe("#d0602a");
+  });
+
+  it("leaves a cost that is not known empty instead of zero", () => {
+    const [first] = overview.models;
+    if (first === undefined) throw new Error("the sample has models");
+    const unpriced = { ...first, measures: { ...first.measures, costNanoUsd: null } };
+    const items = modelItems({ ...overview, models: [unpriced] }, "cost", theme);
+    expect(items[0]?.value).toBeNull();
   });
 });
