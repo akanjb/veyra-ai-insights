@@ -36,7 +36,9 @@ test("the scroll bar widens under the pointer and drags the page", async ({ page
 
 test("pressing the track goes there", async ({ page }) => {
   await open(page, "/");
-  const { bar } = scrollBar(page);
+  const { bar, thumb } = scrollBar(page);
+  // The bar is added a moment before it has measured the page, and cannot scroll until then.
+  await expect(thumb).toBeVisible();
   const box = await bar.boundingBox();
   if (box === null) throw new Error("no scroll bar");
   await page.mouse.click(box.x + box.width / 2, box.y + box.height - 6);
