@@ -132,6 +132,10 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
   - Architecture decision records 0001–0020.
 
 ### Fixed
+- **The desktop window no longer stays blank.** The app freezes `Object.prototype` as a protection, and the chart library failed on it while loading, so no page was drawn, no source could be turned on and no usage was read. The library is patched, the protection stays on, and the UI tests of the production build now run under the same restriction.
+- **Made-up numbers no longer pass for real usage.** The dashboard opened in a browser tab silently showed the synthetic data meant for development. A tab cannot reach the core that reads usage, so it now says to open the Veyra app and shows no numbers. Synthetic data is shown only by `pnpm --filter @veyra/desktop dev:sample` and the UI tests, and every page then says that it is sample data.
+- **A window left open past midnight shows the new day.** Periods such as "Last 30 days" kept ending on the day the page was last drawn, so usage of the new day stayed out until the next navigation.
+- **A first read is no longer reported as a problem.** While a source just turned on is read for the first time, the header says "first read in progress" instead of "needs attention".
 - **Comparisons and reports.**
   - The previous period has as many local days as the chosen one, also when the clocks changed in between.
   - Without a comparison, the Cost page leaves the running total of the previous period and the change waterfall out.

@@ -6,6 +6,7 @@ import type { StartProblem } from "@veyra/contracts";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 
+import { OutsideApp } from "@/app/outside-app";
 import { router } from "@/app/router";
 import { StartGate } from "@/app/start-gate";
 import { initTheme } from "@/app/theme";
@@ -20,12 +21,14 @@ import { adoptStyleNonce } from "@/shared/ui";
 import "@/styles/global.css";
 
 /**
- * The core over Tauri IPC in the app. In a plain browser (development and UI tests only)
- * a synthetic fixture client stands in; it is never part of a production build.
+ * The core over Tauri IPC in the app. The sample-data mode (dashboard development and UI
+ * tests) has a synthetic client instead, which is never part of a production build. Any
+ * other browser tab has no core and so no client: made-up numbers must never pass for
+ * the user's own.
  */
-async function createClient(): Promise<ApiClient> {
+async function createClient(): Promise<ApiClient | null> {
   if (isTauri()) return createTauriApiClient();
-  if (import.meta.env.DEV || import.meta.env.MODE === "fixtures") {
+  if (import.meta.env.MODE === "fixtures") {
     const { createFixtureApiClient } = await import("@/shared/api/fixtures/fixture-api-client");
     const search = new URLSearchParams(window.location.search);
     return createFixtureApiClient({
@@ -33,7 +36,19 @@ async function createClient(): Promise<ApiClient> {
       startProblem: search.get("start") as StartProblem | null,
     });
   }
-  throw new Error("Veyra must run inside its desktop application.");
+  return null;
+}
+
+function Dashboard({ client }: { client: ApiClient }) {
+  return (
+    <ApiClientProvider client={client}>
+      <QueryClientProvider client={queries}>
+        <StartGate>
+          <RouterProvider router={router} />
+        </StartGate>
+      </QueryClientProvider>
+    </ApiClientProvider>
+  );
 }
 
 initTheme();
@@ -44,13 +59,5 @@ const client = await createClient();
 const queries = createQueryClient();
 
 createRoot(root).render(
-  <StrictMode>
-    <ApiClientProvider client={client}>
-      <QueryClientProvider client={queries}>
-        <StartGate>
-          <RouterProvider router={router} />
-        </StartGate>
-      </QueryClientProvider>
-    </ApiClientProvider>
-  </StrictMode>,
+  <StrictMode>{client === null ? <OutsideApp /> : <Dashboard client={client} />}</StrictMode>,
 );

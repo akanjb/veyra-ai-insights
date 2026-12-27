@@ -10,6 +10,8 @@ import { BackupList, CopyDiagnostics } from "@/modules/storage";
 import { useCommand, useCommandAction } from "@/shared/api";
 import { Button, Card, FormError, Modal } from "@/shared/ui";
 
+import { Screen } from "./screen";
+
 /** How often to look whether the database is open. */
 const POLL_MS = 400;
 /** Opening usually takes less than this, and then needs no message. */
@@ -33,14 +35,6 @@ const PROBLEMS: Record<StartProblem, { title: string; text: string }> = {
     text: "Another program may be holding the file, or the disk may be full. Start Veyra again first. If that does not help, restore a backup.",
   },
 };
-
-function Screen({ children }: { children: ReactNode }) {
-  return (
-    <main className="grid h-screen justify-items-center overflow-auto p-4">
-      <div className="my-auto w-full max-w-xl min-w-0">{children}</div>
-    </main>
-  );
-}
 
 function Opening() {
   const [slow, setSlow] = useState(false);

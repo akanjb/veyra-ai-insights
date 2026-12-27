@@ -1,13 +1,25 @@
 /**
- * The production build under the production Content Security Policy: every page and
- * overlay must work without a single policy violation.
+ * The production build under the restrictions of the app's window: the production Content
+ * Security Policy and a frozen `Object.prototype`. Every page and overlay must work without
+ * a single policy violation or script error.
  */
 import { expect, test, type Page } from "@playwright/test";
 
 import { open } from "./app";
 
-/** Collects violations reported by the page from the first script on. */
-async function recordViolations(page: Page): Promise<() => Promise<string[]>> {
+// What `freezePrototype` in tauri.conf.json makes Tauri run before the page's own scripts.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.freeze(Object.prototype);
+  });
+});
+
+/** Collects violations and script errors of the page from the first script on. */
+async function recordProblems(page: Page): Promise<() => Promise<string[]>> {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => {
+    errors.push(error.stack ?? error.message);
+  });
   await page.addInitScript(() => {
     const seen: string[] = [];
     (window as unknown as { __violations: string[] }).__violations = seen;
@@ -15,7 +27,10 @@ async function recordViolations(page: Page): Promise<() => Promise<string[]>> {
       seen.push(`${e.violatedDirective} blocked ${e.blockedURI || "inline"} ${e.sample}`.trim());
     });
   });
-  return () => page.evaluate(() => (window as unknown as { __violations: string[] }).__violations);
+  return async () => [
+    ...errors,
+    ...(await page.evaluate(() => (window as unknown as { __violations: string[] }).__violations)),
+  ];
 }
 
 /** Hovers the middle of the first chart so its tooltip renders. */
@@ -33,8 +48,8 @@ async function visit(page: Page, link: string, heading: string): Promise<void> {
   await hoverChart(page);
 }
 
-test("every page and overlay runs without a CSP violation", async ({ page }) => {
-  const violations = await recordViolations(page);
+test("every page and overlay runs without a violation or an error", async ({ page }) => {
+  const problems = await recordProblems(page);
 
   await open(page, "/");
   await expect(page.getByRole("heading", { name: "Daily tokens by application" })).toBeVisible();
@@ -105,13 +120,13 @@ test("every page and overlay runs without a CSP violation", async ({ page }) => 
   await expect(page.getByRole("dialog", { name: "Add budget" })).toBeVisible();
   await page.keyboard.press("Escape");
 
-  expect(await violations()).toEqual([]);
+  expect(await problems()).toEqual([]);
 });
 
-test("the first run works without a CSP violation", async ({ page }) => {
-  const violations = await recordViolations(page);
+test("the first run works without a violation or an error", async ({ page }) => {
+  const problems = await recordProblems(page);
   await open(page, "/", { fresh: true });
   await page.getByRole("switch", { name: "Read Claude Code usage" }).click();
   await expect(page.getByRole("heading", { name: "Daily tokens by application" })).toBeVisible();
-  expect(await violations()).toEqual([]);
+  expect(await problems()).toEqual([]);
 });

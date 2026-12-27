@@ -15,14 +15,17 @@ export function health(
 ): { label: string; tone: HealthTone } {
   if (!source.enabled) return { label: "Not enabled", tone: "off" };
   if (source.lastError !== null) return { label: "Last scan failed", tone: "warn" };
-  if (source.lastSuccessAt === null) return { label: "Waiting for first scan", tone: "warn" };
+  if (source.lastSuccessAt === null) return { label: "Reading for the first time", tone: "off" };
   const read = fmt.ago(source.lastSuccessAt, now);
   return now - source.lastSuccessAt > STALE_AFTER_MS
     ? { label: `Last read ${read}`, tone: "warn" }
     : { label: `Up to date · ${read}`, tone: "ok" };
 }
 
-/** The health of several sources together: nothing enabled, any problem, or all well. */
+/**
+ * The health of several sources together: nothing enabled, any problem, a first read that
+ * is not over yet (so the numbers are still growing), or all well.
+ */
 export function overallHealth(sources: readonly SourceSummary[]): {
   label: string;
   tone: HealthTone;
@@ -30,9 +33,10 @@ export function overallHealth(sources: readonly SourceSummary[]): {
   const enabled = sources.filter((s) => s.enabled);
   if (enabled.length === 0) return { label: "No sources enabled", tone: "off" };
   const count = `${String(enabled.length)} ${enabled.length === 1 ? "source" : "sources"}`;
-  return enabled.some((s) => health(s).tone === "warn")
-    ? { label: `${count} · needs attention`, tone: "warn" }
-    : { label: count, tone: "ok" };
+  const tones = enabled.map((s) => health(s).tone);
+  if (tones.includes("warn")) return { label: `${count} · needs attention`, tone: "warn" };
+  if (tones.includes("off")) return { label: `${count} · first read in progress`, tone: "off" };
+  return { label: count, tone: "ok" };
 }
 
 const TONE_CLASS: Readonly<Record<HealthTone, string>> = {

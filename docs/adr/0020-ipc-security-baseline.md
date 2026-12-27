@@ -10,7 +10,7 @@ The webview renders strings derived from local files (project names, model ids),
 ## Decision
 
 - **Command allow-list.** `tauri_build::AppManifest::commands(COMMAND_NAMES)` turns every app command into a permission (`allow-<name>`). `capabilities/main.json` grants them to the `main` window only. No core plugin permissions are granted.
-- **No dangerous plugins.** The `shell` and `sql` plugins are not used. `withGlobalTauri` is off, and the prototype is frozen.
+- **No dangerous plugins.** The `shell` and `sql` plugins are not used. `withGlobalTauri` is off, and the prototype is frozen (`freezePrototype`). A library that assigns an inherited name such as `constructor` on a plain object throws there, which leaves the window blank, so the UI tests of the production build freeze it too. ECharts did so while loading; `patches/` holds a one-line fix.
 - **Production CSP:**
   - `default-src 'self'` and `script-src 'self'`; Tauri adds only a hash for its own IPC bootstrap script;
   - `style-src 'self'`;

@@ -35,7 +35,7 @@ M3 delivers the dashboard shell, the design system and three pages (Overview, Se
    - a page module (`modules/overview`, `modules/sessions`, `modules/sources`) imports no other page;
    - only `shared/api` may import `@tauri-apps/*`.
 
-5. **A synthetic fixture client.** Outside Tauri, in development and UI tests only, a deterministic synthetic dataset implements the same `ApiClient` as the IPC client: same commands, errors, consent behaviour and `data-changed` events. `?fresh` starts like a first run. It is loaded by dynamic import and never shipped in a production build.
+5. **A synthetic fixture client.** In the build mode `fixtures` (`pnpm dev:sample` and the UI tests) only, a deterministic synthetic dataset implements the same `ApiClient` as the IPC client: same commands, errors, consent behaviour and `data-changed` events. `?fresh` starts like a first run. It is loaded by dynamic import and never shipped in a production build. Every page says that the numbers are sample data. A browser tab in any other mode has no core to ask, so it says that instead of falling back to the fixtures, which could be taken for real usage.
 
 6. **UI tests with Playwright and axe**, against the fixture client, in CI on Ubuntu:
    - the first-run consent journey (UC-01);
@@ -44,7 +44,7 @@ M3 delivers the dashboard shell, the design system and three pages (Overview, Se
    - axe WCAG 2.2 A/AA checks of every page in both themes;
    - the production build under the production Content Security Policy (decision 8).
 
-8. **The production CSP stays strict; the code adapts to it.** Development mode relaxes the policy, so a second test project builds the dashboard in fixture mode and serves it with the policy of `tauri.conf.json`. It gives each page's `<style>` elements a fresh nonce, as Tauri does. Every page, overlay and tooltip must run without a single violation. This check found three problems, fixed without loosening the policy:
+8. **The production CSP stays strict; the code adapts to it.** Development mode relaxes the policy, so a second test project builds the dashboard in fixture mode and serves it with the policy of `tauri.conf.json`. It gives each page's `<style>` elements a fresh nonce, as Tauri does. Like the app's window, the test also freezes `Object.prototype` (ADR-020). Every page, overlay and tooltip must run without a single violation or script error. This check found three problems, fixed without loosening the policy:
    - **Chart tooltips** are built as DOM nodes (text through `textContent`, colours through the CSSOM). ECharts' HTML markers use inline `style` attributes, which the policy blocks; this also removes HTML escaping.
    - **Fonts** are never inlined as `data:` URLs (`assetsInlineLimit: 0`), since fonts load from 'self' only.
    - **Styles injected at runtime** (Radix's scroll lock) adopt Tauri's per-load style nonce from an empty `<style>` element in `index.html`, through `get-nonce`.

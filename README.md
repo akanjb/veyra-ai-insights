@@ -799,6 +799,7 @@ veyra/
 │   ├── eslint/                  # custom module-boundaries lint rule + tests
 │   ├── csp/                     # serves a build with the production CSP for UI tests
 │   └── palette/                 # data-palette validator (contrast, separation, colour blindness)
+├── patches/                     # fixes to npm dependencies, applied by pnpm on install
 ├── docs/
 │   ├── planning/                # research, PRD, architecture, UX, risks, roadmap
 │   ├── connectors/              # one page per connector: paths, fields, mapping rules
@@ -834,7 +835,7 @@ pnpm hooks:install
 pnpm dev
 ```
 
-`pnpm dev` starts the Vite dev server on `127.0.0.1:1420` and opens the desktop window with hot reload.
+`pnpm dev` starts the Vite dev server on `127.0.0.1:1420` and opens the desktop window with hot reload. Use that window: usage is read by the Rust core, which a browser tab at the same address cannot reach, so the tab shows no numbers.
 
 ### Build
 
@@ -856,7 +857,7 @@ pnpm build
 | `pnpm contracts:generate` | Regenerate TypeScript contracts after changing Rust DTOs or commands |
 | `pnpm contracts:check` | Fail if the generated contracts are out of date |
 | `pnpm palette:check` | Validate the chart data palette in both themes (also part of `pnpm test`) |
-| `pnpm --filter @veyra/desktop dev` | Run the dashboard alone in a browser on synthetic data (add `?fresh` to the URL for a first run) |
+| `pnpm --filter @veyra/desktop dev:sample` | Run the dashboard alone in a browser on synthetic data, labelled as sample data on every page (add `?fresh` to the URL for a first run) |
 | `pnpm --filter @veyra/desktop test:ui` | Playwright + axe UI tests (set `PLAYWRIGHT_CHANNEL=msedge` or `chrome` to use an installed browser) |
 | `cargo run --release -p veyra-ingest --example scan_root -- <dir> <new-db>` | Ingest a local Claude Code `projects` directory into a scratch database and print counts only |
 | `cargo run -p veyra-ingest --example receive -- <new-db> <seconds>` | Run the OpenTelemetry receiver against a scratch database and print exports, records and the latest refusal |
