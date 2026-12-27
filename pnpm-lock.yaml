@@ -162,6 +162,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  echarts@6.1.0: 760973e55296a0fbe78801890e8a123c4685c21aa990911064da7c757028be39
+
 importers:
 
   .:
@@ -222,7 +225,7 @@ importers:
         version: link:../../packages/contracts
       echarts:
         specifier: 6.1.0
-        version: 6.1.0
+        version: 6.1.0(patch_hash=760973e55296a0fbe78801890e8a123c4685c21aa990911064da7c757028be39)
       get-nonce:
         specifier: 1.0.1
         version: 1.0.1
@@ -3862,7 +3865,7 @@ snapshots:
 
   detect-node-es@1.1.0: {}
 
-  echarts@6.1.0:
+  echarts@6.1.0(patch_hash=760973e55296a0fbe78801890e8a123c4685c21aa990911064da7c757028be39):
     dependencies:
       tslib: 2.3.0
       zrender: 6.1.0

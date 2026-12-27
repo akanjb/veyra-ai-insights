@@ -5,7 +5,7 @@ import type { SourceSummary } from "@veyra/contracts";
 import { Welcome } from "@/modules/sources";
 import { useCommand, useCommandMutation, useLiveRefresh } from "@/shared/api";
 import { useFilters, type Filters } from "@/shared/filters";
-import { TipProvider } from "@/shared/ui";
+import { ScrollPane, TipProvider } from "@/shared/ui";
 
 import { ErrorBoundary } from "../error-boundary";
 import { pageFor, type PageHeading } from "../navigation";
@@ -63,6 +63,20 @@ function useFirstRun(sources: readonly SourceSummary[] | undefined, page: PageHe
   return { firstRun: none && !skipped && page.to !== "/sources", skip };
 }
 
+/** Says that the numbers are made up, in the mode for dashboard development and UI tests. */
+function SampleDataNotice() {
+  if (import.meta.env.MODE !== "fixtures") return null;
+  return (
+    <p
+      role="note"
+      className="border-b border-border bg-raised px-6 py-1.5 text-center text-xs text-text"
+    >
+      <strong className="font-semibold">Sample data.</strong> These numbers are made up. Open the
+      Veyra app to see your own usage.
+    </p>
+  );
+}
+
 /** The product frame: sidebar, header, query bar, page, palette and shortcuts. */
 export function AppShell() {
   const lastChange = useLiveRefresh();
@@ -88,6 +102,7 @@ export function AppShell() {
       <div className="flex h-screen overflow-hidden">
         <Sidebar collapsed={panels.collapsed} onToggle={panels.toggleSidebar} />
         <div className="flex min-w-0 flex-1 flex-col">
+          <SampleDataNotice />
           <Header
             page={page}
             sources={sources ?? []}
@@ -95,17 +110,12 @@ export function AppShell() {
             onOpenPalette={panels.openPalette}
           />
           {page.scoped && !firstRun ? <QueryBar filters={filters} /> : null}
-          {/* The only page scroller. It is positioned so absolutely placed content, such as
-              screen-reader captions, stays inside it instead of stretching the document. */}
-          <main
-            id="main"
-            tabIndex={-1}
-            className="relative min-h-0 flex-1 overflow-auto overscroll-contain px-6 py-5"
-          >
+          {/* The only page scroller. */}
+          <ScrollPane as="main" id="main" tabIndex={-1} className="px-6 py-5">
             <ErrorBoundary key={pathname}>
               {firstRun ? <Welcome sources={sources ?? []} onSkip={skip} /> : <Outlet />}
             </ErrorBoundary>
-          </main>
+          </ScrollPane>
         </div>
       </div>
       <CommandPalette open={panels.palette} onOpenChange={panels.setPalette} actions={list} />

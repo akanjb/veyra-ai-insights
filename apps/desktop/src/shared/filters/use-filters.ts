@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { Scope } from "@veyra/contracts";
 
 import { systemTimeZone, todayIn } from "./dates";
@@ -29,12 +29,33 @@ export interface Filters {
   setState: (next: FilterState) => void;
 }
 
+/** How often to look whether a new day has begun. */
+const DAY_CHECK_MS = 60_000;
+
+function onDayCheck(check: () => void): () => void {
+  const timer = setInterval(check, DAY_CHECK_MS);
+  return () => {
+    clearInterval(timer);
+  };
+}
+
+/**
+ * Today's date, kept current while the page stays open. Without it a window left open
+ * overnight goes on asking for periods that end yesterday, so new usage never shows.
+ */
+function useToday(timeZone: string): string {
+  return useSyncExternalStore(
+    onDayCheck,
+    useCallback(() => todayIn(timeZone), [timeZone]),
+  );
+}
+
 /** The global filters of the current URL, and how to change them. */
 export function useFilters(): Filters {
   const key = JSON.stringify(validateSearch(useRawSearch()));
   const replace = useReplaceSearch(REPLACED_KEYS);
   const timeZone = systemTimeZone();
-  const today = todayIn(timeZone);
+  const today = useToday(timeZone);
   return useMemo(() => {
     const state = filterState(JSON.parse(key) as SearchParams);
     return {

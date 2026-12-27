@@ -1,6 +1,6 @@
 /**
  * UI tests of the dashboard in a browser, against the synthetic fixture client (the
- * same one `pnpm dev` serves). They cover the M3 journeys, keyboard use and automated
+ * same one `pnpm dev:sample` serves). They cover the M3 journeys, keyboard use and automated
  * accessibility checks in both themes; the Rust core has its own tests.
  *
  * Projects:
@@ -8,7 +8,8 @@
  * - `layout-*`: the layout guards, once per window size;
  * - `webkit` (CI only): the layout guards in the engine macOS and Linux use;
  * - `production-csp`: a production build (fixture mode) served with the Content Security
- *   Policy of tauri.conf.json, to catch what only the strict policy blocks.
+ *   Policy of tauri.conf.json, to catch what only the strict policy blocks;
+ * - `outside-app`: the build the app ships, opened in a browser tab.
  *
  * `PLAYWRIGHT_CHANNEL` picks an installed browser (e.g. `msedge`) instead of the
  * bundled Chromium, so a local run needs no browser download.
@@ -35,6 +36,7 @@ const LAYOUT = "layout.spec.ts";
 
 const DEV_URL = "http://127.0.0.1:1420";
 const CSP_URL = "http://127.0.0.1:4181";
+const SHIPPED_URL = "http://127.0.0.1:4182";
 
 export default defineConfig({
   testDir: "e2e",
@@ -54,7 +56,7 @@ export default defineConfig({
   projects: [
     {
       name: "dev",
-      testIgnore: ["csp.spec.ts", LAYOUT],
+      testIgnore: ["csp.spec.ts", "outside-app.spec.ts", LAYOUT],
       use: { ...browser, baseURL: DEV_URL },
     },
     ...WINDOWS.map((size) => ({
@@ -76,10 +78,15 @@ export default defineConfig({
       testMatch: "csp.spec.ts",
       use: { ...browser, baseURL: CSP_URL },
     },
+    {
+      name: "outside-app",
+      testMatch: "outside-app.spec.ts",
+      use: { ...browser, baseURL: SHIPPED_URL },
+    },
   ],
   webServer: [
     {
-      command: "pnpm dev",
+      command: "pnpm dev:sample",
       url: DEV_URL,
       reuseExistingServer: !CI,
       timeout: 120_000,
@@ -88,6 +95,12 @@ export default defineConfig({
       command:
         "pnpm exec vite build --mode fixtures --outDir dist-fixtures --emptyOutDir && node ../../tooling/csp/serve-with-csp.js dist-fixtures 4181",
       url: CSP_URL,
+      reuseExistingServer: false,
+      timeout: 180_000,
+    },
+    {
+      command: "pnpm build && node ../../tooling/csp/serve-with-csp.js dist 4182",
+      url: SHIPPED_URL,
       reuseExistingServer: false,
       timeout: 180_000,
     },

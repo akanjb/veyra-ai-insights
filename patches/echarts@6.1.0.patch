@@ -1,0 +1,20 @@
+diff --git a/lib/core/Scheduler.js b/lib/core/Scheduler.js
+index 1b70d94393f48c8b27ac711d9afcf5a4b8931bea..aa4c4ff7032c5d6662b08dd17c08d97a4308a75b 100644
+--- a/lib/core/Scheduler.js	
++++ b/lib/core/Scheduler.js	
+@@ -465,7 +465,14 @@ function mockMethods(target, Clz) {
+   /* eslint-disable */
+   for (var name_1 in Clz.prototype) {
+     // Do not use hasOwnProperty
+-    target[name_1] = noop;
++    // Assigning would fail for inherited names such as `constructor` when the app freezes
++    // `Object.prototype` (Tauri's `freezePrototype`); defining does not.
++    Object.defineProperty(target, name_1, {
++      value: noop,
++      writable: true,
++      enumerable: true,
++      configurable: true
++    });
+   }
+   /* eslint-enable */
+ }

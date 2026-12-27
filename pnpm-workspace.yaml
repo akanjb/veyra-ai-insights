@@ -6,3 +6,8 @@ packages:
 # 7 days ago (value in minutes). Dependency lifecycle scripts are not run unless
 # explicitly allow-listed.
 minimumReleaseAge: 10080
+
+# ECharts fails to load where `Object.prototype` is frozen, as it is in the app's window
+# (`freezePrototype`, ADR-020). Drop the patch once the library defines these methods.
+patchedDependencies:
+  echarts@6.1.0: patches/echarts@6.1.0.patch

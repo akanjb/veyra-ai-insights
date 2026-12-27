@@ -60,3 +60,21 @@ test("results of the previous filter are marked and ignore clicks while new ones
   await page.clock.resume();
   await expect(body).toHaveAttribute("aria-busy", "false");
 });
+
+test("sample data is labelled", async ({ page }) => {
+  await open(page, "/");
+  await expect(page.getByRole("note").filter({ hasText: "Sample data." })).toBeVisible();
+});
+
+test("a window left open past midnight moves on to the new day", async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 10, 6, 23, 58) });
+  await open(page, "/");
+  await page.getByRole("button", { name: "Show Daily tokens by application as a table" }).click();
+  const newestDay = page
+    .getByRole("table", { name: "Daily tokens by application" })
+    .locator("tbody tr")
+    .first();
+  await expect(newestDay).toContainText(/6 Nov|Nov 6/);
+  await page.clock.fastForward("05:00");
+  await expect(newestDay).toContainText(/7 Nov|Nov 7/);
+});

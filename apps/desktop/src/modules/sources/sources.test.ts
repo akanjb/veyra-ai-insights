@@ -35,7 +35,10 @@ describe("health", () => {
       tone: "off",
     });
     expect(health(source({ lastError: "boom" })).label).toBe("Last scan failed");
-    expect(health(source({ lastSuccessAt: null })).label).toBe("Waiting for first scan");
+    expect(health(source({ lastSuccessAt: null }))).toEqual({
+      label: "Reading for the first time",
+      tone: "off",
+    });
     expect(health(source()).tone).toBe("ok");
   });
 
@@ -46,7 +49,11 @@ describe("health", () => {
       label: "1 source",
       tone: "ok",
     });
-    expect(overallHealth([source(), source({ lastError: "x" })])).toEqual({
+    expect(overallHealth([source(), source({ lastSuccessAt: null })])).toEqual({
+      label: "2 sources · first read in progress",
+      tone: "off",
+    });
+    expect(overallHealth([source({ lastSuccessAt: null }), source({ lastError: "x" })])).toEqual({
       label: "2 sources · needs attention",
       tone: "warn",
     });

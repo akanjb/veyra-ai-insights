@@ -5,6 +5,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 ## [Unreleased]
 
 ### Added
+- **An animated scroll bar.** Pages and the sidebar have a slim, rounded scroll bar that widens and takes the accent colour under the pointer, and can be dragged or pressed anywhere along its track. Small panes, dialogs and wide tables have a matching one. Scrolling with the wheel, touch and the keyboard is unchanged, and the animation follows the system's reduced-motion setting.
 - **A way out when the database cannot be opened.** The window says why, and offers to restore a backup or to start with an empty database; the unusable file is kept under another name. It also tells when another copy of Veyra is already running, which no longer opens the same database twice.
 - **A problem log.** `logs/veyra.log` in the app-data folder holds Veyra's own messages, at most about 2 MB of them, without file names, projects or usage. "Copy diagnostics" on the Storage page copies the version, the system and the latest lines for a problem report.
 - **Recent changes** on the Storage page: turning sources, the receiver and the proxy on or off, billing and project changes, exports, imports, restores and deletions are recorded in the audit log and shown there.
@@ -132,6 +133,10 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
   - Architecture decision records 0001–0020.
 
 ### Fixed
+- **The desktop window no longer stays blank.** The app freezes `Object.prototype` as a protection, and the chart library failed on it while loading, so no page was drawn, no source could be turned on and no usage was read. The library is patched, the protection stays on, and the UI tests of the production build now run under the same restriction.
+- **Made-up numbers no longer pass for real usage.** The dashboard opened in a browser tab silently showed the synthetic data meant for development. A tab cannot reach the core that reads usage, so it now says to open the Veyra app and shows no numbers. Synthetic data is shown only by `pnpm --filter @veyra/desktop dev:sample` and the UI tests, and every page then says that it is sample data.
+- **A window left open past midnight shows the new day.** Periods such as "Last 30 days" kept ending on the day the page was last drawn, so usage of the new day stayed out until the next navigation.
+- **A first read is no longer reported as a problem.** While a source just turned on is read for the first time, the header says "first read in progress" instead of "needs attention".
 - **Comparisons and reports.**
   - The previous period has as many local days as the chosen one, also when the clocks changed in between.
   - Without a comparison, the Cost page leaves the running total of the previous period and the change waterfall out.

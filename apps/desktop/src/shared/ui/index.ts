@@ -24,4 +24,5 @@ export {
   TipProvider,
   cn,
 } from "./primitives";
+export { ScrollPane } from "./scroll-pane";
 export { adoptStyleNonce } from "./style-nonce";
