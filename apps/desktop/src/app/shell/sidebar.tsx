@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun } from "lucide-react";
 
-import { Segmented, Tip, cn } from "@/shared/ui";
+import { ScrollPane, Segmented, Tip, cn } from "@/shared/ui";
 
 import { PAGES } from "../navigation";
 import { nextTheme, useResolvedTheme, useTheme, type ThemePreference } from "../theme";
@@ -101,9 +101,9 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
       )}
     >
       <Brand collapsed={collapsed} />
-      <div className="relative flex-1 overflow-y-auto overscroll-contain py-2">
+      <ScrollPane className="py-2">
         <NavList collapsed={collapsed} />
-      </div>
+      </ScrollPane>
       <div className="grid gap-2 border-t border-border p-2">
         <ThemeControl collapsed={collapsed} />
         <button

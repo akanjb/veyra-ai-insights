@@ -5,7 +5,7 @@ import type { SourceSummary } from "@veyra/contracts";
 import { Welcome } from "@/modules/sources";
 import { useCommand, useCommandMutation, useLiveRefresh } from "@/shared/api";
 import { useFilters, type Filters } from "@/shared/filters";
-import { TipProvider } from "@/shared/ui";
+import { ScrollPane, TipProvider } from "@/shared/ui";
 
 import { ErrorBoundary } from "../error-boundary";
 import { pageFor, type PageHeading } from "../navigation";
@@ -110,17 +110,12 @@ export function AppShell() {
             onOpenPalette={panels.openPalette}
           />
           {page.scoped && !firstRun ? <QueryBar filters={filters} /> : null}
-          {/* The only page scroller. It is positioned so absolutely placed content, such as
-              screen-reader captions, stays inside it instead of stretching the document. */}
-          <main
-            id="main"
-            tabIndex={-1}
-            className="relative min-h-0 flex-1 overflow-auto overscroll-contain px-6 py-5"
-          >
+          {/* The only page scroller. */}
+          <ScrollPane as="main" id="main" tabIndex={-1} className="px-6 py-5">
             <ErrorBoundary key={pathname}>
               {firstRun ? <Welcome sources={sources ?? []} onSkip={skip} /> : <Outlet />}
             </ErrorBoundary>
-          </main>
+          </ScrollPane>
         </div>
       </div>
       <CommandPalette open={panels.palette} onOpenChange={panels.setPalette} actions={list} />

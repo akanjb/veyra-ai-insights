@@ -40,6 +40,37 @@
     background: var(--accent-soft);
   }
 
+  /* The browser's own scroll bars, in small panes, dialogs and wide tables: slim, rounded
+     and without arrow buttons, like the animated one of ScrollPane. */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-button {
+    display: none;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 9999px;
+    background: var(--gray-9) content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    border-width: 2px;
+    background-color: var(--accent);
+  }
+
+  ::-webkit-scrollbar-thumb:active {
+    background-color: var(--accent-hover);
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
