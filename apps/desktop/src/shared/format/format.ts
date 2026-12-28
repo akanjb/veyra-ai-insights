@@ -2,6 +2,7 @@
  * Number, money, ratio, duration and date formatting: the single source for the
  * dashboard (docs/planning/03-ux.md §5.1). Unknown values render as an em dash, never 0.
  */
+import { numberLocale } from "./number-format";
 
 /** Rendered for values the source did not report. */
 export const MISSING = "—";
@@ -13,10 +14,15 @@ type Num = number | null | undefined;
 const isMissing = (value: Num): value is null | undefined =>
   value === null || value === undefined || Number.isNaN(value);
 
-/** Compact large numbers: 950, 12.4K, 3.1M, 2.05B. */
+/** A number formatter, in the number format the user chose unless a locale is given. */
+function numbers(locale: string | undefined, options: Intl.NumberFormatOptions) {
+  return new Intl.NumberFormat(locale ?? numberLocale(), options);
+}
+
+/** Compact large numbers: 950, 12.4K, 3.1M, 2.05B, or 31.2L and 1.6Cr. */
 export function compact(value: Num, locale?: string): string {
   if (isMissing(value)) return MISSING;
-  return new Intl.NumberFormat(locale, {
+  return numbers(locale, {
     notation: "compact",
     maximumFractionDigits: Math.abs(value) >= 1_000 ? 1 : 0,
   }).format(value);
@@ -34,14 +40,14 @@ export function bytes(value: Num, locale?: string): string {
     scaled /= 1024;
     unit += 1;
   } while (Math.abs(scaled) >= 1024 && unit < BYTE_UNITS.length);
-  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(scaled);
+  const number = numbers(locale, { maximumFractionDigits: 1 }).format(scaled);
   return `${number} ${BYTE_UNITS[unit - 1] ?? "TB"}`;
 }
 
-/** Full precision with grouping: 12,400,315. */
+/** Full precision with grouping: 12,400,315 or 1,24,00,315. */
 export function integer(value: Num, locale?: string): string {
   if (isMissing(value)) return MISSING;
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value);
+  return numbers(locale, { maximumFractionDigits: 0 }).format(value);
 }
 
 /**
@@ -56,7 +62,7 @@ export function usd(
   const dollars = nanoUsd / NANO_PER_USD;
   const prefix = options.estimated === true ? "≈" : "";
   if (dollars !== 0 && Math.abs(dollars) < 0.01) return `${prefix}${dollars < 0 ? "-" : ""}<$0.01`;
-  const formatter = new Intl.NumberFormat(options.locale, {
+  const formatter = numbers(options.locale, {
     style: "currency",
     currency: "USD",
     ...(options.compact === true && Math.abs(dollars) >= 10_000
@@ -69,7 +75,7 @@ export function usd(
 /** A published price from micro-USD per million tokens: "$2.50 / MTok". */
 export function pricePerMTok(microUsd: Num, locale?: string): string {
   if (isMissing(microUsd)) return MISSING;
-  const formatter = new Intl.NumberFormat(locale, {
+  const formatter = numbers(locale, {
     style: "currency",
     currency: "USD",
     minimumFractionDigits: 2,
@@ -81,9 +87,7 @@ export function pricePerMTok(microUsd: Num, locale?: string): string {
 /** A price multiplier from basis points (10 000 is 1×): "0.5×", "1.25×". */
 export function multiplier(basisPoints: Num, locale?: string): string {
   if (isMissing(basisPoints)) return MISSING;
-  return (
-    new Intl.NumberFormat(locale, { maximumFractionDigits: 4 }).format(basisPoints / 10_000) + "×"
-  );
+  return numbers(locale, { maximumFractionDigits: 4 }).format(basisPoints / 10_000) + "×";
 }
 
 /** A 0–1 ratio as a percentage, with one decimal below 10%. */
@@ -91,7 +95,7 @@ export function percent(ratio: Num, locale?: string): string {
   if (isMissing(ratio)) return MISSING;
   const pct = ratio * 100;
   return (
-    new Intl.NumberFormat(locale, {
+    numbers(locale, {
       maximumFractionDigits: Math.abs(pct) < 10 ? 1 : 0,
     }).format(pct) + "%"
   );
@@ -101,9 +105,7 @@ export function percent(ratio: Num, locale?: string): string {
 export function times(value: Num, locale?: string): string {
   if (isMissing(value)) return MISSING;
   return (
-    new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(
-      value,
-    ) + "×"
+    numbers(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value) + "×"
   );
 }
 

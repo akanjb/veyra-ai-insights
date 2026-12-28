@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   MISSING,
@@ -18,8 +18,30 @@ import {
   times,
   usd,
 } from "./format";
+import { numberFormat } from "./number-format";
 
 const L = "en-US";
+
+describe("the chosen number format", () => {
+  afterEach(() => {
+    numberFormat.set("system");
+  });
+
+  it("writes international numbers in thousands and millions", () => {
+    numberFormat.set("international");
+    expect(integer(16_000_000)).toBe("16,000,000");
+    expect(compact(16_000_000)).toBe("16M");
+    expect(usd(2_540_000_000_000_000, { compact: true })).toBe("$2.5M");
+  });
+
+  it("writes Indian numbers in lakhs and crores", () => {
+    numberFormat.set("indian");
+    expect(integer(16_000_000)).toBe("1,60,00,000");
+    expect(compact(16_000_000)).toBe("1.6Cr");
+    expect(compact(750_000)).toBe("7.5L");
+    expect(usd(2_540_000_000_000_000, { compact: true })).toBe("$25.4L");
+  });
+});
 
 describe("format", () => {
   it("never renders unknown values as zero", () => {

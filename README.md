@@ -121,6 +121,7 @@ Veyra answers the questions no single tool can:
 | Pages: Usage, Cost, Cache, Models & Providers, Projects with detail, Activity | **Available** |
 | Billing entries (subscriptions, charges), monthly budgets, run rate and forecast, and how cost is estimated | **Available** |
 | Project renaming and merging | **Available** |
+| Number format setting: system, international (16M) or Indian (1.6Cr) | **Available** |
 | Tools & Agents page: tool categories, MCP servers, subagent share | **Available** |
 | CSV / JSON / XLSX reports with presets, redaction (hashed names, no paths) and an audit log | **Available** |
 | Storage page: sizes, daily rotating backups, restore at the next start | **Available** |

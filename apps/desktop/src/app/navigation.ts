@@ -160,7 +160,7 @@ export const PAGES: readonly Page[] = [
   {
     to: "/settings",
     title: "Settings",
-    purpose: "Subscriptions, charges and budgets.",
+    purpose: "Number format, subscriptions, charges and budgets.",
     section: "System",
     icon: Settings,
     shortcut: "t",

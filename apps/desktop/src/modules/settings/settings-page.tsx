@@ -9,7 +9,7 @@ import { useState } from "react";
 import { useCommand } from "@/shared/api";
 import { DataTable, type Column } from "@/shared/charts";
 import { todayIn, useFilters } from "@/shared/filters";
-import { MISSING, RECORDED_MONEY, fmt } from "@/shared/format";
+import { MISSING, RECORDED_MONEY, fmt, numberFormat } from "@/shared/format";
 import { Button, Card, ErrorState, PageSkeleton } from "@/shared/ui";
 
 import { BudgetDialog, DeleteDialog, EntryDialog } from "./billing-dialogs";
@@ -21,6 +21,7 @@ import {
   fromNano,
   scheduleOf,
 } from "./billing-model";
+import { DisplayCard } from "./display-card";
 
 type Editing =
   | { kind: "entry"; id: number | null; initial: BillingEntryInput }
@@ -223,15 +224,17 @@ function Dialogs({ editing, onClose }: { editing: Editing; onClose: () => void }
   }
 }
 
-/** Settings: billing entries and budgets for now (docs/planning/03-ux.md §4, Settings). */
+/** Settings: number format, billing entries and budgets (docs/planning/03-ux.md §4). */
 export function SettingsPage() {
   const settings = useCommand("get_billing", {});
   const [editing, setEditing] = useState<Editing>(null);
+  numberFormat.use(); // The amounts below are written again when it changes.
   if (settings.isPending) return <PageSkeleton label="Loading settings" />;
   if (settings.isError)
     return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
   return (
     <div className="grid gap-4">
+      <DisplayCard />
       <EntriesCard settings={settings.data} edit={setEditing} />
       <BudgetsCard settings={settings.data} edit={setEditing} />
       <Dialogs
