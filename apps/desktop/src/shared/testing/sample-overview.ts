@@ -55,6 +55,8 @@ export const SAMPLE_OVERVIEW: Overview = {
     { date: "2026-11-07", values: [m(100, 10, 1), m(50, 40, 2)] },
     { date: "2026-11-08", values: [m(0, 0, 0), m(0, 0, 0)] },
   ],
+  dailyAverage: m(75, 25, 2),
+  tokenSplit: { fresh: 30, reread: 120 },
   models: [
     row("claude-opus-5-5", m(100, 10, 1)),
     row("claude-sonnet-5-5", m(40, 60, 1)),

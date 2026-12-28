@@ -150,6 +150,8 @@ export class FixtureProjects {
       composition: summary.composition,
       apps: summary.apps,
       daily: summary.daily,
+      dailyAverage: summary.dailyAverage,
+      tokenSplit: summary.tokenSplit,
       models: summary.models,
       providers: rank(byProvider, 8, measuresOf(selected.map((f) => f.event)).tokens),
       sessions: list.rows,

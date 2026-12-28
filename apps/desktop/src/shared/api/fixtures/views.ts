@@ -131,6 +131,22 @@ function daily(selected: readonly Flat[], scope: Scope): DailyPoint[] {
   }));
 }
 
+/** The period's usage per day. The sample periods hold no days still to come. */
+function dailyAverage(totals: PricedMeasures, days: number): PricedMeasures {
+  return {
+    tokens: Math.round(totals.tokens / days),
+    costNanoUsd: Math.round(totals.costNanoUsd / days),
+    requests: Math.round(totals.requests / days),
+  };
+}
+
+/** New tokens apart from context read again from a cache; `null` without usage. */
+function tokenSplit(selected: readonly Flat[]): Overview["tokenSplit"] {
+  if (selected.length === 0) return null;
+  const reread = selected.reduce((n, f) => n + f.event.cacheRead, 0);
+  return { fresh: selected.reduce((n, f) => n + tokensOf(f.event), 0) - reread, reread };
+}
+
 /** The measure each ranking order reads. */
 const RANKED: Readonly<Record<RankBy, (m: PricedMeasures) => number>> = {
   tokens: (m) => m.tokens,
@@ -163,6 +179,8 @@ export function overview(flat: readonly Flat[], scope: Scope, rankBy: RankBy): O
     apps: labelled(["claude-code"]),
     providers: labelled([...new Set(selected.map((f) => f.event.provider))]),
     daily: days,
+    dailyAverage: dailyAverage(totals, days.length),
+    tokenSplit: tokenSplit(selected),
     models: ranked(byModel, 8, rankBy),
     projects: ranked(byProject, 30, rankBy),
     calendar: calendar(flat, scope),

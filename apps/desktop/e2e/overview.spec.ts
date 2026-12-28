@@ -78,3 +78,17 @@ test("a window left open past midnight moves on to the new day", async ({ page }
   await page.clock.fastForward("05:00");
   await expect(newestDay).toContainText(/7 Nov|Nov 7/);
 });
+
+test("the Tokens tile tells new tokens from context read again", async ({ page }) => {
+  await open(page, "/");
+  await expect(page.getByText(/ new, .+ re-read from cache$/)).toBeVisible();
+});
+
+test("the average line can be turned off, and stays off", async ({ page }) => {
+  await open(page, "/");
+  const average = page.getByRole("switch", { name: "Average line" });
+  await expect(average).toBeChecked();
+  await average.click();
+  await open(page, "/projects/1");
+  await expect(average).not.toBeChecked();
+});

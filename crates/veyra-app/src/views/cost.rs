@@ -67,7 +67,7 @@ const fn money(amount: NanoUsd) -> MetricValue {
 }
 
 /// The number of local days from `first` to `last`, inclusive.
-fn day_count(first: Date, last: Date) -> Result<i32, ApiError> {
+pub(super) fn day_count(first: Date, last: Date) -> Result<i32, ApiError> {
     Ok(first.until(last).map_err(|e| internal(&e))?.get_days() + 1)
 }
 

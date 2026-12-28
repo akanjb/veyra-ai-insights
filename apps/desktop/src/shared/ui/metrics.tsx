@@ -1,5 +1,6 @@
 import type { Kpi } from "@veyra/contracts";
 import { ArrowDownRight, ArrowUpRight, Minus } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { fmt } from "../format";
 import { AccuracyBadge, type AccuracyLabel } from "./accuracy";
@@ -77,6 +78,8 @@ interface KpiTileProps {
   accuracy?: AccuracyLabel | null;
   hero?: boolean;
   trend?: readonly number[];
+  /** What the value is made of, below its badges. */
+  note?: ReactNode;
 }
 
 export function KpiTile({
@@ -87,6 +90,7 @@ export function KpiTile({
   accuracy,
   hero = false,
   trend,
+  note,
 }: KpiTileProps) {
   const value = format(kpi.value);
   return (
@@ -114,6 +118,7 @@ export function KpiTile({
         <DeltaChip kpi={kpi} format={format} />
         <AccuracyBadge kind={accuracy === undefined ? kpi.accuracy : accuracy} />
       </div>
+      {note}
       {trend === undefined ? null : <Sparkline values={trend} className="mt-1" />}
     </div>
   );

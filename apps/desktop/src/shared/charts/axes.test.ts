@@ -7,6 +7,7 @@ import { dayLabel } from "./axes";
 import type { ChartOption } from "./chart";
 import { groupedOption } from "./grouped";
 import { TEST_THEME as theme } from "./test-theme";
+import { trendOption } from "./trend";
 import { waterfallOption, type WaterfallBar } from "./waterfall";
 
 echarts.use([SVGRenderer]);
@@ -21,6 +22,20 @@ function texts(option: ChartOption, width: number): string[] {
   chart.dispose();
   return [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1] ?? "");
 }
+
+describe("the average line of a daily trend", () => {
+  const drawn = (dates: string[], average: number | null) => {
+    const series = [{ name: "App", color: "#0000ff", values: dates.map(() => 10) }];
+    return texts(trendOption(theme, dates, series, String, undefined, "shared", average), 600);
+  };
+
+  it("is drawn over one day and over many, and only when there is an average", () => {
+    for (const dates of [["2026-11-01"], ["2026-11-01", "2026-11-02", "2026-11-03"]]) {
+      expect(drawn(dates, 10)).toContain("Average");
+      expect(drawn(dates, null)).not.toContain("Average");
+    }
+  });
+});
 
 describe("names beside bars", () => {
   const bars: WaterfallBar[] = [

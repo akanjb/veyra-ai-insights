@@ -19,6 +19,7 @@ use veyra_app::dto::{
 use support::{api, engine_value, ingested, scope};
 
 #[test]
+#[allow(clippy::cast_precision_loss, reason = "comparing with f64 KPIs")]
 fn overview_numbers_equal_the_metric_engine() {
     let data = ingested();
     let overview = api(&data)
@@ -54,6 +55,18 @@ fn overview_numbers_equal_the_metric_engine() {
 
     // The daily trend, the model ranking and the calendar add up to the headline.
     let tokens = k.tokens.value.unwrap();
+    let split = overview.token_split.unwrap();
+    assert_eq!(
+        Some(split.reread as f64),
+        engine_value(&data.store, MetricId::CacheReadTokens)
+    );
+    assert_eq!((split.fresh + split.reread) as f64, tokens);
+    let days = overview.daily.len() as f64;
+    assert_eq!(
+        overview.daily_average.tokens as f64,
+        (tokens / days).round(),
+        "days without usage count"
+    );
     let daily: u64 = overview
         .daily
         .iter()
@@ -62,7 +75,6 @@ fn overview_numbers_equal_the_metric_engine() {
     let ranked: u64 = overview.models.iter().map(|m| m.measures.tokens).sum();
     let calendar: u64 = overview.calendar.iter().map(|d| d.tokens).sum();
     let hours: u64 = overview.hours.iter().map(|h| h.tokens).sum();
-    #[allow(clippy::cast_precision_loss, reason = "comparing with an f64 KPI")]
     for (part, name) in [
         (daily, "daily"),
         (ranked, "models"),

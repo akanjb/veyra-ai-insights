@@ -2,7 +2,7 @@ import type { OverviewKpis } from "@veyra/contracts";
 
 import type { Measure } from "../filters";
 import { MEASURE, fmt } from "../format";
-import { KpiGrid, KpiTile } from "../ui";
+import { KpiGrid, KpiTile, Tip } from "../ui";
 
 import { dailyTotals, type UsageSummary } from "./summary-model";
 
@@ -56,6 +56,21 @@ const ORDER: readonly KpiKey[] = [
   "cacheHitRatio",
 ];
 
+/** The Tokens tile's two parts, so that repeated context is not taken for new work. */
+function SplitNote({ split }: { split: NonNullable<UsageSummary["tokenSplit"]> }) {
+  const { format } = MEASURE.tokens;
+  return (
+    <Tip content="Every request sends the whole conversation again. The provider reads most of the earlier part from its cache, at a fraction of the normal input price. New tokens are everything else: what the model wrote and the input it had to process.">
+      <p tabIndex={0} className="text-xs text-muted">
+        <span data-numeric className="font-medium text-text">
+          {format(split.fresh)}
+        </span>{" "}
+        new, <span data-numeric>{format(split.reread)}</span> re-read from cache
+      </p>
+    </Tip>
+  );
+}
+
 /** One hero number for the selected measure, then the supporting tiles (§3). */
 export function KpiStrip({ summary, measure }: { summary: UsageSummary; measure: Measure }) {
   const hero = HERO[measure];
@@ -71,6 +86,9 @@ export function KpiStrip({ summary, measure }: { summary: UsageSummary; measure:
         {...(meta.derived === true ? { accuracy: "derived" as const } : {})}
         hero={isHero}
         {...(isHero ? { trend: dailyTotals(summary, measure) } : {})}
+        {...(key === "tokens" && summary.tokenSplit !== null
+          ? { note: <SplitNote split={summary.tokenSplit} /> }
+          : {})}
       />
     );
   };

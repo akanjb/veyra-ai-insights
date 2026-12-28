@@ -3,10 +3,12 @@ import type { Composition } from "./Composition";
 import type { DailyPoint } from "./DailyPoint";
 import type { Kpi } from "./Kpi";
 import type { Labelled } from "./Labelled";
+import type { Measures } from "./Measures";
 import type { OverviewKpis } from "./OverviewKpis";
 import type { ProjectInfo } from "./ProjectInfo";
 import type { RankRow } from "./RankRow";
 import type { SessionRow } from "./SessionRow";
+import type { TokenSplit } from "./TokenSplit";
 
 /**
  * One project over a scope: the Overview's figures for this project only.
@@ -19,7 +21,15 @@ netCacheBenefitNanoUsd: Kpi, composition: Composition,
 /**
  * Applications in the daily trend, largest first.
  */
-apps: Array<Labelled>, daily: Array<DailyPoint>, models: Array<RankRow>, providers: Array<RankRow>, 
+apps: Array<Labelled>, daily: Array<DailyPoint>, 
+/**
+ * Usage per day of the period up to today, days without usage included.
+ */
+dailyAverage: Measures, 
+/**
+ * `None` when no source reported cache reads.
+ */
+tokenSplit: TokenSplit | null, models: Array<RankRow>, providers: Array<RankRow>, 
 /**
  * The most expensive sessions of the project in the period.
  */

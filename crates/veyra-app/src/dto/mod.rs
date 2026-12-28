@@ -28,7 +28,7 @@ pub use activity::{Activity, ActivityDay, ActivityKpis, ActivityRequest, LengthB
 pub use analytics::{
     AccuracyClass, CalendarDay, Comparison, Composition, DailyPoint, Highlight, HourCell, Kpi,
     Labelled, Measures, Overview, OverviewKpis, OverviewRequest, RankBy, RankRow, Scope,
-    ScopeFilters,
+    ScopeFilters, TokenSplit,
 };
 pub use app_info::{AppInfo, AppInfoRequest, BuildProfile};
 pub use billing::{

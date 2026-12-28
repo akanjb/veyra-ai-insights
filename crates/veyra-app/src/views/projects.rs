@@ -11,9 +11,10 @@ use veyra_analytics::metrics::MetricId;
 use veyra_analytics::query::TimeGrain;
 use veyra_domain::project::{MAX_PROJECT_NAME_CHARS, ProjectChangeError, ProjectRecord};
 use veyra_domain::source::PortError;
+use veyra_domain::time::UtcMillis;
 
 use super::kpis::metric_kpi;
-use super::overview::{composition, daily, kpis, top};
+use super::overview::{composition, daily, daily_average, kpis, token_split, top};
 use super::project_names::ProjectNames;
 use super::{evaluated, internal, joined, local_date, measures, tokens_by};
 use crate::DataServices;
@@ -205,6 +206,7 @@ pub(crate) fn detail(
     scope: &Resolved,
     id: i64,
     rank_by: RankBy,
+    now: UtcMillis,
 ) -> Result<ProjectDetail, ApiError> {
     let names = ProjectNames::read(data)?;
     // Usage of a merged project counts toward the one it is part of now.
@@ -237,6 +239,8 @@ pub(crate) fn detail(
         composition: composition(current),
         apps,
         daily: daily_points,
+        daily_average: daily_average(&project_scope, current, now)?,
+        token_split: token_split(current),
         models: top(
             data,
             &project_scope,

@@ -117,7 +117,7 @@ Veyra answers the questions no single tool can:
 | Connector: Claude Code (CLI, desktop Code tab, IDE extensions) | **Available** |
 | Connectors: Codex (CLI, IDE, desktop app), Gemini CLI, OpenCode, GitHub Copilot CLI (per session) | **Available** |
 | Dashboard shell: light and dark themes, URL-held filters, command palette, keyboard shortcuts, live refresh | **Available** |
-| Pages: Overview with highlights, Sessions (explorer and timeline), Sources & Health with first-run consent | **Available** |
+| Pages: Overview with highlights, new and re-read tokens and the daily average, Sessions (explorer and timeline), Sources & Health with first-run consent | **Available** |
 | Pages: Usage, Cost, Cache, Models & Providers, Projects with detail, Activity | **Available** |
 | Billing entries (subscriptions, charges), monthly budgets, run rate and forecast, and how cost is estimated | **Available** |
 | Project renaming and merging | **Available** |

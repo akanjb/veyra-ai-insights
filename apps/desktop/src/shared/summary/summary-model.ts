@@ -11,7 +11,10 @@ import { MEASURE } from "../format";
 import { rankItems } from "../rankings";
 
 /** What the Overview and a project detail have in common. */
-export type UsageSummary = Pick<Overview, "kpis" | "composition" | "apps" | "daily" | "models">;
+export type UsageSummary = Pick<
+  Overview,
+  "kpis" | "composition" | "apps" | "daily" | "dailyAverage" | "tokenSplit" | "models"
+>;
 /** Whether the scope has any recorded usage. */
 export function hasUsage(summary: UsageSummary): boolean {
   return summary.daily.some((day) => day.values.some((v) => v.requests > 0 || v.tokens > 0));
