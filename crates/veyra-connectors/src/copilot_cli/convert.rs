@@ -41,8 +41,8 @@ pub struct Session {
     cwd: Option<String>,
     /// What the summaries so far add up to, which the next cumulative one includes.
     previous: Summary,
-    /// Tool calls since the previous summary.
-    pending_calls: Vec<ToolCall>,
+    /// Tool calls since the previous summary, with the model that made each if known.
+    pending_calls: Vec<(Option<String>, ToolCall)>,
     pub usage: Vec<RawUsage>,
     pub outcomes: Vec<ToolOutcome>,
 }
@@ -77,7 +77,7 @@ impl Session {
             }
             "tool.execution_start" => {
                 if let (Some(id), Some(name)) = (data.tool_call_id, data.tool_name) {
-                    self.pending_calls.push(ToolCall { id, name });
+                    self.pending_calls.push((data.model, ToolCall { id, name }));
                 }
             }
             "tool.execution_complete" => {
@@ -125,7 +125,7 @@ impl Session {
                 .get(model)
                 .is_some_and(|before| decreased(now, before))
         }) || previous.keys().any(|model| !summary.contains_key(model));
-        let mut calls = std::mem::take(&mut self.pending_calls);
+        let first_run = self.usage.len();
         for (model, now) in &summary {
             let run = match previous.get(model) {
                 Some(before) if cumulative && !starts_over => difference(now, before),
@@ -134,17 +134,30 @@ impl Session {
             if run == ModelMetrics::default() {
                 continue;
             }
-            let mut raw = self.raw(&session, event_id, at, model, run);
-            raw.tool_calls = std::mem::take(&mut calls);
+            let raw = self.raw(&session, event_id, at, model, run);
             self.usage.push(raw);
         }
-        // Without usage in this run, they go with the next.
-        self.pending_calls = calls;
+        self.attach_calls(first_run);
         self.previous = if cumulative {
             summary
         } else {
             joined(previous, &summary)
         };
+    }
+
+    /// Gives each pending tool call to the record of the model that made it, among those of
+    /// the run that start at `first_run`; to the first one when that model is not known or
+    /// has none. Without usage in this run, the calls stay for the next.
+    fn attach_calls(&mut self, first_run: usize) {
+        let Some(run) = self.usage.get_mut(first_run..).filter(|r| !r.is_empty()) else {
+            return;
+        };
+        for (model, call) in self.pending_calls.drain(..) {
+            let by_model = run
+                .iter()
+                .position(|raw| model.is_some() && raw.model == model);
+            run[by_model.unwrap_or(0)].tool_calls.push(call);
+        }
     }
 
     fn raw(

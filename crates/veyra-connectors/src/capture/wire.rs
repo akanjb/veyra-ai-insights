@@ -294,8 +294,9 @@ pub fn raw_usage(route: &Route, seen: &Seen, exchange: &Exchange<'_>) -> Option<
     let total = reading.tokens.total().unwrap_or(0);
     Some(RawUsage {
         natural_key,
-        // Below a completed log line for the same request, which also knows the project.
-        precedence: i64::try_from(total).unwrap_or(i64::MAX).min((1 << 52) - 1),
+        // Below what the tool itself says about the same request with the same tokens: its log
+        // knows the project, and its telemetry the application.
+        precedence: i64::try_from(total).unwrap_or(i64::MAX).min((1 << 52) - 1) - 1,
         occurred_at: exchange.at,
         model,
         provider: Some(route.provider.to_owned()),

@@ -29,7 +29,7 @@ use crate::shared::{BestByKey, plain_components};
 const TELEMETRY_SERVICE: &str = "claude-code";
 
 /// Bump when parsing changes so files are re-read with the new rules.
-const PARSER_VERSION: u32 = 2;
+const PARSER_VERSION: u32 = 3;
 
 /// What Claude Code logs report.
 const CAPABILITIES: Capabilities = Capabilities {

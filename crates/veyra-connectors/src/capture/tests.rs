@@ -163,6 +163,9 @@ fn anthropic_stream_merges_start_and_delta_and_keys_by_request_id() {
         }
     );
     assert!(raw.precedence < 1 << 52, "below a completed log line");
+    // Claude Code's telemetry ranks by its tokens and knows which application asked.
+    let tokens = i64::try_from(raw.tokens.total().unwrap()).unwrap();
+    assert!(raw.precedence < tokens, "below telemetry of the same usage");
 }
 
 #[test]

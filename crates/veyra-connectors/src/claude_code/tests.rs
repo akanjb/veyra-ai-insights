@@ -231,6 +231,28 @@ fn subagent_files_link_to_their_parent_session() {
 }
 
 #[test]
+fn a_subagent_line_without_its_id_gets_it_from_the_file_name() {
+    let relative = format!("C--work-demo/{SESSION}/subagents/agent-a1.jsonl");
+    let root = projects();
+    let log = std::fs::read_to_string(root.join(&relative)).unwrap();
+    let unnamed = log.replace(r#""agentId":"a1","#, "");
+    assert_ne!(unnamed, log);
+    let session = |data: &str| {
+        let parsed = ClaudeCode::new().parse(
+            &FileContext {
+                root: &root,
+                relative: Path::new(&relative),
+                base_offset: 0,
+                side_files: &[],
+            },
+            data.as_bytes(),
+        );
+        record(&parsed, "req_D").session_key.clone()
+    };
+    assert_eq!(session(&unnamed), session(&log));
+}
+
+#[test]
 fn no_content_ever_leaves_the_parser() {
     for file in [
         format!("C--work-demo/{SESSION}.jsonl"),

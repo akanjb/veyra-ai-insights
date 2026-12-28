@@ -39,7 +39,7 @@ Copilot CLI writes no per-request usage to disk in any version: the per-request 
 | Keys | `copilot:<session>:<shutdown event id>:<model>`, stable across re-reads |
 | Tokens | `inputTokens` includes cached tokens; uncached input = input − cache reads − cache writes. Whether cache writes are included in input is not documented, so cache figures are marked partial |
 | Attribution | Gateway `github-copilot`; the vendor comes from the model (`claude-sonnet-4.5` resolves to Anthropic's `claude-sonnet-4-5`); application Copilot CLI |
-| Tools | `tool.execution_start` (`toolCallId`, `toolName`) and `tool.execution_complete` (`success`); never arguments or results |
+| Tools | `tool.execution_start` (`toolCallId`, `toolName`, `model`) and `tool.execution_complete` (`success`); never arguments or results. A call counts for the model that made it, or for the first model of the run when the event does not name one |
 | Project | `context.cwd` of `session.start`, `session.resume` and settled `session.context_changed` |
 
 ## Known gaps
@@ -47,4 +47,5 @@ Copilot CLI writes no per-request usage to disk in any version: the per-request 
 - A run that crashed wrote no summary, and its usage is lost (from 1.0.66 the next summary leaves it out too).
 - Sessions from before 0.0.422 hold no token data.
 - Subagent usage is included in its session's summary and not shown separately.
+- A stored tool call stays with the request it was first stored with, so calls read before Veyra used the model named with the call still count for the first model of their run.
 - Requests made with your own provider key (`providerModelMetrics`) are not read yet.

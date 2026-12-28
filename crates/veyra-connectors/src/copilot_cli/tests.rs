@@ -189,3 +189,33 @@ fn tool_calls_of_a_run_without_usage_are_kept() {
     assert_eq!(run.tool_calls.len(), 1);
     assert_eq!(run.tool_calls[0].name, "bash");
 }
+
+#[test]
+fn a_tool_call_belongs_to_the_model_that_made_it() {
+    let log = [
+        r#"{"id":"1","type":"session.start","data":{"sessionId":"s","copilotVersion":"1.0.100"}}"#,
+        r#"{"id":"2","type":"tool.execution_start","data":{"toolCallId":"a","toolName":"bash","model":"gpt-5.5"}}"#,
+        r#"{"id":"3","type":"tool.execution_start","data":{"toolCallId":"b","toolName":"view","model":"claude-sonnet-4.5"}}"#,
+        r#"{"id":"4","type":"tool.execution_start","data":{"toolCallId":"c","toolName":"grep"}}"#,
+        r#"{"id":"5","type":"tool.execution_start","data":{"toolCallId":"d","toolName":"edit","model":"not-in-summary"}}"#,
+        r#"{"id":"6","timestamp":"2026-11-08T10:00:00Z","type":"session.shutdown","data":{"modelMetrics":{"claude-sonnet-4.5":{"requests":{"count":1},"usage":{"inputTokens":10,"outputTokens":5}},"gpt-5.5":{"requests":{"count":1},"usage":{"inputTokens":20,"outputTokens":5}}}}}"#,
+    ]
+    .join("\n");
+    let parsed = parse_data(NEW, log.as_bytes());
+    let calls: Vec<(&str, Vec<&str>)> = parsed
+        .usage
+        .iter()
+        .map(|run| {
+            let names = run.tool_calls.iter().map(|c| c.name.as_str()).collect();
+            (run.model.as_deref().unwrap(), names)
+        })
+        .collect();
+    // A call whose model is not known goes to the first one.
+    assert_eq!(
+        calls,
+        [
+            ("claude-sonnet-4.5", vec!["view", "grep", "edit"]),
+            ("gpt-5.5", vec!["bash"])
+        ]
+    );
+}
