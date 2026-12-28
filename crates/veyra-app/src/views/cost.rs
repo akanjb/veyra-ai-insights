@@ -4,6 +4,7 @@
 //! fields and are never added together (ADR-004). Every figure comes from the analytics
 //! crate (ADR-008).
 
+use std::collections::HashMap;
 use std::thread;
 
 use jiff::ToSpan;
@@ -13,7 +14,7 @@ use veyra_analytics::billing::{
 };
 use veyra_analytics::change::{Contributions, WATERFALL_DEFINITION, contributions};
 use veyra_analytics::dimension::{Dimension, DimensionValue, Filters};
-use veyra_analytics::engine::GroupResult;
+use veyra_analytics::engine::{GroupResult, QueryResult, SeriesPoint};
 use veyra_analytics::forecast::{
     BUDGET_DEFINITION, BudgetState, FORECAST_DEFINITION, RUN_RATE_DAYS, RUN_RATE_DEFINITION,
     budget_state, cumulative, forecast, projection, rest_of_day, run_rate,
@@ -74,6 +75,33 @@ fn days_after(date: Date, days: i32) -> Result<Date, ApiError> {
     date.checked_add(days.days()).map_err(|e| internal(&e))
 }
 
+/// Usage per local day over `days` days from `first`, in all and by `group_by`.
+fn daily_usage(
+    data: &DataServices,
+    scope: &Resolved,
+    filters: Filters,
+    group_by: Vec<Dimension>,
+    first: Date,
+    days: i32,
+) -> Result<QueryResult, ApiError> {
+    let period = Period::local_days(first, days, &scope.time_zone).map_err(|e| internal(&e))?;
+    evaluated(
+        data,
+        &QuerySpec {
+            period,
+            comparison: None,
+            filters,
+            group_by,
+            grain: TimeGrain::Day,
+            time_zone: scope.time_zone.clone(),
+        },
+    )
+}
+
+fn costs(series: &[SeriesPoint]) -> Vec<NanoUsd> {
+    series.iter().map(|point| point.sums.cost.total).collect()
+}
+
 /// API-equivalent cost per local day over `days` days from `first`.
 fn daily_cost(
     data: &DataServices,
@@ -82,19 +110,43 @@ fn daily_cost(
     first: Date,
     days: i32,
 ) -> Result<Vec<NanoUsd>, ApiError> {
-    let period = Period::local_days(first, days, &scope.time_zone).map_err(|e| internal(&e))?;
-    let result = evaluated(
-        data,
-        &QuerySpec {
-            period,
-            comparison: None,
-            filters: filters.clone(),
-            group_by: vec![],
-            grain: TimeGrain::Day,
-            time_zone: scope.time_zone.clone(),
-        },
-    )?;
-    Ok(result.series.iter().map(|p| p.sums.cost.total).collect())
+    let usage = daily_usage(data, scope, filters.clone(), vec![], first, days)?;
+    Ok(costs(&usage.series))
+}
+
+/// API-equivalent cost per local day of all usage and of each project, from one read.
+struct ProjectDays {
+    all: Vec<NanoUsd>,
+    by_project: HashMap<String, Vec<NanoUsd>>,
+}
+
+impl ProjectDays {
+    fn read(
+        data: &DataServices,
+        scope: &Resolved,
+        first: Date,
+        days: i32,
+    ) -> Result<Self, ApiError> {
+        let by = vec![Dimension::Project];
+        let usage = daily_usage(data, scope, Filters::new(), by, first, days)?;
+        Ok(Self {
+            all: costs(&usage.series),
+            by_project: usage
+                .groups
+                .iter()
+                .filter_map(|group| Some((group.key.first()?.clone()?, costs(&group.series))))
+                .collect(),
+        })
+    }
+
+    /// The days of one project, or of all usage without one.
+    fn of(&self, project: Option<i64>) -> Vec<NanoUsd> {
+        let Some(id) = project else {
+            return self.all.clone();
+        };
+        let days = self.by_project.get(&id.to_string());
+        days.map_or_else(|| vec![NanoUsd::ZERO; self.all.len()], Clone::clone)
+    }
 }
 
 /// Billing per day over the scope's period and, when compared, the previous one.
@@ -228,6 +280,12 @@ impl MonthFrame {
             .flatten()
     }
 
+    /// The days the run rate is the average of: the first one, and how many.
+    fn run_rate_days(&self) -> Result<(Date, i32), ApiError> {
+        let window = i32::try_from(RUN_RATE_DAYS).unwrap_or(i32::MAX);
+        Ok((days_after(self.complete_until, -window)?, window))
+    }
+
     fn days_left(&self) -> u32 {
         u32::try_from(self.days - self.elapsed).unwrap_or(0)
     }
@@ -249,26 +307,25 @@ impl MonthCost {
         frame: &MonthFrame,
         filters: &Filters,
     ) -> Result<Self, ApiError> {
+        let (from, window) = frame.run_rate_days()?;
         let days = daily_cost(data, scope, filters, frame.first, frame.days)?;
+        let recent = daily_cost(data, scope, filters, from, window)?;
+        Ok(Self::from_days(frame, days, &recent))
+    }
+
+    /// From the cost of the month's days and of the run rate's.
+    fn from_days(frame: &MonthFrame, days: Vec<NanoUsd>, recent: &[NanoUsd]) -> Self {
         let elapsed = usize::try_from(frame.elapsed).unwrap_or(0);
         let month_to_date = days[..elapsed.min(days.len())].iter().copied().sum();
-        let window = i32::try_from(RUN_RATE_DAYS).unwrap_or(i32::MAX);
-        let recent = daily_cost(
-            data,
-            scope,
-            filters,
-            days_after(frame.complete_until, -window)?,
-            window,
-        )?;
-        let run_rate = run_rate(&recent);
+        let run_rate = run_rate(recent);
         let today = frame.today_index().and_then(|index| days.get(index));
         let rest_of_today = today.map_or(NanoUsd::ZERO, |spent| rest_of_day(*spent, run_rate));
-        Ok(Self {
+        Self {
             days,
             month_to_date,
             run_rate,
             rest_of_today,
-        })
+        }
     }
 
     /// The month's cost expected by the end of today.
@@ -329,7 +386,13 @@ fn budgets(
     frame: &MonthFrame,
 ) -> Result<Vec<BudgetStatus>, ApiError> {
     let stored = data.billing.budgets().map_err(|e| internal(&e))?;
+    if stored.is_empty() {
+        return Ok(Vec::new());
+    }
     let projects = ProjectNames::read(data)?;
+    let (from, window) = frame.run_rate_days()?;
+    let month = ProjectDays::read(data, scope, frame.first, frame.days)?;
+    let recent = ProjectDays::read(data, scope, from, window)?;
     stored
         .into_iter()
         .map(|stored| {
@@ -337,11 +400,11 @@ fn budgets(
             // A merged project's budget follows the project it is merged into.
             let project = budget.project_id.and_then(|id| projects.effective(id));
             // One whose project is unknown must not become a budget for all usage.
-            let filters = budget.project_id.map_or_else(Filters::new, |id| {
-                let id = project.map_or(id, |p| p.id);
+            let id = budget.project_id.map(|id| project.map_or(id, |p| p.id));
+            let filters = id.map_or_else(Filters::new, |id| {
                 Filters::new().only(Dimension::Project, [Some(id.to_string())])
             });
-            let cost = MonthCost::of(data, scope, frame, &filters)?;
+            let cost = MonthCost::from_days(frame, month.of(id), &recent.of(id));
             let limit = NanoUsd(budget.limit_nano_usd);
             let forecast = cost.forecast(frame);
             Ok(BudgetStatus {
