@@ -41,6 +41,14 @@ INSERT INTO session VALUES ('ses_copilot', 'prj_1', NULL, '/home/dev/api', 'VEYR
 INSERT INTO message VALUES ('msg_copilot', 'ses_copilot', 1794143110000, 1794143120000,
   '{"role":"assistant","modelID":"claude-sonnet-4.5","providerID":"github-copilot","time":{"created":1794143110000,"completed":1794143120000},"cost":0,"tokens":{"input":200,"output":30,"reasoning":10,"cache":{"read":0,"write":0}}}');
 
+-- A 1.x fork of ses_copilot: the reply it copied has a new id and keeps the time it was first
+-- created, before the fork. The copy's row is as new as the fork.
+INSERT INTO session VALUES ('ses_copilot_fork', 'prj_1', NULL, '/home/dev/api', 'VEYRA-CANARY (fork #1)', '1.5.0', 1794143400000, 1794143400000);
+INSERT INTO message VALUES ('msg_copilot_copy', 'ses_copilot_fork', 1794143400500, 1794143400500,
+  '{"role":"assistant","modelID":"claude-sonnet-4.5","providerID":"github-copilot","time":{"created":1794143110000,"completed":1794143120000},"cost":0,"tokens":{"input":200,"output":30,"reasoning":10,"cache":{"read":0,"write":0}}}');
+INSERT INTO message VALUES ('msg_copilot_fork', 'ses_copilot_fork', 1794143410000, 1794143420000,
+  '{"role":"assistant","modelID":"claude-sonnet-4.5","providerID":"github-copilot","time":{"created":1794143410000,"completed":1794143420000},"cost":0,"tokens":{"input":250,"output":6,"reasoning":1,"cache":{"read":0,"write":0}}}');
+
 -- The 2.0 import of ses_old: same ids, reasoning now apart from output (same total).
 INSERT INTO session_v2 VALUES ('ses_old', 'prj_1', NULL, NULL, '/home/dev/api', 'VEYRA-CANARY', '1.3.5', 1794142800000, 1794142800000);
 INSERT INTO session_message VALUES ('msg_old', 'ses_old', 'assistant', 2,

@@ -12,7 +12,7 @@ use super::OpenCode;
 
 fn parse(rows: &[&str]) -> ParsedRecords {
     let data = rows.join("\n") + "\n";
-    OpenCode::new().parse(
+    OpenCode::new(&DiscoveryEnv::default()).parse(
         &FileContext {
             root: Path::new("/data/opencode"),
             relative: Path::new("opencode.db"),
@@ -34,7 +34,7 @@ const TOOL_FAILED: &str =
 
 #[test]
 fn reads_only_the_database_through_a_snapshot() {
-    let opencode = OpenCode::new();
+    let opencode = OpenCode::new(&DiscoveryEnv::default());
     for accepted in ["opencode.db", "opencode-beta.db"] {
         assert!(opencode.is_source_file(Path::new(accepted)), "{accepted}");
     }
@@ -55,7 +55,7 @@ fn reads_only_the_database_through_a_snapshot() {
 
 #[test]
 fn finds_the_data_directory_on_every_system() {
-    let opencode = OpenCode::new();
+    let opencode = OpenCode::new(&DiscoveryEnv::default());
     let mut env = DiscoveryEnv {
         home: Some(PathBuf::from("/home/dev")),
         ..DiscoveryEnv::default()
@@ -84,6 +84,25 @@ fn finds_the_data_directory_on_every_system() {
 }
 
 #[test]
+fn reads_the_database_under_the_name_the_user_gave_it() {
+    let named = |database: &str| {
+        let mut env = DiscoveryEnv::default();
+        env.location_overrides
+            .insert("OPENCODE_DB".to_owned(), PathBuf::from(database));
+        OpenCode::new(&env)
+    };
+    // OpenCode takes a path, or a file name in its data directory.
+    for database in ["/oc/work.sqlite", "work.sqlite"] {
+        let opencode = named(database);
+        assert!(opencode.is_source_file(Path::new("work.sqlite")));
+        assert!(!opencode.is_source_file(Path::new("backup/work.sqlite")));
+        assert!(!opencode.is_source_file(Path::new("other.sqlite")));
+    }
+    // The database OpenCode merges into its own is not read under any setting.
+    assert!(!named("opencode-next.db").is_source_file(Path::new("opencode-next.db")));
+}
+
+#[test]
 fn an_imported_message_counts_once_with_reasoning_inside_output_either_way() {
     // 1.3.5 counted reasoning within output (60); the 2.0 copy apart from it (40 + 20).
     let parsed = parse(&[OLD_V1, OLD_V2, TOOL_OK]);
@@ -103,7 +122,7 @@ fn an_imported_message_counts_once_with_reasoning_inside_output_either_way() {
     assert_eq!(
         parsed.tool_outcomes,
         [ToolOutcome {
-            tool_call_id: "call_a".into(),
+            tool_call_id: "opencode:msg_old:call_a".into(),
             is_error: false
         }]
     );
@@ -131,6 +150,25 @@ fn subagent_sessions_link_to_their_parent() {
     );
     assert_eq!(usage.tool_calls[0].name, "grep");
     assert!(parsed.tool_outcomes[0].is_error);
+}
+
+#[test]
+fn calls_with_the_same_id_in_two_sessions_stay_apart() {
+    // Kimi models number the calls of every session from zero.
+    let call = |tool: &str| tool.replace("call_a", "functions.bash:0");
+    let failed = TOOL_FAILED
+        .replace("call_c", "functions.bash:0")
+        .replace("grep", "bash");
+    let parsed = parse(&[OLD_V2, SUBAGENT, &call(TOOL_OK), &failed]);
+    for (usage, outcome) in parsed.usage.iter().zip(&parsed.tool_outcomes) {
+        assert_eq!(usage.tool_calls.len(), 1);
+        assert_eq!(usage.tool_calls[0].id, outcome.tool_call_id);
+    }
+    let [ok, failed] = parsed.tool_outcomes.as_slice() else {
+        panic!("{:?}", parsed.tool_outcomes)
+    };
+    assert_ne!(ok.tool_call_id, failed.tool_call_id);
+    assert_eq!((ok.is_error, failed.is_error), (false, true));
 }
 
 #[test]
