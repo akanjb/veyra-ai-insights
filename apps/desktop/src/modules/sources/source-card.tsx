@@ -12,8 +12,8 @@ import { issueLabel } from "./issues";
 function Heading({ source }: { source: SourceSummary }) {
   const state = health(source);
   return (
-    <div className="min-w-0 flex-1">
-      <div className="flex items-center gap-2">
+    <div className="min-w-0 grow basis-64">
+      <div className="flex flex-wrap items-center gap-x-2">
         <h2 className="text-md font-semibold">{source.displayName}</h2>
         <span className="inline-flex items-center gap-1.5 text-xs text-muted">
           <HealthDot tone={state.tone} />

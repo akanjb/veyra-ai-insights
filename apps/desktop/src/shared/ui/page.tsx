@@ -6,11 +6,11 @@ import { tileWidth } from "./metrics";
 import { Skeleton, cn } from "./primitives";
 
 /**
- * The KPI strip: one row on large screens for any number of tiles, the first of which is
- * the hero and twice as wide.
+ * The KPI strip: one row on large screens for as many tiles as fit with their labels in
+ * full, the first of which is the hero and twice as wide.
  */
 export function KpiGrid({ children }: { children: ReactNode }) {
-  return <div className="flex flex-wrap gap-3 xl:flex-nowrap">{children}</div>;
+  return <div className="flex flex-wrap gap-3">{children}</div>;
 }
 
 /** Placeholders shaped like a page: a KPI strip of `tiles` and a primary chart. */

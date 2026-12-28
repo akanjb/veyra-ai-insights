@@ -1,9 +1,18 @@
 /** The activity calendar and hours-of-week cards, shared by the Overview and Activity. */
 import type { AccuracyClass, CalendarDay, HourCell } from "@veyra/contracts";
+import type { ReactNode } from "react";
 
 import { CalendarHeatmap, DataTable, HourHeatmap, HourTable } from "../charts";
 import { fmt } from "../format";
 import { ChartCard } from "../ui";
+
+/**
+ * The two cards side by side on large screens. The calendar gets the larger part, enough to
+ * show all weeks of the year in the smallest window that puts the cards next to each other.
+ */
+export function TimeCardGrid({ children }: { children: ReactNode }) {
+  return <div className="grid gap-4 xl:grid-cols-[minmax(0,8fr)_minmax(0,5fr)]">{children}</div>;
+}
 
 export function CalendarCard({
   calendar,

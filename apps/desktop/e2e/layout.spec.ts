@@ -67,6 +67,40 @@ for (const path of ["/", "/activity"]) {
   });
 }
 
+/** How much of an element's content is wider than the element. */
+const wider = (element: Element) => element.scrollWidth - element.clientWidth;
+
+test("the window as it opens shows the whole year", async ({ page }) => {
+  // The size of tauri.conf.json, also the smallest one that puts the cards side by side.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  for (const path of ["/", "/activity"]) {
+    await open(page, path);
+    const year = page.getByRole("group", { name: "Tokens per day over the last year" });
+    expect(await year.evaluate(wider), path).toBe(0);
+  }
+});
+
+test("tiles and source cards show their text in full, however narrow", async ({ page }) => {
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, "/");
+    const label = page.locator("main").getByText("Cost (API-equivalent)", { exact: true }).first();
+    expect(await label.evaluate(wider), `cost tile at ${String(width)}`).toBe(0);
+  }
+  // The longest amount before it is shortened to thousands, larger than the sample data has.
+  const amount = page.locator("main [data-numeric]").first();
+  await amount.evaluate((element) => (element.textContent = "≈-$9,999.99"));
+  expect(await page.locator("main").evaluate(wider), "largest tile").toBe(0);
+  expect(await amount.locator("..").evaluate(wider), "amount in the largest tile").toBe(0);
+
+  await open(page, "/sources");
+  const rescan = page.getByRole("button", { name: "Rescan" }).first();
+  const heading = page.getByRole("heading", { name: "Claude Code", exact: true }).locator("..");
+  expect(await heading.evaluate(wider), "name and state of a source").toBe(0);
+  const [above, below] = [await heading.boundingBox(), await rescan.boundingBox()];
+  expect(below?.y).toBeGreaterThanOrEqual((above?.y ?? 0) + (above?.height ?? 0));
+});
+
 test("a treemap box shows and selects the project it is drawn for", async ({ page }) => {
   await open(page, "/");
   const card = page.getByRole("region", { name: "Projects", exact: true });

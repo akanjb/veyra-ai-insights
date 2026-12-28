@@ -1,7 +1,7 @@
 import { useCommand } from "@/shared/api";
 import { toggleValue, useFilters, withDay } from "@/shared/filters";
 import { KpiStrip, ModelMixCard, TrendCard, hasUsage } from "@/shared/summary";
-import { CalendarCard, HoursCard } from "@/shared/time-cards";
+import { CalendarCard, HoursCard, TimeCardGrid } from "@/shared/time-cards";
 import { CardGrid, ErrorState, NoUsageCard, PageBody, PageSkeleton } from "@/shared/ui";
 
 import { HighlightsCard } from "./highlights-card";
@@ -50,14 +50,14 @@ export function OverviewPage() {
       ) : (
         <NoUsageCard />
       )}
-      <CardGrid>
+      <TimeCardGrid>
         <CalendarCard
           calendar={data.calendar}
           accuracy={data.composition.weakest}
           onSelectDate={selectDay}
         />
         <HoursCard hours={data.hours} accuracy={data.composition.weakest} />
-      </CardGrid>
+      </TimeCardGrid>
     </PageBody>
   );
 }
