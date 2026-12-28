@@ -1,11 +1,10 @@
-import { useMemo } from "react";
-
 import { MISSING, fmt } from "../format";
 import { dateAxis, labelledGrid, valueAxis } from "./axes";
 import { Chart, baseOption, legendStyle, tooltipStyle, type ChartOption } from "./chart";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
 import { tooltipContent, type TooltipLine } from "./tooltip";
+import { useChartOption } from "./use-chart-option";
 
 export interface TrendSeries {
   name: string;
@@ -132,10 +131,7 @@ export function StackedTrend({
   onSelectDate?: (date: string) => void;
 }) {
   const theme = useChartTheme();
-  const option = useMemo(
-    () => trendOption(theme, dates, series, format, overlay, overlayAxis),
-    [theme, dates, series, format, overlay, overlayAxis],
-  );
+  const option = useChartOption(trendOption, theme, dates, series, format, overlay, overlayAxis);
   return (
     <Chart
       option={option}

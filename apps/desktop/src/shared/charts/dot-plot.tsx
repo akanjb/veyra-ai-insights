@@ -1,11 +1,10 @@
-import { useMemo } from "react";
-
 import { labelledGrid, nameAxis } from "./axes";
 import { Chart, baseOption, tooltipStyle, type ChartOption } from "./chart";
 import type { RankItem, ValueFormat } from "./ranking";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
 import { tooltipContent } from "./tooltip";
+import { useChartOption } from "./use-chart-option";
 
 function dotOption(
   theme: ChartTheme,
@@ -59,7 +58,7 @@ export function DotPlot({
   label: string;
 }) {
   const theme = useChartTheme();
-  const option = useMemo(() => dotOption(theme, items, format), [theme, items, format]);
+  const option = useChartOption(dotOption, theme, items, format);
   return <Chart option={option} label={label} height={Math.max(120, items.length * 28 + 32)} />;
 }
 

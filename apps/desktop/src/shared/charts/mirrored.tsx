@@ -2,14 +2,13 @@
  * Two opposing quantities over local days: one drawn above the axis, the other below
  * it, so their balance reads at a glance. Axis labels and tooltips show magnitudes.
  */
-import { useMemo } from "react";
-
 import { fmt } from "../format";
 import { dateAxis, labelledGrid, valueAxis } from "./axes";
 import { Chart, baseOption, legendStyle, tooltipStyle, type ChartOption } from "./chart";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
 import { tooltipContent } from "./tooltip";
+import { useChartOption } from "./use-chart-option";
 
 export interface MirroredSeries {
   name: string;
@@ -78,10 +77,7 @@ export function MirroredTrend({
   label: string;
 }) {
   const theme = useChartTheme();
-  const option = useMemo(
-    () => mirroredOption(theme, dates, above, below, format),
-    [theme, dates, above, below, format],
-  );
+  const option = useChartOption(mirroredOption, theme, dates, above, below, format);
   return <Chart option={option} label={label} height={260} />;
 }
 

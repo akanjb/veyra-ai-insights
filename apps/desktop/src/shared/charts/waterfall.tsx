@@ -1,10 +1,9 @@
-import { useMemo } from "react";
-
 import { labelledGrid, nameAxis, valueAxis } from "./axes";
 import { Chart, baseOption, tooltipStyle, type ChartOption } from "./chart";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
 import { tooltipContent } from "./tooltip";
+import { useChartOption } from "./use-chart-option";
 
 /** One bar of a waterfall: a total, or a change from the bar before. */
 export interface WaterfallBar {
@@ -97,10 +96,7 @@ export function WaterfallChart({
   label: string;
 }) {
   const theme = useChartTheme();
-  const option = useMemo(
-    () => waterfallOption(theme, bars, format, signed),
-    [theme, bars, format, signed],
-  );
+  const option = useChartOption(waterfallOption, theme, bars, format, signed);
   return <Chart option={option} label={label} height={Math.max(140, bars.length * 30 + 32)} />;
 }
 

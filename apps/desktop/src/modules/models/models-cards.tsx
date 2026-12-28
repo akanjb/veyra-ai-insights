@@ -131,7 +131,7 @@ export function CompareCard({ rows }: { rows: readonly ModelRow[] }) {
             <h3 className="text-xs font-medium text-muted">{measure.title}</h3>
             <Ranking
               items={comparedItems(rows, measure.pick, theme)}
-              format={(v) => format[measure.kind](v)}
+              format={format[measure.kind]}
               label={`${measure.title} of the compared models`}
               barLabel="value"
             />
