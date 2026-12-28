@@ -110,6 +110,44 @@ fn resolves_the_names_gateways_use() {
 }
 
 #[test]
+fn resolves_the_names_cloud_platforms_and_dated_snapshots_use() {
+    let registry = registry();
+    let resolve = |s: &str| registry.resolve_model(s).map(|m| m.id.to_string());
+    for (reported, model) in [
+        // Amazon Bedrock, with and without a region, a date and a revision.
+        ("anthropic.claude-opus-5-6", "claude-opus-5-6"),
+        ("global.anthropic.claude-opus-5-6", "claude-opus-5-6"),
+        ("anthropic.claude-opus-4-6-v1", "claude-opus-4-6"),
+        (
+            "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+            "claude-sonnet-4-5",
+        ),
+        (
+            "arn:aws:bedrock:us-east-1:000000000000:inference-profile/eu.anthropic.claude-sonnet-4-6",
+            "claude-sonnet-4-6",
+        ),
+        // Google Vertex AI.
+        ("claude-sonnet-4-5@20250929", "claude-sonnet-4-5"),
+        // Snapshots that are not listed one by one.
+        ("gpt-5.5-2026-04-23", "gpt-5.5"),
+        ("claude-opus-4-8-20260401", "claude-opus-4-8"),
+        // Its price was not that of later snapshots.
+        ("gpt-4o-2024-05-13", "gpt-4o-2024-05-13"),
+    ] {
+        assert_eq!(resolve(reported).as_deref(), Some(model), "{reported}");
+    }
+    for unknown in [
+        "us.anthropic.claude-next-1-v1:0",
+        "gpt-5.5-2026-04",
+        "gpt-5.5-turbo",
+        "-20250929",
+        "é-20250929",
+    ] {
+        assert_eq!(resolve(unknown), None, "{unknown}");
+    }
+}
+
+#[test]
 fn anthropic_prices_match_the_published_table() {
     // Sonnet 5.5: $2 input; $0.10 cache hit; $2.50 5-minute write; $4 1-hour write.
     let tokens = TokenCounts {
@@ -232,6 +270,40 @@ fn haiku_5_5_switches_tier_above_100k_prompt_tokens() {
     // 100 000 × $0.10/M = $0.01; 100 001 × $0.50/M = $0.0500005
     assert_eq!(at(100_000).breakdown.input, usd(0.01));
     assert_eq!(at(100_001).breakdown.input, NanoUsd(50_000_500));
+}
+
+#[test]
+fn long_prompts_of_claude_4_models_cost_more_until_their_long_context_was_standard() {
+    // The prompt counts all of its parts: 150K read from the cache and 100K new.
+    let cost = |model, date, uncached| {
+        let tokens = TokenCounts {
+            input_uncached: Some(uncached),
+            cache_read: Some(150_000),
+            output_total: Some(10_000),
+            ..TokenCounts::default()
+        };
+        let cost = price(model, date, tokens, ServiceTier::Standard);
+        let parts = cost.breakdown;
+        (parts.input, parts.cache_read, parts.output)
+    };
+    let sonnet = (usd(0.3), usd(0.045), usd(0.15));
+    let sonnet_long = (usd(0.6), usd(0.09), usd(0.225));
+    let opus = (usd(0.5), usd(0.075), usd(0.25));
+    let opus_long = (usd(1.0), usd(0.15), usd(0.375));
+    for (model, date, expected) in [
+        ("claude-sonnet-4", "2025-11-01", sonnet_long),
+        ("claude-sonnet-4-5", "2026-04-29", sonnet_long),
+        ("claude-sonnet-4-6", "2026-03-12", sonnet_long),
+        ("claude-sonnet-4-6", "2026-03-13", sonnet),
+        ("claude-opus-4-6", "2026-03-12", opus_long),
+        ("claude-opus-4-6", "2026-03-13", opus),
+        ("claude-opus-4-7", "2026-03-12", opus),
+    ] {
+        assert_eq!(cost(model, date, 100_000), expected, "{model} on {date}");
+    }
+    // At the threshold itself, the standard price applies.
+    let (at_threshold, _, _) = cost("claude-sonnet-4-5", "2025-11-01", 50_000);
+    assert_eq!(at_threshold, usd(0.15));
 }
 
 #[test]

@@ -275,6 +275,13 @@ id = "gpt-4o"
 provider = "openai"
 name = "GPT-4o"
 
+# The first snapshot cost more than the later ones, so it must not count as `gpt-4o`. It
+# has no price here and is reported as unpriced.
+[[model]]
+id = "gpt-4o-2024-05-13"
+provider = "openai"
+name = "GPT-4o (2024-05-13)"
+
 [[model]]
 id = "gpt-4o-mini"
 provider = "openai"

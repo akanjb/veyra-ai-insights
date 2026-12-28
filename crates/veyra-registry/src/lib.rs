@@ -132,7 +132,12 @@ impl Registry {
             let unprefixed = exact
                 .rsplit_once('/')
                 .map_or(exact.as_str(), |(_, name)| name);
-            lookup(unprefixed).or_else(|| lookup(&unprefixed.replace('.', "-")))
+            lookup(unprefixed)
+                .or_else(|| lookup(&unprefixed.replace('.', "-")))
+                .or_else(|| {
+                    let name = platform_model_name(unprefixed);
+                    lookup(&name).or_else(|| lookup(without_date(&name)?))
+                })
         })
     }
 
@@ -141,6 +146,42 @@ impl Registry {
     pub fn model(&self, id: &ModelId) -> Option<&Model> {
         self.models.iter().find(|model| &model.id == id)
     }
+}
+
+/// The vendor's own name of a Claude model as a cloud platform spells it:
+/// `us.anthropic.claude-sonnet-4-5-20250929-v1:0` (Amazon Bedrock, whose first part is the
+/// region) or `claude-sonnet-4-5@20250929` (Google Vertex AI). Other names stay the same.
+fn platform_model_name(name: &str) -> String {
+    let name = name.rsplit_once("anthropic.").map_or(name, |(_, model)| {
+        // The revision Bedrock adds: `-v1` or `-v1:0`.
+        match model.rsplit_once("-v") {
+            Some((base, revision)) if is_revision(revision) => base,
+            _ => model,
+        }
+    });
+    name.replace('@', "-")
+}
+
+fn is_revision(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_ascii_digit())
+        && text.chars().all(|c| c.is_ascii_digit() || c == ':')
+}
+
+/// A dated snapshot's model without its date (`-20250929` or `-2026-04-23`), `None` when the
+/// name does not end in one. A snapshot with a price of its own is a model of its own in the
+/// registry, which matches before this.
+fn without_date(name: &str) -> Option<&str> {
+    ["-dddddddd", "-dddd-dd-dd"].into_iter().find_map(|shape| {
+        let (model, date) = name.split_at_checked(name.len().checked_sub(shape.len())?)?;
+        let matches = date.chars().zip(shape.chars()).all(|(c, expected)| {
+            if expected == 'd' {
+                c.is_ascii_digit()
+            } else {
+                c == expected
+            }
+        });
+        matches.then_some(model)
+    })
 }
 
 #[cfg(test)]
