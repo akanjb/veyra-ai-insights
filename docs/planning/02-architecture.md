@@ -66,7 +66,7 @@ Versions were verified on 2026-11-08 (npm registry, crates.io API, GitHub API). 
 
 | Layer | Choice | Version | Licence | Why | Rejected alternatives |
 |---|---|---|---|---|---|
-| Desktop shell | **Tauri 2** | 2.12.5 (CLI 2.12.4) | Apache-2.0/MIT | System webview → small installers and low RAM. Capability-based IPC permissions. Signed updater. Mature (about 112k stars) | Electron 45 (heavier, ships Chromium); Wails v3 (Go backend); Electrobun (young); Neutralino (weak security/updater); Tauri 3 (alpha) |
+| Desktop shell | **Tauri 2** | 2.13.1 (CLI 2.13.1) | Apache-2.0/MIT | System webview → small installers and low RAM. Capability-based IPC permissions. Signed updater. Mature (about 112k stars) | Electron 45 (heavier, ships Chromium); Wails v3 (Go backend); Electrobun (young); Neutralino (weak security/updater); Tauri 3 (alpha) |
 | Native core | **Rust** stable (pin via `rust-toolchain.toml`, edition 2024) | current stable at M0 | — | Memory safety, low footprint, excellent SQLite/fs crates, `#![forbid(unsafe_code)]` in our crates | — |
 | Database | **SQLite** via **rusqlite** (`bundled`) | 0.41.1 | MIT | Embedded, zero-ops, WAL, mature. Synchronous API suits a single-user app | sqlx (async-first, compile-time DB checks), diesel (four SQLite advisories in 2026), SeaORM (needless abstraction), DuckDB (held back as an optional analysis engine; large binary) |
 | Migrations | **rusqlite_migration** | 2.6.0 | Apache-2.0 | Lightweight, uses `user_version` | refinery 0.10 (fine; more machinery) |

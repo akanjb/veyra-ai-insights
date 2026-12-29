@@ -44,7 +44,7 @@ The threat model (architecture §11) allows writes only through the native save 
 
    | Crate | Version (published) | Licence | Why |
    |---|---|---|---|
-   | `tauri-plugin-dialog` | 2.8.4 (2026-10-28) | Apache-2.0 OR MIT | The native save dialog. Maintained by the Tauri team in `tauri-apps/plugins-workspace`; no open advisories. |
+   | `tauri-plugin-dialog` | 2.8.4 (2026-10-28) | Apache-2.0 OR MIT | The native save dialog. Maintained by the Tauri team in `tauri-apps/plugins-workspace`; no open advisories. Now 2.9.0 (2026-11-30), the release for Tauri 2.13, with `rfd` 0.18.0 and `tauri-plugin-fs` 2.8.0. |
    | `rfd`, `tauri-plugin-fs`, `tauri-plugin` | 0.17.2, 2.7.1, 2.7.2 | MIT; Apache-2.0 OR MIT | Its dependencies; the only new crates in the lockfile. |
    | `sha2` 0.10.9, `getrandom` 0.3.4 | already in the lockfile through Tauri | MIT OR Apache-2.0 | Hashing and the salt; now direct dependencies of `veyra-app`. |
    | `rust_xlsxwriter` | 0.102.0 (2026-10-29), default features off | MIT OR Apache-2.0 | XLSX writing. One maintainer with a long record (the author of the Python and C XlsxWriter libraries); frequent releases; no advisories. |
