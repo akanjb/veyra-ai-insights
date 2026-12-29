@@ -23,7 +23,7 @@ export { Timeline, type TimelinePoint } from "./timeline";
 export { StackedTrend, TrendTable, type OverlayAxis, type TrendSeries } from "./trend";
 export { LineTable, LineTrend, type LineSeries, type Threshold } from "./lines";
 export { WaterfallChart, WaterfallTable, waterfallRanges, type WaterfallBar } from "./waterfall";
-export { ShareBars, ShareTable, rowShares, type SharePart, type ShareRow } from "./share-bars";
+export { ShareBars, ShareTable, type SharePart, type ShareRow } from "./share-bars";
 export { DotPlot, DotTable } from "./dot-plot";
 export { BandTable, BandTrend, type BandPoint } from "./band";
 export {

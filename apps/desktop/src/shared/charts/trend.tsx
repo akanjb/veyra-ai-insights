@@ -25,17 +25,23 @@ export type OverlayAxis = "shared" | "own";
 interface AxisParam {
   axisValue?: string;
   color?: string;
-  seriesId?: string;
+  dataIndex?: number;
   seriesName?: string;
   value?: number | null;
 }
 
-function tooltip(params: unknown, format: (v: number) => string): HTMLElement | string {
+/** The total of each day's stack, from the core; a day whose total is unknown shows none. */
+export type TrendTotals = readonly (number | null)[];
+
+function tooltip(
+  params: unknown,
+  format: (v: number) => string,
+  totals: TrendTotals | undefined,
+): HTMLElement | string {
   const list = (Array.isArray(params) ? params : [params]) as AxisParam[];
   const first = list[0];
   if (first === undefined) return "";
-  const stacked = list.filter((p) => p.seriesId !== OVERLAY);
-  const total = stacked.reduce((sum, p) => sum + (p.value ?? 0), 0);
+  const total = totals?.[first.dataIndex ?? -1] ?? null;
   const lines: TooltipLine[] = list
     .filter((p) => (p.value ?? 0) > 0)
     .map((p) => ({
@@ -43,7 +49,7 @@ function tooltip(params: unknown, format: (v: number) => string): HTMLElement | 
       value: format(p.value ?? 0),
       ...(p.color === undefined ? {} : { color: p.color }),
     }));
-  if (stacked.length > 1) lines.push({ label: "Total", value: format(total) });
+  if (total !== null) lines.push({ label: "Total", value: format(total) });
   return tooltipContent(fmt.day(first.axisValue ?? ""), lines);
 }
 
@@ -105,6 +111,7 @@ export function trendOption(
   overlay: TrendSeries | undefined,
   overlayAxis: OverlayAxis,
   average: number | null,
+  totals: TrendTotals | undefined,
 ): ChartOption {
   const area = dates.length > 31;
   const named = series.length + (overlay === undefined ? 0 : 1);
@@ -123,7 +130,7 @@ export function trendOption(
     tooltip: {
       ...tooltipStyle(theme),
       trigger: "axis",
-      formatter: (p: unknown) => tooltip(p, format),
+      formatter: (p: unknown) => tooltip(p, format, series.length > 1 ? totals : undefined),
     },
     series: [
       ...series.map((s) => stackedSeries(s, area)),
@@ -146,6 +153,7 @@ export function StackedTrend({
   overlay,
   overlayAxis = "shared",
   average = null,
+  totals,
   onSelectDate,
 }: {
   dates: readonly string[];
@@ -155,6 +163,7 @@ export function StackedTrend({
   overlay?: TrendSeries | undefined;
   overlayAxis?: OverlayAxis;
   average?: number | null;
+  totals?: TrendTotals;
   onSelectDate?: (date: string) => void;
 }) {
   const theme = useChartTheme();
@@ -167,6 +176,7 @@ export function StackedTrend({
     overlay,
     overlayAxis,
     average,
+    totals,
   );
   return (
     <Chart
@@ -188,17 +198,19 @@ function dayRows(
   dates: readonly string[],
   series: readonly TrendSeries[],
   overlay: TrendSeries | undefined,
+  totals: TrendTotals | undefined,
 ) {
   return dates.map((date, i) => ({
     date,
     values: series.map((s) => s.values[i] ?? 0),
     overlay: overlay?.values[i] ?? null,
+    total: totals?.[i] ?? null,
   }));
 }
 
 /**
  * The table twin of {@link StackedTrend}: one row per day, one column per series, the
- * total of the stack, then the overlay.
+ * total of the stack where the core gives one, then the overlay.
  */
 export function TrendTable({
   dates,
@@ -206,6 +218,7 @@ export function TrendTable({
   format,
   caption,
   overlay,
+  totals,
   onSelectDate,
 }: {
   dates: readonly string[];
@@ -213,13 +226,14 @@ export function TrendTable({
   format: (v: number) => string;
   caption: string;
   overlay?: TrendSeries | undefined;
+  totals?: TrendTotals;
   onSelectDate?: (date: string) => void;
 }) {
   type Row = ReturnType<typeof dayRows>[number];
   return (
     <DataTable
       caption={caption}
-      rows={dayRows(dates, series, overlay).reverse()}
+      rows={dayRows(dates, series, overlay, totals).reverse()}
       rowKey={(r) => r.date}
       onRowClick={
         onSelectDate === undefined
@@ -235,12 +249,12 @@ export function TrendTable({
           numeric: true,
           cell: (r: Row) => format(r.values[i] ?? 0),
         })),
-        ...(series.length > 1
+        ...(totals !== undefined && series.length > 1
           ? [
               {
                 header: "Total",
                 numeric: true,
-                cell: (r: Row) => format(r.values.reduce((a, b) => a + b, 0)),
+                cell: (r: Row) => (r.total === null ? MISSING : format(r.total)),
               },
             ]
           : []),

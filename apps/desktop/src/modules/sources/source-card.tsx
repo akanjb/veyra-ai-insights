@@ -85,7 +85,7 @@ function Figures({ source }: { source: SourceSummary }) {
 
 /** Scan failure and the problems found recently, counted per kind (never content). */
 function Problems({ source }: { source: SourceSummary }) {
-  const total = source.recentIssues.reduce((n, i) => n + i.occurrences, 0);
+  const total = source.recentProblems;
   return (
     <>
       {source.lastError === null ? null : (

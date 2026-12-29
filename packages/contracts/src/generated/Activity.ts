@@ -3,8 +3,10 @@ import type { ActivityDay } from "./ActivityDay";
 import type { ActivityKpis } from "./ActivityKpis";
 import type { CalendarDay } from "./CalendarDay";
 import type { HourCell } from "./HourCell";
+import type { HourPeak } from "./HourPeak";
 import type { LengthBin } from "./LengthBin";
 import type { LongSession } from "./LongSession";
+import type { WeekdayPeak } from "./WeekdayPeak";
 
 /**
  * Everything the Activity page shows for a scope. Times are milliseconds.
@@ -18,6 +20,14 @@ calendar: Array<CalendarDay>,
  * 7 × 24 cells in the scope's time zone.
  */
 hours: Array<HourCell>, 
+/**
+ * The hours of the day with the most tokens over every weekday, largest first.
+ */
+peakHours: Array<HourPeak>, 
+/**
+ * The weekdays with the most tokens over every hour, largest first.
+ */
+busiestWeekdays: Array<WeekdayPeak>, 
 /**
  * One point per local day of the period.
  */

@@ -4,4 +4,8 @@
  * Requests whose size falls in `[lower, upper)` tokens; `upper` is `null` for the last,
  * open-ended bin.
  */
-export type SizeBinCount = { lower: number, upper: number | null, requests: number, };
+export type SizeBinCount = { lower: number, upper: number | null, requests: number, 
+/**
+ * Its share of all requests.
+ */
+share: number, };

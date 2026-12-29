@@ -161,7 +161,7 @@ export function breakdownItems(breakdown: CostBreakdown, theme: ChartTheme): Ran
 
 /** Whether any of the cost is for web searches; few people have any. */
 function hasSearches(cost: Cost): boolean {
-  return cost.composition.some((m) => m.webSearchNanoUsd > 0);
+  return cost.composition.some((m) => m.webSearch.nanoUsd > 0);
 }
 
 /**
@@ -182,16 +182,20 @@ export function compositionParts(cost: Cost, theme: ChartTheme): SharePart[] {
 /** One row per group: its cost by token kind, aligned with {@link compositionParts}. */
 export function compositionRows(cost: Cost): ShareRow[] {
   const searches = hasSearches(cost);
-  return cost.composition.map((m) => ({
-    label: m.label,
-    amounts: [
-      m.inputNanoUsd,
-      m.cacheReadNanoUsd,
-      m.cacheWriteNanoUsd,
-      m.outputNanoUsd,
-      ...(searches ? [m.webSearchNanoUsd] : []),
-    ],
-  }));
+  return cost.composition.map((m) => {
+    const parts = [
+      m.input,
+      m.cacheRead,
+      m.cacheWrite,
+      m.output,
+      ...(searches ? [m.webSearch] : []),
+    ];
+    return {
+      label: m.label,
+      amounts: parts.map((p) => p.nanoUsd),
+      shares: parts.map((p) => p.share),
+    };
+  });
 }
 
 /** Effective rates as dots, in the core's order (highest first), in model colours. */

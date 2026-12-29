@@ -125,10 +125,10 @@ function daily(selected: readonly Flat[], scope: Scope): DailyPoint[] {
     (f) => localDay(f.event.at, scope.timeZone),
     () => ({ label: "", provider: null }),
   );
-  return daysOf(scope.start, scope.end).map((date) => ({
-    date,
-    values: [measuresOf(byDay.get(date)?.events ?? [])],
-  }));
+  return daysOf(scope.start, scope.end).map((date) => {
+    const total = measuresOf(byDay.get(date)?.events ?? []);
+    return { date, values: [total], total };
+  });
 }
 
 /** The period's usage per day. The sample periods hold no days still to come. */

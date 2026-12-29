@@ -28,9 +28,7 @@ export function UsagePage() {
   const data = usage.data;
   const { state, setState } = filters;
   const filter = BREAKDOWN[dimension].filter;
-  const daily = data.composition.map(
-    (d) => d.inputUncached + d.cacheRead + d.cacheWrite + d.output,
-  );
+  const daily = data.composition.map((d) => d.total);
   return (
     <PageBody refreshing={usage.isPlaceholderData}>
       <UsageKpiStrip usage={data} trend={daily} />

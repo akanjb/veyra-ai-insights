@@ -9,7 +9,7 @@ const MAX_HIGHLIGHTS: usize = 5;
 
 /// The day with the most tokens; the earliest on a tie. `None` without tokens.
 fn busiest_day(daily: &[DailyPoint]) -> Option<Highlight> {
-    let tokens = |p: &DailyPoint| p.values.iter().map(|m| m.tokens).sum::<u64>();
+    let tokens = |p: &DailyPoint| p.total.tokens;
     let (best, most) = daily.iter().map(|p| (p, tokens(p))).fold(
         None,
         |best: Option<(&DailyPoint, u64)>, (p, n)| match best {
@@ -86,13 +86,15 @@ mod tests {
     use crate::dto::{DailyPoint, Highlight, Kpi, Measures, RankRow};
 
     fn day(date: &str, tokens: u64) -> DailyPoint {
+        let total = Measures {
+            tokens,
+            cost_nano_usd: Some(0),
+            requests: 0,
+        };
         DailyPoint {
             date: date.to_owned(),
-            values: vec![Measures {
-                tokens,
-                cost_nano_usd: Some(0),
-                requests: 0,
-            }],
+            values: vec![total],
+            total,
         }
     }
 

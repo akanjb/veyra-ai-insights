@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { TEST_THEME as theme } from "../charts/test-theme";
-import { SAMPLE_OVERVIEW, m } from "../testing/sample-overview";
+import { SAMPLE_OVERVIEW } from "../testing/sample-overview";
 
 import { dailyTotals, hasUsage, modelItems, trendInput } from "./summary-model";
 
@@ -10,13 +10,12 @@ const overview = SAMPLE_OVERVIEW;
 describe("usage summary model", () => {
   it("detects usage", () => {
     expect(hasUsage(overview)).toBe(true);
-    expect(hasUsage({ ...overview, daily: [{ date: "2026-11-08", values: [m(0, 0, 0)] }] })).toBe(
-      false,
-    );
+    expect(hasUsage({ ...overview, daily: overview.daily.slice(1) })).toBe(false);
   });
 
   it("builds one trend series per application for the measure", () => {
-    const { dates, series } = trendInput(overview, "cost", theme);
+    const { dates, series, totals } = trendInput(overview, "cost", theme);
+    expect(totals).toEqual([50, 0]);
     expect(dates).toEqual(["2026-11-07", "2026-11-08"]);
     expect(series.map((s) => [s.name, s.values])).toEqual([
       ["Claude Code", [10, 0]],

@@ -23,6 +23,12 @@ fn the_page_counts_every_call_once() {
     let by_tool: u64 = page.tools.iter().map(|t| t.counts.calls).sum();
     let by_day: u64 = page.daily.iter().flat_map(|d| d.calls.iter()).sum();
     assert_eq!((by_kind, by_tool, by_day), (3, 3, 3));
+    assert_eq!(page.daily.iter().map(|d| d.total).sum::<u64>(), by_day);
+    assert!(
+        page.tools
+            .iter()
+            .all(|t| (t.share - 1.0 / 3.0).abs() < 1e-9)
+    );
     assert!(page.daily.iter().all(|d| d.calls.len() == page.kinds.len()));
     assert_eq!(
         page.kinds.iter().map(|k| k.kind).collect::<Vec<_>>(),
@@ -39,6 +45,7 @@ fn the_page_counts_every_call_once() {
     // One call failed; the failing list holds exactly the tools with failures.
     assert_eq!(page.failing.len(), 1);
     assert_eq!(page.failing[0].counts.failed, 1);
+    assert_eq!(page.failing[0].counts.failure_rate, Some(1.0));
 
     // Calls per request divides by the requests the Overview counts.
     let overview = api

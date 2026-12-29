@@ -7,4 +7,8 @@ export type ToolsDay = { date: string,
 /**
  * Aligned with [`Tools::kinds`].
  */
-calls: number[], };
+calls: number[], 
+/**
+ * The calls of every kind together.
+ */
+total: number, };

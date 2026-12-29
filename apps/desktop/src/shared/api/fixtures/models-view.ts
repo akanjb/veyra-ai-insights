@@ -104,6 +104,7 @@ export function models(flat: readonly Flat[], scope: Scope): Models {
       label: fixtureLabel(key).label,
       provider: byModel.get(key)?.events[0]?.provider ?? null,
       tokens: perDay(byModel.get(key)?.events ?? []),
+      total: (byModel.get(key)?.events ?? []).reduce((n, e) => n + tokensOf(e), 0),
     })),
     rateDefinition: "Fixture: cost per million output tokens.",
   };

@@ -3,12 +3,13 @@ import { describe, expect, it } from "vitest";
 
 import { TEST_THEME as theme } from "@/shared/charts/test-theme";
 
-import { failureRate, hasToolCalls, kindSeries, toolItems, toolLabel } from "./tools-model";
+import { hasToolCalls, kindSeries, toolItems, toolLabel } from "./tools-model";
 
 const counts = (calls: number, failed = 0, withOutcome = calls) => ({
   calls,
   failed,
   withOutcome,
+  failureRate: withOutcome === 0 ? null : failed / withOutcome,
 });
 
 const tools = {
@@ -17,8 +18,8 @@ const tools = {
     { kind: "mcp", counts: counts(1) },
   ],
   daily: [
-    { date: "2026-11-07", calls: [1, 0] },
-    { date: "2026-11-08", calls: [2, 1] },
+    { date: "2026-11-07", calls: [1, 0], total: 1 },
+    { date: "2026-11-08", calls: [2, 1], total: 3 },
   ],
   tools: [
     {
@@ -27,6 +28,7 @@ const tools = {
       mcpServer: null,
       kind: "shell",
       counts: counts(3, 1),
+      share: 0.75,
     },
     {
       name: "mcp__github__get_issue",
@@ -34,13 +36,15 @@ const tools = {
       mcpServer: "github",
       kind: "mcp",
       counts: counts(1),
+      share: 0.25,
     },
   ],
 } as unknown as Tools;
 
 describe("tools model", () => {
   it("stacks calls per kind and day", () => {
-    const { dates, series } = kindSeries(tools, theme);
+    const { dates, series, totals } = kindSeries(tools, theme);
+    expect(totals).toEqual([1, 3]);
     expect(dates).toEqual(["2026-11-07", "2026-11-08"]);
     expect(series.map((s) => s.name)).toEqual(["Shell", "MCP tools"]);
     expect(series[1]?.values).toEqual([0, 1]);
@@ -54,9 +58,7 @@ describe("tools model", () => {
     expect(tools.tools.map(toolLabel)).toEqual(["Bash", "get_issue (github)"]);
   });
 
-  it("gives no failure rate without known outcomes", () => {
-    expect(failureRate(counts(4, 1))).toBe(0.25);
-    expect(failureRate(counts(4, 0, 0))).toBeNull();
+  it("knows whether any tool was called", () => {
     expect(hasToolCalls(tools)).toBe(true);
     expect(hasToolCalls({ ...tools, kinds: [] })).toBe(false);
   });

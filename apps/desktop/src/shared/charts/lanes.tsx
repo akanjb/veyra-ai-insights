@@ -14,6 +14,8 @@ export interface Lane {
   label: string;
   /** One value per date. */
   values: readonly number[];
+  /** All of them together. */
+  total: number;
 }
 
 interface ValueParam {
@@ -105,7 +107,6 @@ export function LanesTable({
       days: active.length,
       first: dates[active[0] ?? -1],
       last: dates[active.at(-1) ?? -1],
-      total: lane.values.reduce((a, b) => a + b, 0),
     };
   });
   const day = (date: string | undefined) => (date === undefined ? MISSING : fmt.day(date));
@@ -119,7 +120,7 @@ export function LanesTable({
         { header: "Days used", numeric: true, cell: (r) => fmt.integer(r.days) },
         { header: "First", cell: (r) => day(r.first) },
         { header: "Last", cell: (r) => day(r.last) },
-        { header: "Total", numeric: true, cell: (r) => format(r.total) },
+        { header: "Total", numeric: true, cell: (r) => format(r.lane.total) },
       ]}
     />
   );

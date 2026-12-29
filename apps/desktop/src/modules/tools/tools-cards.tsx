@@ -11,7 +11,7 @@ import {
 import { fmt } from "@/shared/format";
 import { Card, ChartCard, EmptyState, KpiGrid, KpiTile } from "@/shared/ui";
 
-import { KIND_LABEL, failureRate, kindSeries, toolItems, toolLabel } from "./tools-model";
+import { KIND_LABEL, kindSeries, toolItems, toolLabel } from "./tools-model";
 
 const count = (v: number | null) => fmt.compact(v);
 const exactCount = (v: number | null) => fmt.integer(v);
@@ -56,7 +56,7 @@ export function KindsCard({
   onSelectDate: (date: string) => void;
 }) {
   const theme = useChartTheme();
-  const { dates, series } = kindSeries(tools, theme);
+  const { dates, series, totals } = kindSeries(tools, theme);
   return (
     <ChartCard
       title="Tool calls by kind"
@@ -65,6 +65,7 @@ export function KindsCard({
         <StackedTrend
           dates={dates}
           series={series}
+          totals={totals}
           format={count}
           label="Daily tool calls by kind"
           onSelectDate={onSelectDate}
@@ -74,6 +75,7 @@ export function KindsCard({
         <TrendTable
           dates={dates}
           series={series}
+          totals={totals}
           format={exactCount}
           caption="Daily tool calls by kind"
           onSelectDate={onSelectDate}
@@ -118,7 +120,7 @@ export function ServersCard({ tools }: { tools: Tools }) {
             {
               header: "Failure rate",
               numeric: true,
-              cell: (r) => fmt.percent(failureRate(r.counts)),
+              cell: (r) => fmt.percent(r.counts.failureRate),
             },
           ]}
         />
@@ -145,7 +147,7 @@ export function FailingCard({ tools }: { tools: Tools }) {
             {
               header: "Failure rate",
               numeric: true,
-              cell: (r) => fmt.percent(failureRate(r.counts)),
+              cell: (r) => fmt.percent(r.counts.failureRate),
             },
           ]}
         />

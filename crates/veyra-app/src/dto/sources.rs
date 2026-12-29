@@ -67,11 +67,14 @@ pub struct SourceSummary {
     /// When a file of this source was last read.
     #[ts(type = "number | null")]
     pub last_ingested_at: Option<i64>,
-    /// Requests stored from this source's application, all time.
+    /// Requests stored by this source's own reader, all time.
     #[ts(type = "number")]
     pub events: u64,
     /// Problems found in the last 7 days, per kind (never content).
     pub recent_issues: Vec<IssueCount>,
+    /// Those problems of every kind together.
+    #[ts(type = "number")]
+    pub recent_problems: u64,
     /// What this source can report.
     pub capabilities: Vec<Capability>,
 }

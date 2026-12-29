@@ -49,6 +49,7 @@ const usage: Usage = {
       cacheRead: 50,
       cacheWrite: 10,
       output: 20,
+      total: 85,
       reasoning: 8,
     },
     {
@@ -57,6 +58,7 @@ const usage: Usage = {
       cacheRead: 0,
       cacheWrite: 0,
       output: 0,
+      total: 0,
       reasoning: null,
     },
   ],
@@ -65,8 +67,8 @@ const usage: Usage = {
   perRequest: [{ date: "2026-11-07", count: 3, mean: 28.3, p50: 20, p90: 60 }],
   perSession: [],
   requestSizes: [
-    { lower: 1024, upper: 1218, requests: 2 },
-    { lower: 4294967296, upper: null, requests: 1 },
+    { lower: 1024, upper: 1218, requests: 2, share: 0.4 },
+    { lower: 4294967296, upper: null, requests: 1, share: 0.2 },
   ],
   requestDefinition: "",
   sessionDefinition: "",
@@ -80,7 +82,8 @@ describe("usage model", () => {
   });
 
   it("stacks the four token kinds and overlays reasoning only where reported", () => {
-    const { dates, series, overlay } = compositionInput(usage, theme);
+    const { dates, series, overlay, totals } = compositionInput(usage, theme);
+    expect(totals).toEqual([85, 0]);
     expect(dates).toEqual(["2026-11-07", "2026-11-08"]);
     expect(series.map((s) => s.values[0])).toEqual([5, 50, 10, 20]);
     expect(overlay?.values).toEqual([8, null]);
@@ -104,9 +107,9 @@ describe("usage model", () => {
 
   it("passes sizes through unchanged", () => {
     expect(bandPoints(usage.perRequest)[0]).toEqual(usage.perRequest[0]);
-    expect(histogramBins(usage).map((b) => [b.lower, b.upper, b.count])).toEqual([
-      [1024, 1218, 2],
-      [4294967296, null, 1],
+    expect(histogramBins(usage).map((b) => [b.lower, b.upper, b.count, b.share])).toEqual([
+      [1024, 1218, 2, 0.4],
+      [4294967296, null, 1, 0.2],
     ]);
   });
 });

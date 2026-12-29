@@ -189,11 +189,11 @@ fn usage_numbers_equal_the_metric_engine_and_add_up() {
     let tokens = k.tokens.value.unwrap() as u64;
 
     // The four token kinds add up to the total, day by day.
-    let mixed: u64 = usage
-        .composition
-        .iter()
-        .map(|d| d.input_uncached + d.cache_read + d.cache_write + d.output)
-        .sum();
+    for d in &usage.composition {
+        let kinds = d.input_uncached + d.cache_read + d.cache_write + d.output;
+        assert_eq!(kinds, d.total, "{}", d.date);
+    }
+    let mixed: u64 = usage.composition.iter().map(|d| d.total).sum();
     assert_eq!(mixed, tokens);
 
     // Every breakdown covers every token once, and its Pareto line ends at 100%.
@@ -210,6 +210,8 @@ fn usage_numbers_equal_the_metric_engine_and_add_up() {
     // Each request is in one size bin; each session counts once.
     let binned: u64 = usage.request_sizes.iter().map(|b| b.requests).sum();
     assert_eq!(binned, 4, "the fixtures hold four requests");
+    let shares: f64 = usage.request_sizes.iter().map(|b| b.share).sum();
+    assert!((shares - 1.0).abs() < 1e-9);
     let per_day: u64 = usage.per_request.iter().map(|p| p.count).sum();
     assert_eq!(per_day, 4);
     let sessions: u64 = usage.per_session.iter().map(|p| p.count).sum();
@@ -386,8 +388,30 @@ fn activity_days_add_up_to_the_period_and_match_the_overview() {
     let by_active: u64 = activity.session_lengths.iter().map(|b| b.by_active).sum();
     let by_wall: u64 = activity.session_lengths.iter().map(|b| b.by_wall).sum();
     assert_eq!((by_active, by_wall), (2, 2));
+    for bin in &activity.session_lengths {
+        let halves = |sessions: u64| f64::from(u32::try_from(sessions).unwrap()) / 2.0;
+        assert_eq!(bin.active_share, halves(bin.by_active));
+        assert_eq!(bin.wall_share, halves(bin.by_wall));
+    }
     assert_eq!(activity.calendar, overview.calendar);
     assert_eq!(activity.hours, overview.hours);
+
+    // All usage is on one day, a Sunday; the hours are ranked over that day.
+    let tokens: u64 = activity.hours.iter().map(|cell| cell.tokens).sum();
+    let [weekday] = activity.busiest_weekdays.as_slice() else {
+        panic!("one weekday has usage: {:?}", activity.busiest_weekdays);
+    };
+    assert_eq!((weekday.weekday, weekday.tokens), (6, tokens));
+    assert_eq!(weekday.share, 1.0);
+    let peak = activity.hours.iter().max_by_key(|c| c.tokens).unwrap();
+    let first = activity.peak_hours[0];
+    assert_eq!((first.hour, first.tokens), (peak.hour, peak.tokens));
+
+    // Each day of the trend carries the total of its applications.
+    for day in &overview.daily {
+        let apps: u64 = day.values.iter().map(|v| v.tokens).sum();
+        assert_eq!(apps, day.total.tokens, "{}", day.date);
+    }
 
     // The longest sessions come first.
     assert_ne!(activity.longest.len(), 0);

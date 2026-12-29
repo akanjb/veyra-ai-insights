@@ -13,4 +13,8 @@ name: string,
 /**
  * The tool's own name: for an MCP tool, without its server.
  */
-label: string, mcpServer: string | null, kind: ToolKind, counts: ToolCallCounts, };
+label: string, mcpServer: string | null, kind: ToolKind, counts: ToolCallCounts, 
+/**
+ * Its share of all calls in the period.
+ */
+share: number, };

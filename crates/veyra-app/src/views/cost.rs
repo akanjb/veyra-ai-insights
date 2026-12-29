@@ -13,6 +13,7 @@ use veyra_analytics::billing::{
     CHARGES_DEFINITION, DailyBilling, SUBSCRIPTION_DEFINITION, daily_billing,
 };
 use veyra_analytics::change::{Contributions, WATERFALL_DEFINITION, contributions};
+use veyra_analytics::concentration::share;
 use veyra_analytics::dimension::{Dimension, DimensionValue, Filters};
 use veyra_analytics::engine::{GroupResult, QueryResult, SeriesPoint};
 use veyra_analytics::forecast::{
@@ -33,8 +34,8 @@ use super::{costs_by, evaluated, internal, joined, local_time, measures};
 use crate::DataServices;
 use crate::dto::{
     AccuracyClass, BreakdownDimension, BudgetLevel, BudgetStatus, Cost, CostBreakdown, CostDay,
-    CostDefinitions, CostKpis, CostMix, MonthOutlook, OutlookDay, RankBy, RateRow, SessionSort,
-    Waterfall, WaterfallStep,
+    CostDefinitions, CostKpis, CostMix, CostPart, MonthOutlook, OutlookDay, RankBy, RateRow,
+    SessionSort, Waterfall, WaterfallStep,
 };
 use crate::error::ApiError;
 use crate::scope::Resolved;
@@ -514,15 +515,21 @@ impl Grouped {
 
 fn mix(label: RowLabel, sums: &BaseSums) -> CostMix {
     let cost = &sums.cost;
+    let amount = |of: NanoUsd| u64::try_from(of.0).unwrap_or(0);
+    let whole = amount(cost.total);
+    let part = |of: NanoUsd| CostPart {
+        nano_usd: of.0,
+        share: share(amount(of), whole),
+    };
     CostMix {
         key: label.key,
         label: label.label,
         provider: label.provider,
-        input_nano_usd: cost.input.0,
-        cache_read_nano_usd: cost.cache_read.0,
-        cache_write_nano_usd: cost.cache_write.0,
-        output_nano_usd: cost.output.0,
-        web_search_nano_usd: cost.web_search.0,
+        input: part(cost.input),
+        cache_read: part(cost.cache_read),
+        cache_write: part(cost.cache_write),
+        output: part(cost.output),
+        web_search: part(cost.web_search),
     }
 }
 

@@ -129,6 +129,7 @@ class FixtureState {
       lastIngestedAt: this.enabled ? this.options.now - 12_000 : null,
       events,
       recentIssues: this.enabled ? [{ kind: "malformed-json", occurrences: 2 }] : [],
+      recentProblems: this.enabled ? 2 : 0,
       capabilities: CAPABILITIES,
     };
   }

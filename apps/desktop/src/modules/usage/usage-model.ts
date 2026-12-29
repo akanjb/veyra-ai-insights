@@ -25,7 +25,7 @@ export const BREAKDOWN: Readonly<
 
 /** Whether the scope has any recorded usage. */
 export function hasUsage(usage: Usage): boolean {
-  return usage.composition.some((d) => d.inputUncached + d.cacheRead + d.cacheWrite + d.output > 0);
+  return usage.composition.some((d) => d.total > 0);
 }
 
 /** The token kinds stacked per day, with reasoning as an overlay where reported. */
@@ -41,7 +41,7 @@ export function compositionInput(usage: Usage, theme: ChartTheme) {
   const overlay: TrendSeries | undefined = usage.reasoningReported
     ? { name: "Reasoning (within output)", color: theme.text, values: days.map((d) => d.reasoning) }
     : undefined;
-  return { dates: days.map((d) => d.date), series, overlay };
+  return { dates: days.map((d) => d.date), series, overlay, totals: days.map((d) => d.total) };
 }
 
 /** The breakdown of one dimension. */
@@ -70,5 +70,10 @@ export function bandPoints(points: readonly SizePoint[]): BandPoint[] {
 }
 
 export function histogramBins(usage: Usage): HistogramBin[] {
-  return usage.requestSizes.map((b) => ({ lower: b.lower, upper: b.upper, count: b.requests }));
+  return usage.requestSizes.map((b) => ({
+    lower: b.lower,
+    upper: b.upper,
+    count: b.requests,
+    share: b.share,
+  }));
 }

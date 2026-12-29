@@ -56,7 +56,12 @@ function sizeBins(sizes: readonly number[]): SizeBinCount[] {
   const lower = (bin: number) => (bin === 0 ? 0 : Math.ceil(2 ** ((bin - 1) / 4)));
   return [...counts.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([bin, requests]) => ({ lower: lower(bin), upper: lower(bin + 1), requests }));
+    .map(([bin, requests]) => ({
+      lower: lower(bin),
+      upper: lower(bin + 1),
+      requests,
+      share: requests / sizes.length,
+    }));
 }
 
 /** How each dimension keys and names a group (shared with the Cost view). */
@@ -148,6 +153,7 @@ function mixPoint(date: string, events: readonly FixtureEvent[]) {
     cacheRead: sum((e) => e.cacheRead),
     cacheWrite: sum((e) => e.cacheWrite),
     output: sum((e) => e.output),
+    total: sum(tokensOf),
     reasoning: events.length === 0 ? null : sum((e) => e.reasoning),
   };
 }

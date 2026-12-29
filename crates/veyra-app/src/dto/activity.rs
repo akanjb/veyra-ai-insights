@@ -20,6 +20,10 @@ pub struct Activity {
     pub calendar: Vec<CalendarDay>,
     /// 7 × 24 cells in the scope's time zone.
     pub hours: Vec<HourCell>,
+    /// The hours of the day with the most tokens over every weekday, largest first.
+    pub peak_hours: Vec<HourPeak>,
+    /// The weekdays with the most tokens over every hour, largest first.
+    pub busiest_weekdays: Vec<WeekdayPeak>,
     /// One point per local day of the period.
     pub daily: Vec<ActivityDay>,
     /// Sessions per length range, by active and by wall time.
@@ -31,6 +35,27 @@ pub struct Activity {
     pub idle_threshold_ms: i64,
     pub active_definition: String,
     pub wall_definition: String,
+}
+
+/// Tokens in one local hour of the day, with their share of the period.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct HourPeak {
+    pub hour: u8,
+    #[ts(type = "number")]
+    pub tokens: u64,
+    pub share: f64,
+}
+
+/// Tokens on one weekday, with their share of the period.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct WeekdayPeak {
+    /// 0 = Monday … 6 = Sunday.
+    pub weekday: u8,
+    #[ts(type = "number")]
+    pub tokens: u64,
+    pub share: f64,
 }
 
 /// The Activity headline tiles.
@@ -58,8 +83,8 @@ pub struct ActivityDay {
 }
 
 /// Sessions whose length is in `[lower_ms, upper_ms)`; `upper_ms` is `null` for the last,
-/// open-ended range.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// open-ended range. Shares are of all sessions.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct LengthBin {
     #[ts(type = "number")]
@@ -69,9 +94,11 @@ pub struct LengthBin {
     /// Sessions in this range by active time.
     #[ts(type = "number")]
     pub by_active: u64,
+    pub active_share: f64,
     /// Sessions in this range by wall time.
     #[ts(type = "number")]
     pub by_wall: u64,
+    pub wall_share: f64,
 }
 
 /// A long-running session, over the events in the period.

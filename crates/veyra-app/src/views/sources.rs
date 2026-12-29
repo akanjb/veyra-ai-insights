@@ -71,6 +71,7 @@ pub(crate) fn summary(
         files_missing: health.files_missing,
         last_ingested_at: health.last_ingested_at.map(|t| t.0),
         events: health.events,
+        recent_problems: health.recent_issues.iter().map(|(_, n)| n).sum(),
         recent_issues: health
             .recent_issues
             .into_iter()

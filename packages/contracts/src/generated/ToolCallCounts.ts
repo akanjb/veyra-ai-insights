@@ -4,4 +4,8 @@
  * Counts of tool calls. `failed` counts calls reported as errors among the
  * `with_outcome` calls whose outcome is known.
  */
-export type ToolCallCounts = { calls: number, failed: number, withOutcome: number, };
+export type ToolCallCounts = { calls: number, failed: number, withOutcome: number, 
+/**
+ * Failed calls over calls with a known outcome; `null` when none is known.
+ */
+failureRate: number | null, };

@@ -7,7 +7,6 @@ import type {
   BudgetLevel,
   BudgetStatus,
   Cost,
-  CostMix,
   Scope,
   Waterfall,
   WaterfallStep,
@@ -17,6 +16,7 @@ import { replaceEqualDeep } from "@tanstack/react-query";
 import { addDays, monthStart, todayIn } from "../../filters/dates";
 import { kpi, localDay, measuresOf, previousRange, rank, select, type Flat } from "./aggregate";
 import type { FixtureBilling } from "./billing-view";
+import { mix } from "./cost-mix";
 import type { FixtureEvent } from "./dataset";
 import type { FixtureProjects } from "./projects-view";
 import { KEYS } from "./usage-view";
@@ -26,38 +26,16 @@ const TOP_ROWS = 10;
 const STEPS = 8;
 const BREAKDOWNS: readonly BreakdownDimension[] = ["model", "provider", "app", "project"];
 const cost = (events: readonly FixtureEvent[]) => measuresOf(events).costNanoUsd;
-const tokens = (e: FixtureEvent) => e.input + e.cacheRead + e.cacheWrite + e.output;
 
 function dailyCost(flat: readonly Flat[], scope: Scope, days: readonly string[]): number[] {
-  const byDay = new Map<string, number>();
-  for (const f of flat) {
-    const day = localDay(f.event.at, scope.timeZone);
-    byDay.set(day, (byDay.get(day) ?? 0) + f.event.costNanoUsd);
-  }
-  return days.map((d) => byDay.get(d) ?? 0);
+  const dayOf = (f: Flat) => localDay(f.event.at, scope.timeZone);
+  const byDay = groupBy(flat, dayOf, () => ({ label: "", provider: null }));
+  return days.map((d) => cost(byDay.get(d)?.events ?? []));
 }
 
 function running(values: readonly number[]): number[] {
   let total = 0;
   return values.map((v) => (total += v));
-}
-
-/** Each event's cost split over its token kinds in proportion to the tokens. */
-function mix(label: string, key: string | null, provider: string | null, events: FixtureEvent[]) {
-  const part = (pick: (e: FixtureEvent) => number) =>
-    Math.round(
-      events.reduce((n, e) => n + (tokens(e) === 0 ? 0 : (e.costNanoUsd * pick(e)) / tokens(e)), 0),
-    );
-  return {
-    key,
-    label,
-    provider,
-    inputNanoUsd: part((e) => e.input),
-    cacheReadNanoUsd: part((e) => e.cacheRead),
-    cacheWriteNanoUsd: part((e) => e.cacheWrite),
-    outputNanoUsd: part((e) => e.output),
-    webSearchNanoUsd: 0,
-  } satisfies CostMix;
 }
 
 function waterfall(

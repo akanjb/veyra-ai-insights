@@ -6,6 +6,10 @@
  */
 export type TokenMixPoint = { date: string, inputUncached: number, cacheRead: number, cacheWrite: number, output: number, 
 /**
+ * The four kinds together.
+ */
+total: number, 
+/**
  * `null` when no event of the day reports reasoning.
  */
 reasoning: number | null, };

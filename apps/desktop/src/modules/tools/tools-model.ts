@@ -1,4 +1,4 @@
-import type { ToolCallCounts, ToolKind, ToolRow, Tools } from "@veyra/contracts";
+import type { ToolKind, ToolRow, Tools } from "@veyra/contracts";
 
 import { categoryColor, type ChartTheme, type RankItem, type TrendSeries } from "@/shared/charts";
 
@@ -26,11 +26,6 @@ export function hasToolCalls(tools: Tools): boolean {
   return tools.kinds.length > 0;
 }
 
-/** Failed calls over calls with a known outcome; `null` when no outcome is known. */
-export function failureRate(counts: ToolCallCounts): number | null {
-  return counts.withOutcome === 0 ? null : counts.failed / counts.withOutcome;
-}
-
 /** Calls per local day, one stacked series per kind. */
 export function kindSeries(tools: Tools, theme: ChartTheme) {
   const series: TrendSeries[] = tools.kinds.map((row, i) => ({
@@ -38,7 +33,11 @@ export function kindSeries(tools: Tools, theme: ChartTheme) {
     color: kindColor(row.kind, theme),
     values: tools.daily.map((d) => d.calls[i] ?? 0),
   }));
-  return { dates: tools.daily.map((d) => d.date), series };
+  return {
+    dates: tools.daily.map((d) => d.date),
+    series,
+    totals: tools.daily.map((d) => d.total),
+  };
 }
 
 /** What a tool is called on the page: an MCP tool with its server. */
@@ -48,12 +47,11 @@ export function toolLabel(row: ToolRow): string {
 
 /** The most called tools as ranking bars, coloured by kind. */
 export function toolItems(tools: Tools, theme: ChartTheme): RankItem[] {
-  const total = tools.kinds.reduce((sum, k) => sum + k.counts.calls, 0);
   return tools.tools.map((row) => ({
     key: null,
     label: toolLabel(row),
     value: row.counts.calls,
-    share: total === 0 ? 0 : row.counts.calls / total,
+    share: row.share,
     color: kindColor(row.kind, theme),
     detail: KIND_LABEL[row.kind],
   }));
