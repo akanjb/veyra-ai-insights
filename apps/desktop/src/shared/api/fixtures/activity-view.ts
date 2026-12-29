@@ -83,10 +83,6 @@ function longest(sessions: readonly SessionSpan[]): LongSession[] {
     });
 }
 
-/** Wall time as the sum of session spans (the fixture does not merge overlaps). */
-const wallOf = (sessions: readonly SessionSpan[]) =>
-  sessions.reduce((n, s) => n + (s.last - s.first), 0);
-
 /** Each event's local day, computed once (formatting a date is the expensive part). */
 function dayIndex(selected: readonly Flat[], timeZone: string) {
   const days = new Map<number, string>();
@@ -120,11 +116,7 @@ function kpis(
   const activeDays = (period: readonly Flat[]) => new Set(period.map(dayOf)).size;
   return {
     activeMs: tile(now.activeMs, then?.activeMs ?? null, "Fixture: capped gaps."),
-    wallMs: tile(
-      wallOf(spans(selected)),
-      before === null ? null : wallOf(spans(before)),
-      "Fixture: first to last request.",
-    ),
+    wallMs: tile(now.wallMs, then?.wallMs ?? null, "Fixture: first to last request."),
     sessions: tile(now.sessions, then?.sessions ?? null, "Fixture: distinct sessions."),
     activeDays: tile(
       activeDays(selected),
@@ -153,9 +145,7 @@ export function activity(flat: readonly Flat[], scope: Scope): Activity {
       ...peak,
     })),
     daily: daysOf(scope.start, scope.end).map((date) => {
-      const onDay = byDay.get(date) ?? [];
-      const day = activityOf(onDay);
-      return { date, sessions: day.sessions, activeMs: day.activeMs, wallMs: wallOf(spans(onDay)) };
+      return { date, ...activityOf(byDay.get(date) ?? []) };
     }),
     sessionLengths: lengthBins(sessions),
     longest: longest(sessions),

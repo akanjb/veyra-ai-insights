@@ -792,7 +792,7 @@ veyra/
 │   ├── capabilities/            # IPC permission grants
 │   └── tests/                   # IPC access-control integration tests
 ├── tests/
-│   └── fixtures/                # synthetic connector fixtures with canary markers
+│   └── fixtures/                # synthetic connector fixtures with canary markers; the sample client's usage and the core's answers
 ├── registry/                    # providers, models and official prices (TOML, reviewed by PR)
 ├── tools/
 │   ├── contracts-gen/           # generates packages/contracts from Rust
@@ -892,6 +892,7 @@ The compiler, the IPC access tests and the contract drift check catch any missed
 | Ingestion | Consent, idempotent rescans, appends, partial lines, truncation, replacement, deletion, oversize lines, cancellation, concurrent writers, shared access, canaries, the watcher | `cargo test` (`veyra-ingest`) |
 | Performance | Overview query and dashboard page budgets on 1M and 10M synthetic events; end-to-end ingest throughput | `veyra-perf`, ignored throughput test, `Performance` workflow |
 | Page contract | Overview equals the metric engine for the same scope; parts add up to the headline; sessions sum to the Overview; one name per model across pages | `cargo test` (`veyra-app/tests/contract.rs`) |
+| Sample client | The dashboard's synthetic client answers the same requests over the same usage as the core, number for number | `cargo test` (`veyra-app/tests/sample_client.rs`), Vitest (`core-parity.test.ts`) |
 | View models | Pure mappings from DTOs to chart inputs, filter options, URL state, formatting, the data palette | Vitest |
 | UI | First-run consent (UC-01), keyboard-only session journey (UC-02), filter state with Back and Forward, WCAG 2.2 A/AA in both themes | Playwright + axe on the synthetic fixture client |
 | Production CSP | The production build served with the policy of `tauri.conf.json` (and per-load style nonces, as in Tauri): every page, overlay and tooltip without a violation | Playwright, `tooling/csp` |

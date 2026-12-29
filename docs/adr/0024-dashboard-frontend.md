@@ -66,6 +66,12 @@ M3 delivers the dashboard shell, the design system and three pages (Overview, Se
 - A visual check on Linux (WebKitGTK) is deferred to M8; the UI tests run in Chromium.
 - The moderated usability test (five participants) is a manual step before the internal alpha, not part of CI.
 - Contract changes now touch three places: the DTO, the fixture client and the page. `pnpm contracts:check`, the type checker and the UI tests catch drift between them.
+- The fixture client works its numbers out itself, so the UI tests prove something only while it follows the core's rules. Two tests hold them together, through files in `tests/fixtures/sample-client` (added 2026-12-29):
+  - `core-parity.test.ts` writes two weeks of sample usage and about 70 requests to `usage.json`;
+  - `sample_client.rs` stores that usage in the core, answers the requests, and compares the answers with `responses.json`;
+  - `core-parity.test.ts` compares the fixture client's answers with the same file.
+
+  An intended change of an answer therefore changes `responses.json`, and shows there for review. Explanatory texts are not compared, and neither are the price list's sources and dates, of which the fixture client has invented ones.
 
 - The CSP test emulates Tauri's nonce handling. A change in how Tauri issues nonces would need the emulation updated; the real-bundle smoke test (M8) will cover it directly.
 

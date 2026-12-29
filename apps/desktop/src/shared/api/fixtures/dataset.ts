@@ -50,17 +50,46 @@ export function fixtureProject(id: number): ProjectRef {
   return { id, path, label: path.split("/").at(-1) ?? path };
 }
 
-/** Model id, provider, display name, $/MTok input, output, cache read, cache write. */
+/** Model id, provider, display name, $/MTok input, output, cache read, 5-minute cache write. */
 export const FIXTURE_MODELS = [
   ["claude-opus-5-5", "anthropic", "Claude Opus 5.5", 4, 20, 0.2, 5],
   ["claude-sonnet-5-5", "anthropic", "Claude Sonnet 5.5", 2, 10, 0.1, 2.5],
-  ["claude-haiku-5-5", "anthropic", "Claude Haiku 5.5", 0.5, 2.5, 0.05, 0.6],
+  ["claude-haiku-5-5", "anthropic", "Claude Haiku 5.5", 0.1, 0.5, 0.01, 0.125],
 ] as const;
+
+/** What an event's tokens cost, in nano-USD by kind. */
+export interface CostParts {
+  input: number;
+  cacheRead: number;
+  cacheWrite: number;
+  output: number;
+}
+
+type Tokens = Pick<FixtureEvent, keyof CostParts>;
+
+/** The cost of each kind of token at a model's prices. */
+export function costParts(tokens: Tokens, model: string): CostParts {
+  const rates = FIXTURE_MODELS.find(([id]) => id === model);
+  if (rates === undefined) throw new Error(`the sample data has no price for ${model}`);
+  const [, , , input, output, cacheRead, cacheWrite] = rates;
+  const nano = (count: number, usdPerMTok: number) => Math.round(count * usdPerMTok * 1_000);
+  return {
+    input: nano(tokens.input, input),
+    cacheRead: nano(tokens.cacheRead, cacheRead),
+    cacheWrite: nano(tokens.cacheWrite, cacheWrite),
+    output: nano(tokens.output, output),
+  };
+}
+
+export const costOf = (parts: CostParts): number =>
+  parts.input + parts.cacheRead + parts.cacheWrite + parts.output;
 
 /** Display names, as the core's registry and connectors provide them. */
 const FIXTURE_NAMES: ReadonlyMap<string, string> = new Map<string, string>([
   ["anthropic", "Anthropic"],
   ["claude-code", "Claude Code"],
+  ["desktop", "Desktop app"],
+  ["cli", "CLI"],
   ...FIXTURE_MODELS.map(([id, , name]): [string, string] => [id, name]),
 ]);
 
@@ -99,15 +128,12 @@ function random(seed: number): () => number {
 const pick = <T>(items: readonly T[], r: number): T => items[Math.floor(r * items.length)] as T;
 
 function makeEvent(rand: () => number, at: number, modelIndex: number): FixtureEvent {
-  const [model, provider, , inRate, outRate, readRate, writeRate] =
-    FIXTURE_MODELS[modelIndex] ?? FIXTURE_MODELS[1];
+  const [model, provider] = FIXTURE_MODELS[modelIndex] ?? FIXTURE_MODELS[1];
   const input = Math.round(2 + rand() * 40);
   const cacheRead = Math.round(8_000 + rand() * 60_000);
   const cacheWrite = Math.round(rand() * 4_000);
   const output = Math.round(50 + rand() * 1_500);
   const reasoning = Math.round(output * rand() * 0.4);
-  const cost =
-    (input * inRate + output * outRate + cacheRead * readRate + cacheWrite * writeRate) * 1_000;
   const toolCount = Math.floor(rand() * 3);
   return {
     at,
@@ -118,7 +144,7 @@ function makeEvent(rand: () => number, at: number, modelIndex: number): FixtureE
     cacheWrite,
     output,
     reasoning,
-    costNanoUsd: Math.round(cost),
+    costNanoUsd: costOf(costParts({ input, cacheRead, cacheWrite, output }, model)),
     tools: Array.from({ length: toolCount }, () => pick(TOOLS, rand())),
   };
 }
@@ -141,7 +167,7 @@ export function generateSessions(now: number, days = 120, seed = 7): FixtureSess
       let at = begin;
       const length = 5 + Math.floor(rand() * 45);
       for (let e = 0; e < length && at <= now; e += 1) {
-        events.push(makeEvent(rand, at, modelIndex));
+        events.push(makeEvent(rand, Math.round(at), modelIndex));
         at += (10 + rand() * (rand() < 0.1 ? 1_800 : 140)) * 1_000;
       }
       const project = fixtureProject(1 + Math.floor(rand() * rand() * FIXTURE_PROJECTS.length));

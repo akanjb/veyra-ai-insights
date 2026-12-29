@@ -1,28 +1,29 @@
-/** What caching saved and cost in the synthetic dataset. */
-import type { FixtureEvent } from "./dataset";
-
-/** Fixture prices per token, in nano-USD: input, cache read and 5-minute cache write. */
-const INPUT_NANO = 3_000;
-const READ_NANO = 300;
-const WRITE_NANO = 3_750;
+/** What caching saved and cost in the synthetic dataset, at each model's prices. */
+import { costParts, type FixtureEvent } from "./dataset";
 
 export interface CacheTotals {
   input: number;
   read: number;
   write: number;
+  /** What the reads would have cost more as ordinary input, in nano-USD. */
+  saving: number;
+  /** What the writes cost more than ordinary input, in nano-USD. */
+  overhead: number;
 }
 
 export function cacheTotals(events: readonly FixtureEvent[]): CacheTotals {
-  return events.reduce<CacheTotals>(
-    (t, e) => ({
-      input: t.input + e.input + e.cacheRead + e.cacheWrite,
-      read: t.read + e.cacheRead,
-      write: t.write + e.cacheWrite,
-    }),
-    { input: 0, read: 0, write: 0 },
-  );
+  const totals: CacheTotals = { input: 0, read: 0, write: 0, saving: 0, overhead: 0 };
+  for (const e of events) {
+    const paid = costParts(e, e.model);
+    const asInput = (tokens: number) =>
+      costParts({ input: tokens, cacheRead: 0, cacheWrite: 0, output: 0 }, e.model).input;
+    totals.input += e.input + e.cacheRead + e.cacheWrite;
+    totals.read += e.cacheRead;
+    totals.write += e.cacheWrite;
+    totals.saving += asInput(e.cacheRead) - paid.cacheRead;
+    totals.overhead += paid.cacheWrite - asInput(e.cacheWrite);
+  }
+  return totals;
 }
 
-export const cacheSaving = (t: CacheTotals) => t.read * (INPUT_NANO - READ_NANO);
-export const cacheOverhead = (t: CacheTotals) => t.write * (WRITE_NANO - INPUT_NANO);
-export const netCacheBenefit = (t: CacheTotals) => cacheSaving(t) - cacheOverhead(t);
+export const netCacheBenefit = (t: CacheTotals) => t.saving - t.overhead;

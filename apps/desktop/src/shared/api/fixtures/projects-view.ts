@@ -13,10 +13,19 @@ import type {
 } from "@veyra/contracts";
 
 import { ApiCallError } from "../api-errors";
-import { activity, localDay, measuresOf, rank, select, tokensOf, type Flat } from "./aggregate";
+import {
+  activity,
+  groupBy,
+  localDay,
+  measuresOf,
+  rank,
+  select,
+  tokensOf,
+  type Flat,
+} from "./aggregate";
 import { cache } from "./cache-view";
 import { FIXTURE_PROJECTS, fixtureLabel, fixtureProject } from "./dataset";
-import { daysOf, groupBy, overview, sessions } from "./views";
+import { KEYS, daysOf, overview, sessions } from "./views";
 
 export class FixtureProjects {
   private readonly names = new Map<number, string>();
@@ -82,8 +91,15 @@ export class FixtureProjects {
     this.merged.delete(id);
   }
 
+  /** Whether a project is listed: it was not merged, and has usage, a name or aliases. */
+  private isListed(id: number, used: ReadonlySet<number>): boolean {
+    if (this.merged.has(id)) return false;
+    return used.has(id) || this.names.has(id) || [...this.merged.values()].includes(id);
+  }
+
   list(flat: readonly Flat[], scope: Scope): ProjectList {
     const selected = select(flat, scope, scope.start, scope.end);
+    const used = new Set(flat.map((f) => f.session.project.id));
     const dates = daysOf(scope.start, scope.end);
     const byProject = new Map<number, Flat[]>();
     for (const f of selected) {
@@ -92,29 +108,24 @@ export class FixtureProjects {
       byProject.set(f.session.project.id, list);
     }
     const rows: ProjectRow[] = FIXTURE_PROJECTS.map((_, i) => i + 1)
-      .filter((id) => !this.merged.has(id))
+      .filter((id) => this.isListed(id, used))
       .map((id) => {
         const events = byProject.get(id) ?? [];
         const act = activity(events);
+        const measures = measuresOf(events.map((f) => f.event));
         const perDay = new Map<string, number>();
         for (const f of events) {
           const day = localDay(f.event.at, scope.timeZone);
           perDay.set(day, (perDay.get(day) ?? 0) + tokensOf(f.event));
         }
-        const models = groupBy(
-          events,
-          (f) => f.event.model,
-          () => ({ label: "", provider: null }),
-        );
-        const top = [...models.entries()].sort(
-          (a, b) => measuresOf(b[1].events).tokens - measuresOf(a[1].events).tokens,
-        )[0];
+        const [top] = rank(groupBy(events, KEYS.model), 1, 0);
         return {
           project: this.info(id),
-          measures: measuresOf(events.map((f) => f.event)),
+          // Without usage there is nothing to price: the cost is unknown, not zero.
+          measures: { ...measures, costNanoUsd: events.length === 0 ? null : measures.costNanoUsd },
           sessions: act.sessions,
           activeMs: act.activeMs,
-          topModel: top === undefined ? null : fixtureLabel(top[0]),
+          topModel: top?.key == null ? null : fixtureLabel(top.key),
           lastActiveAt: events.length === 0 ? null : Math.max(...events.map((f) => f.event.at)),
           dailyTokens: dates.map((d) => perDay.get(d) ?? 0),
         };
@@ -134,11 +145,7 @@ export class FixtureProjects {
     const scope = { ...page, filters: { ...page.filters, projects: [String(id)] } };
     const summary = overview(flat, scope, rankBy);
     const selected = select(flat, scope, scope.start, scope.end);
-    const byProvider = groupBy(
-      selected,
-      (f) => f.event.provider,
-      (f) => ({ label: fixtureLabel(f.event.provider).label, provider: null }),
-    );
+    const byProvider = groupBy(selected, KEYS.provider);
     const list = sessions(flat, { scope, sort: "cost", page: 0, pageSize: 10 });
     return {
       project: this.info(id),

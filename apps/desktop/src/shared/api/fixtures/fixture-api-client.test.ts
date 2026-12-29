@@ -92,5 +92,7 @@ describe("createFixtureApiClient", () => {
     const { events } = await client.call("preview_delete", everything);
     await client.call("delete_data", { scope: everything, expectedEvents: events });
     await expect(session()).rejects.toMatchObject({ error: { kind: "notFound" } });
+    const { sources } = await client.call("list_sources", {});
+    expect(sources.map((s) => s.events)).toEqual([0]);
   });
 });

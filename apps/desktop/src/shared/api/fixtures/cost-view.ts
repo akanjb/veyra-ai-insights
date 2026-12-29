@@ -14,13 +14,22 @@ import type {
 import { replaceEqualDeep } from "@tanstack/react-query";
 
 import { addDays, monthStart, todayIn } from "../../filters/dates";
-import { kpi, localDay, measuresOf, previousRange, rank, select, type Flat } from "./aggregate";
+import {
+  costPerMillionOutput,
+  groupBy,
+  kpi,
+  largestFirst,
+  measuresOf,
+  previousRange,
+  rank,
+  select,
+  type Flat,
+} from "./aggregate";
 import type { FixtureBilling } from "./billing-view";
 import { mix } from "./cost-mix";
 import type { FixtureEvent } from "./dataset";
 import type { FixtureProjects } from "./projects-view";
-import { KEYS } from "./usage-view";
-import { daysOf, groupBy, sessions } from "./views";
+import { KEYS, byLocalDay, daysOf, sessions } from "./views";
 
 const TOP_ROWS = 10;
 const STEPS = 8;
@@ -28,8 +37,7 @@ const BREAKDOWNS: readonly BreakdownDimension[] = ["model", "provider", "app", "
 const cost = (events: readonly FixtureEvent[]) => measuresOf(events).costNanoUsd;
 
 function dailyCost(flat: readonly Flat[], scope: Scope, days: readonly string[]): number[] {
-  const dayOf = (f: Flat) => localDay(f.event.at, scope.timeZone);
-  const byDay = groupBy(flat, dayOf, () => ({ label: "", provider: null }));
+  const byDay = byLocalDay(flat, scope.timeZone);
   return days.map((d) => cost(byDay.get(d)?.events ?? []));
 }
 
@@ -43,30 +51,15 @@ function waterfall(
   current: readonly Flat[],
   previous: readonly Flat[],
 ): Waterfall {
-  const describe = KEYS[dimension];
-  const values = new Map<
-    string,
-    { label: string; provider: string | null; now: number; before: number }
-  >();
-  const add = (list: readonly Flat[], field: "now" | "before") => {
-    for (const f of list) {
-      const d = describe(f);
-      const entry = values.get(d.key) ?? {
-        label: d.label,
-        provider: d.provider,
-        now: 0,
-        before: 0,
-      };
-      entry[field] += f.event.costNanoUsd;
-      values.set(d.key, entry);
-    }
-  };
-  add(current, "now");
-  add(previous, "before");
-  const changes = [...values.entries()]
-    .map(([key, v]) => ({ key, ...v, change: v.now - v.before }))
-    .filter((c) => c.change !== 0)
-    .sort((a, b) => Math.abs(b.change) - Math.abs(a.change) || a.key.localeCompare(b.key));
+  const now = groupBy(current, KEYS[dimension]);
+  const before = groupBy(previous, KEYS[dimension]);
+  const changes = largestFirst(
+    [...new Map([...before, ...now])].map(([id, group]) => ({
+      ...group,
+      change: cost(now.get(id)?.events ?? []) - cost(before.get(id)?.events ?? []),
+    })),
+    (group) => Math.abs(group.change),
+  ).filter((group) => group.change !== 0);
   const steps: WaterfallStep[] = changes.slice(0, STEPS).map((c) => ({
     key: c.key,
     label: c.label,
@@ -156,18 +149,19 @@ function periodsOf(flat: readonly Flat[], scope: Scope): Periods {
 
 function costKpis(p: Periods, billing: FixtureBilling): Cost["kpis"] {
   const events = p.selected.map((f) => f.event);
-  const total = cost(events);
+  const earlier = p.previous.map((f) => f.event);
   const tile = (value: number | null, before: number | null, definition: string) =>
     kpi(value, p.compared ? before : null, definition);
   const recorded = (kind: "charge" | "subscription", definition: string) => ({
     ...tile(billing.total(kind, p.days), billing.total(kind, p.previousDays), definition),
     accuracy: null,
   });
+  const estimated = (of: (e: readonly FixtureEvent[]) => number | null, definition: string) => ({
+    ...tile(of(events), of(earlier), definition),
+    accuracy: "estimated" as const,
+  });
   return {
-    apiEquivalentNanoUsd: {
-      ...tile(total, cost(p.previous.map((f) => f.event)), "Fixture: API-equivalent cost."),
-      accuracy: "estimated",
-    },
+    apiEquivalentNanoUsd: estimated(cost, "Fixture: API-equivalent cost."),
     pricingCoverage: tile(
       events.length === 0 ? null : 1,
       p.previous.length === 0 ? null : 1,
@@ -175,12 +169,14 @@ function costKpis(p: Periods, billing: FixtureBilling): Cost["kpis"] {
     ),
     actualChargeNanoUsd: recorded("charge", "Fixture: recorded charges."),
     subscriptionSpendNanoUsd: recorded("subscription", "Fixture: recorded subscriptions."),
-    costPerRequestNanoUsd: tile(
-      events.length === 0 ? null : Math.round(total / events.length),
-      null,
+    costPerRequestNanoUsd: estimated(
+      (e) => (e.length === 0 ? null : Math.round(cost(e) / e.length)),
       "Fixture: cost per request.",
     ),
-    costPerMillionOutputNanoUsd: tile(null, null, "Fixture: cost per million output tokens."),
+    costPerMillionOutputNanoUsd: estimated(
+      costPerMillionOutput,
+      "Fixture: cost per million output tokens.",
+    ),
   };
 }
 
@@ -212,35 +208,24 @@ function budgetRows(
 
 /** Cost by token kind and effective rates, for the priced models. */
 function byModel(selected: readonly Flat[]) {
-  const models = groupBy(
-    selected,
-    (f) => f.event.model,
-    (f) => KEYS.model(f),
+  const priced = largestFirst(groupBy(selected, KEYS.model).values(), (g) => cost(g.events)).filter(
+    (g) => cost(g.events) > 0,
   );
-  const priced = [...models.entries()]
-    .filter(([, g]) => cost(g.events) > 0)
-    .sort((a, b) => cost(b[1].events) - cost(a[1].events));
+  const all = { key: null, label: "All models", provider: null };
   const composition = [
     mix(
-      "All models",
-      null,
-      null,
+      all,
       selected.map((f) => f.event),
     ),
-    ...priced.slice(0, 8).map(([key, g]) => mix(g.label, key, g.provider, g.events)),
+    ...priced.slice(0, 8).map((g) => mix(g, g.events)),
   ];
-  const rates = priced
-    .map(([key, g]) => {
-      const output = g.events.reduce((n, e) => n + e.output, 0);
-      return {
-        key,
-        label: g.label,
-        provider: g.provider,
-        costPerMillionOutputNanoUsd: output === 0 ? 0 : Math.round((cost(g.events) * 1e6) / output),
-      };
-    })
-    .filter((r) => r.costPerMillionOutputNanoUsd > 0)
-    .sort((a, b) => b.costPerMillionOutputNanoUsd - a.costPerMillionOutputNanoUsd);
+  const rates = largestFirst(
+    priced.map(({ events, ...named }) => ({
+      ...named,
+      costPerMillionOutputNanoUsd: costPerMillionOutput(events) ?? 0,
+    })),
+    (r) => r.costPerMillionOutputNanoUsd,
+  ).filter((r) => r.costPerMillionOutputNanoUsd > 0);
   return { composition, rates };
 }
 
@@ -281,16 +266,7 @@ export function costView(flat: readonly Flat[], scope: Scope, state: CostState):
     budgets: budgetRows(flat, scope, state),
     breakdowns: BREAKDOWNS.map((dimension) => ({
       dimension,
-      rows: rank(
-        groupBy(
-          p.selected,
-          (f) => KEYS[dimension](f).key,
-          (f) => KEYS[dimension](f),
-        ),
-        TOP_ROWS,
-        total,
-        (m) => m.costNanoUsd,
-      ),
+      rows: rank(groupBy(p.selected, KEYS[dimension]), TOP_ROWS, total, (m) => m.costNanoUsd),
     })),
     sessions: sessions(flat, { scope, sort: "cost", page: 0, pageSize: 10 }).rows,
     ...byModel(p.selected),

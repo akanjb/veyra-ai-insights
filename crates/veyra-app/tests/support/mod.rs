@@ -127,10 +127,16 @@ impl AppControl for Shell {
     }
 }
 
-pub fn ingested() -> Ingested {
+/// A database without usage, removed on drop.
+pub fn empty() -> Ingested {
     let dir = TempDir::new("veyra-contract");
-    let home = dir.with_claude_code_home();
     let store = Arc::new(Store::open(&dir.path().join("veyra.db")).unwrap());
+    Ingested { dir, store }
+}
+
+pub fn ingested() -> Ingested {
+    let Ingested { dir, store } = empty();
+    let home = dir.with_claude_code_home();
     let registry = Registry::bundled().unwrap();
     let connectors = veyra_connectors::all();
     let env = DiscoveryEnv {
