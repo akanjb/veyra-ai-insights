@@ -10,7 +10,6 @@ mod support;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use veyra_app::dto::{
     BuildProfile, DiagnosticsRequest, FreshStartRequest, RestoreRequest, StartPhase, StartProblem,
@@ -22,7 +21,7 @@ use veyra_domain::time::UtcMillis;
 use veyra_store::{BackupFolder, Storage, Store};
 use veyra_testkit::TempDir;
 
-use support::{Restarts, ingested};
+use support::{Shell, ingested};
 
 fn unattached() -> Api {
     Api::new(AppMetadata {
@@ -36,7 +35,7 @@ fn unattached() -> Api {
 struct Damaged {
     dir: TempDir,
     api: Api,
-    restarts: Arc<AtomicUsize>,
+    shell: Shell,
 }
 
 impl Damaged {
@@ -48,17 +47,17 @@ impl Damaged {
             .create_backup(UtcMillis(1), BackupReason::Regular)
             .unwrap();
         std::fs::write(&database, "not a database, and longer than its header").unwrap();
-        let restarts = Arc::new(AtomicUsize::new(0));
+        let shell = Shell::default();
         let api = unattached();
         api.attach(Err(StartFailure {
             problem: StartProblem::Damaged,
             details: "VEYRA-CANARY details".to_owned(),
             recovery: Some(Recovery {
                 backups: Arc::new(BackupFolder::new(database, dir.path().join("backups"))),
-                control: Box::new(Restarts(Arc::clone(&restarts))),
+                control: Box::new(shell.clone()),
             }),
         }));
-        Self { dir, api, restarts }
+        Self { dir, api, shell }
     }
 
     fn database(&self) -> PathBuf {
@@ -111,15 +110,25 @@ fn a_backup_replaces_a_damaged_database() {
     let preview = damaged.api.preview_restore(request()).unwrap();
     assert_eq!((preview.events, preview.current_events), (0, None));
     damaged.api.restore_backup(request()).unwrap();
-    assert_eq!(damaged.restarts.load(Ordering::Relaxed), 1);
+    assert_eq!(damaged.shell.restarts(), 1);
     assert!(Store::open_installed(&damaged.database()).is_ok());
 }
 
 #[test]
 fn a_damaged_database_is_set_aside_not_deleted() {
     let damaged = Damaged::new();
+    // Nothing happens until the user agrees in the dialog.
+    damaged.shell.decline(true);
+    assert!(matches!(
+        damaged.api.start_fresh(FreshStartRequest {}),
+        Err(ApiError::Validation { .. })
+    ));
+    assert!(damaged.database().exists());
+    assert_eq!(damaged.shell.restarts(), 0);
+
+    damaged.shell.decline(false);
     damaged.api.start_fresh(FreshStartRequest {}).unwrap();
-    assert_eq!(damaged.restarts.load(Ordering::Relaxed), 1);
+    assert_eq!(damaged.shell.restarts(), 1);
     assert!(!damaged.database().exists());
     let kept = std::fs::read_dir(damaged.dir.path())
         .unwrap()

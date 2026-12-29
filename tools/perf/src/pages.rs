@@ -62,6 +62,10 @@ struct NoRestart;
 
 impl AppControl for NoRestart {
     fn restart(&self) {}
+
+    fn confirm(&self, _question: &veyra_app::Question) -> bool {
+        false
+    }
 }
 
 /// Reports are not saved while pages are timed.

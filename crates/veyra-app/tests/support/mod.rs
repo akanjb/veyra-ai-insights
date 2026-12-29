@@ -13,7 +13,9 @@ use veyra_analytics::engine::evaluate;
 use veyra_analytics::metrics::{MetricId, MetricValue};
 use veyra_analytics::query::{Period, QuerySpec, TimeGrain};
 use veyra_app::dto::{Comparison, Scope, ScopeFilters};
-use veyra_app::{Api, AppControl, AppMetadata, DataServices, DisplayNames, FilePicker, FileSaver};
+use veyra_app::{
+    Api, AppControl, AppMetadata, DataServices, DisplayNames, FilePicker, FileSaver, Question,
+};
 use veyra_domain::capture::{CaptureProxy, ProxyStatus};
 use veyra_domain::import::ReadSeek;
 use veyra_domain::source::{DiscoveryEnv, IngestControl};
@@ -97,12 +99,31 @@ impl Ingested {
     }
 }
 
-/// Counts restart requests instead of restarting.
-pub struct Restarts(pub Arc<AtomicUsize>);
+/// Counts restart requests instead of restarting, and answers every question the same way.
+#[derive(Clone, Default)]
+pub struct Shell {
+    restarts: Arc<AtomicUsize>,
+    declines: Arc<AtomicBool>,
+}
 
-impl AppControl for Restarts {
+impl Shell {
+    pub fn restarts(&self) -> usize {
+        self.restarts.load(Ordering::Relaxed)
+    }
+
+    /// The user agrees unless told otherwise.
+    pub fn decline(&self, declines: bool) {
+        self.declines.store(declines, Ordering::Relaxed);
+    }
+}
+
+impl AppControl for Shell {
     fn restart(&self) {
-        self.0.fetch_add(1, Ordering::Relaxed);
+        self.restarts.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn confirm(&self, _question: &Question) -> bool {
+        !self.declines.load(Ordering::Relaxed)
     }
 }
 
@@ -145,14 +166,14 @@ pub fn api(data: &Ingested) -> Api {
 
 /// An API over the fixtures whose exports are kept in memory.
 pub fn api_with_files(data: &Ingested) -> (Api, SavedFiles) {
-    let (api, files, _) = api_with_restarts(data);
+    let (api, files, _) = api_with_shell(data);
     (api, files)
 }
 
-/// An API over the fixtures, with its saved exports and restart requests.
-pub fn api_with_restarts(data: &Ingested) -> (Api, SavedFiles, Arc<AtomicUsize>) {
-    let (api, files, restarts, _) = build(data);
-    (api, files, restarts)
+/// An API over the fixtures, with its saved exports and its shell.
+pub fn api_with_shell(data: &Ingested) -> (Api, SavedFiles, Shell) {
+    let (api, files, shell, _) = build(data);
+    (api, files, shell)
 }
 
 /// An API over the fixtures that imports the files queued in its picks.
@@ -161,7 +182,7 @@ pub fn api_with_picks(data: &Ingested) -> (Api, Picks) {
     (api, picks)
 }
 
-fn build(data: &Ingested) -> (Api, SavedFiles, Arc<AtomicUsize>, Picks) {
+fn build(data: &Ingested) -> (Api, SavedFiles, Shell, Picks) {
     let store = &data.store;
     let api = Api::new(AppMetadata {
         product_name: "Veyra".to_owned(),
@@ -186,7 +207,7 @@ fn build(data: &Ingested) -> (Api, SavedFiles, Arc<AtomicUsize>, Picks) {
         importers: veyra_connectors::exports::all(),
         on_change: Box::new(|_| {}),
     });
-    let restarts = Arc::new(AtomicUsize::new(0));
+    let shell = Shell::default();
     let storage = Storage::new(Arc::clone(store), data.database(), data.backups());
     assert!(api.attach(Ok(DataServices {
         sources: Arc::clone(store) as _,
@@ -206,9 +227,9 @@ fn build(data: &Ingested) -> (Api, SavedFiles, Arc<AtomicUsize>, Picks) {
         importer: Box::new(importer),
         files: Box::new(MemoryFiles(Arc::clone(&files))),
         picker: Box::new(QueuedPicks(Arc::clone(&picks))),
-        control: Box::new(Restarts(Arc::clone(&restarts))),
+        control: Box::new(shell.clone()),
     })));
-    (api, files, restarts, picks)
+    (api, files, shell, picks)
 }
 
 /// The fixture day, 2026-11-08, in UTC.

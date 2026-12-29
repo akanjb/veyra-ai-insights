@@ -192,6 +192,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - The short-lived copies of other applications' databases are written to Veyra's own private folder instead of the shared temporary folder, and what a crash left is deleted at the next start.
 - On macOS and Linux only the user can enter Veyra's data folder.
 - Dependencies are updated past the known advisories of the previous versions, and Dependabot proposes updates weekly. CI also checks licences and advisories on a schedule.
+- Deleting stored usage, restoring a backup and starting with an empty database ask for confirmation in a dialog of the operating system, which nothing running in the dashboard can answer.
 - The receiver and the proxy also refuse requests a browser marks as its own, and the proxy never forwards cookies.
 - A damaged or hostile export can no longer use up the memory: one conversation may take 256 MiB at most.
 

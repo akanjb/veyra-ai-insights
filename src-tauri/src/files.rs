@@ -6,8 +6,8 @@ use std::path::Path;
 use std::{fs, io};
 
 use tauri::{AppHandle, Manager, Runtime};
-use tauri_plugin_dialog::DialogExt;
-use veyra_app::{FilePicker, FileSaver};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use veyra_app::{FilePicker, FileSaver, Question};
 use veyra_domain::import::ReadSeek;
 
 /// The label of the dashboard window, which the dialog belongs to.
@@ -16,6 +16,24 @@ const MAIN_WINDOW: &str = "main";
 /// A [`FileSaver`] and [`FilePicker`] backed by the native dialogs.
 pub struct Dialogs<R: Runtime> {
     pub app: AppHandle<R>,
+}
+
+/// Asks a question with a button that agrees and "Cancel". Closing the dialog declines.
+pub fn confirm<R: Runtime>(app: &AppHandle<R>, question: &Question) -> bool {
+    let mut dialog = app
+        .dialog()
+        .message(&question.message)
+        .title(question.title)
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            question.agree.to_owned(),
+            "Cancel".to_owned(),
+        ));
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+        dialog = dialog.parent(&window);
+    }
+    // Runs on a command thread, never the UI thread (see `commands.rs`).
+    dialog.blocking_show()
 }
 
 /// Writes a file under another name in the same folder and then renames it, so a full disk
