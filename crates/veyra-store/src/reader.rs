@@ -461,6 +461,7 @@ pub(crate) fn sums_from(row: &Row<'_>, start: usize) -> Result<BaseSums, StoreEr
             cache_read: money(column!("cost_cache_read_nusd"))?.unwrap_or_default(),
             cache_write: money(column!("cost_cache_write_nusd"))?.unwrap_or_default(),
             output: money(column!("cost_output_nusd"))?.unwrap_or_default(),
+            web_search: money(column!("cost_web_search_nusd"))?.unwrap_or_default(),
             total: money(column!("cost_total_nusd"))?.unwrap_or_default(),
             cache_read_saving: money(column!("cache_read_saving_nusd"))?,
             cache_write_overhead: money(column!("cache_write_overhead_nusd"))?,

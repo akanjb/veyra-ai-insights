@@ -159,22 +159,38 @@ export function breakdownItems(breakdown: CostBreakdown, theme: ChartTheme): Ran
   );
 }
 
-/** The token kinds cost divides into, in the Usage page's colours. */
-export function compositionParts(theme: ChartTheme): SharePart[] {
+/** Whether any of the cost is for web searches; few people have any. */
+function hasSearches(cost: Cost): boolean {
+  return cost.composition.some((m) => m.webSearchNanoUsd > 0);
+}
+
+/**
+ * The token kinds cost divides into, in the Usage page's colours, and web searches when
+ * there were any.
+ */
+export function compositionParts(cost: Cost, theme: ChartTheme): SharePart[] {
   const color = (slot: number) => theme.data[slot] ?? theme.accent;
   return [
     { name: "Input (uncached)", color: color(2) },
     { name: "Cache reads", color: color(6) },
     { name: "Cache writes", color: color(4) },
     { name: "Output", color: color(3) },
+    ...(hasSearches(cost) ? [{ name: "Web searches", color: color(5) }] : []),
   ];
 }
 
 /** One row per group: its cost by token kind, aligned with {@link compositionParts}. */
 export function compositionRows(cost: Cost): ShareRow[] {
+  const searches = hasSearches(cost);
   return cost.composition.map((m) => ({
     label: m.label,
-    amounts: [m.inputNanoUsd, m.cacheReadNanoUsd, m.cacheWriteNanoUsd, m.outputNanoUsd],
+    amounts: [
+      m.inputNanoUsd,
+      m.cacheReadNanoUsd,
+      m.cacheWriteNanoUsd,
+      m.outputNanoUsd,
+      ...(searches ? [m.webSearchNanoUsd] : []),
+    ],
   }));
 }
 

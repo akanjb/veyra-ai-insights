@@ -44,6 +44,7 @@ fn rule(id: &str, from: Option<i64>) -> PriceRule {
         base: full_rates(),
         tiers: Vec::new(),
         modifiers: Modifiers::default(),
+        web_search: None,
         source_url: "https://example.com/pricing".to_owned(),
         verified_at: CivilDate::new(2026, 11, 8).unwrap(),
         history_assumed: false,
@@ -79,6 +80,7 @@ fn event(tokens: TokenCounts) -> UsageEvent {
         granularity: Granularity::Request,
         service_tier: ServiceTier::Standard,
         inference_geo_us: false,
+        web_searches: None,
     }
 }
 
@@ -393,4 +395,36 @@ fn summed_tokens_are_priced_at_standard_base_rates() {
     // The prompt size of each request is unknown, so the tier is not used.
     assert_eq!(breakdown.input, NanoUsd(2_000_000));
     assert!(assumptions.contains(Assumption::PromptSizeUnknownBaseTierUsed));
+}
+
+#[test]
+fn web_searches_cost_their_fee_on_every_tier() {
+    let mut searched = event(TokenCounts {
+        input_uncached: Some(1_000), // × $2 / 1M = $0.002
+        ..TokenCounts::default()
+    });
+    searched.web_searches = Some(3);
+    let mut priced = rule("r", None);
+    priced.web_search = Some(NanoUsd(10_000_000)); // $10 per 1,000
+    priced.modifiers.batch = Some(TierFactor {
+        factor: Multiplier::from_factor(0.5).unwrap(),
+        cache_read: None,
+    });
+    let cost = price_event(&searched, &catalog(vec![priced.clone()]));
+    assert_eq!(cost.breakdown.web_search, NanoUsd(30_000_000));
+    assert_eq!(cost.breakdown.total(), NanoUsd(32_000_000));
+    assert_eq!(cost.status, CostStatus::Priced);
+
+    searched.service_tier = ServiceTier::Batch;
+    let batch = price_event(&searched, &catalog(vec![priced]));
+    assert_eq!(batch.breakdown.total(), NanoUsd(31_000_000));
+
+    // Without a published fee the searches are left out, and the cost says so.
+    let partial = price_event(&searched, &catalog(vec![rule("r", None)]));
+    assert_eq!(partial.breakdown.web_search, NanoUsd::ZERO);
+    assert!(
+        partial
+            .assumptions
+            .contains(Assumption::ComponentRateMissing)
+    );
 }

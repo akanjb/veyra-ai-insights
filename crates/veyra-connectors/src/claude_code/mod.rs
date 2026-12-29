@@ -10,7 +10,7 @@ mod convert;
 mod project;
 mod record;
 
-pub(crate) use convert::api_usage;
+pub(crate) use convert::{ApiUsage, api_usage, with_inner_calls};
 
 use std::path::{Path, PathBuf};
 
@@ -29,7 +29,7 @@ use crate::shared::{BestByKey, plain_components};
 const TELEMETRY_SERVICE: &str = "claude-code";
 
 /// Bump when parsing changes so files are re-read with the new rules.
-const PARSER_VERSION: u32 = 3;
+const PARSER_VERSION: u32 = 4;
 
 /// What Claude Code logs report.
 const CAPABILITIES: Capabilities = Capabilities {
@@ -124,14 +124,15 @@ impl SourceConnector for ClaudeCode {
             };
             out.tool_outcomes.extend(convert::tool_outcomes(&record));
             match convert::usage(&record, &file) {
-                Ok(Some(mut usage)) => {
-                    usage.cwd = record
-                        .cwd
-                        .as_deref()
-                        .map(|cwd| project::project_folder(cwd, context.relative).to_owned());
-                    best.add(usage);
+                Ok(records) => {
+                    for mut usage in records {
+                        usage.cwd = record
+                            .cwd
+                            .as_deref()
+                            .map(|cwd| project::project_folder(cwd, context.relative).to_owned());
+                        best.add(usage);
+                    }
                 }
-                Ok(None) => {}
                 Err(kind) => out.issues.push(ParseIssue { kind, offset }),
             }
         }

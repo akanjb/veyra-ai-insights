@@ -9,7 +9,7 @@ use veyra_domain::pricing::{Assumptions, PriceRule, price_tokens};
 use crate::sums::BaseSums;
 
 /// What the comparison means.
-pub const WHAT_IF_DEFINITION: &str = "The tokens each model used in the period, priced at another model's current published rates at the standard service tier, beside their API-equivalent cost. Models with requests that have no published price are left out of both sides. Batch, priority and long-prompt prices are not applied to the other model, and a different model may need a different number of tokens for the same work.";
+pub const WHAT_IF_DEFINITION: &str = "The tokens each model used in the period, priced at another model's current published rates at the standard service tier, beside their API-equivalent cost. Web searches cost the same on both sides. Models with requests that have no published price are left out of both sides. Batch, priority and long-prompt prices are not applied to the other model, and a different model may need a different number of tokens for the same work.";
 
 /// One model's recorded cost and its cost on the other model.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,7 +17,7 @@ pub struct Repriced<K> {
     pub key: K,
     /// API-equivalent cost as recorded.
     pub current: NanoUsd,
-    /// The same tokens at the other model's rates.
+    /// The same tokens at the other model's rates, and the same web searches.
     pub repriced: NanoUsd,
     pub tokens: u64,
 }
@@ -67,7 +67,7 @@ pub fn what_if<K>(
         let row = Repriced {
             key,
             current: sums.cost.total,
-            repriced: breakdown.total(),
+            repriced: breakdown.total() + sums.cost.web_search,
             tokens,
         };
         result.current = result.current + row.current;
@@ -118,6 +118,7 @@ mod tests {
             },
             tiers: Vec::new(),
             modifiers: Modifiers::default(),
+            web_search: None,
             source_url: "https://example.com/pricing".to_owned(),
             verified_at: CivilDate::new(2026, 11, 8).unwrap(),
             history_assumed: false,

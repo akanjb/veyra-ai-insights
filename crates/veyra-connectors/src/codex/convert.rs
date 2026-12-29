@@ -250,6 +250,7 @@ impl Rollout {
             interface: interface(&self.meta),
             service_tier: ServiceTier::Standard,
             inference_geo_us: false,
+            web_searches: None,
             granularity: Granularity::Request,
             session_key: Some(format!("codex:{}", self.meta.id)),
             parent_session_key: self

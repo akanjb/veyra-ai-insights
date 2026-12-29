@@ -50,6 +50,7 @@ fn price(model: &str, date: &str, tokens: TokenCounts, tier: ServiceTier) -> Eve
         granularity: Granularity::Request,
         service_tier: tier,
         inference_geo_us: false,
+        web_searches: None,
     };
     price_event(&event, registry().catalog())
 }
@@ -450,4 +451,13 @@ fn rejects_unknown_keys_and_unknown_models() {
         Registry::parse(&sources),
         Err(RegistryError::UnknownReference { .. })
     ));
+}
+
+#[test]
+fn every_anthropic_price_has_the_published_search_fee() {
+    let registry = Registry::bundled().unwrap();
+    for rule in registry.catalog().rules() {
+        let expected = (rule.provider.as_str() == "anthropic").then_some(NanoUsd(10_000_000));
+        assert_eq!(rule.web_search, expected, "{}", rule.id);
+    }
 }

@@ -58,7 +58,7 @@ pub enum Assumption {
     ServiceTierRateMissing,
     /// US-only inference was requested but no regional multiplier is published.
     InferenceGeoRateMissing,
-    /// A reported token component has no published rate and was left unpriced.
+    /// A reported token component or web search has no published rate and was left unpriced.
     ComponentRateMissing,
     /// The event predates the rule's verification; prices are assumed unchanged.
     HistoryAssumed,
@@ -107,7 +107,7 @@ impl Assumption {
                 "US-only processing was requested but no regional price is published, so the global rate was used."
             }
             Self::ComponentRateMissing => {
-                "A reported kind of token has no published rate and was left out of the cost."
+                "A reported kind of token, or web searches, have no published rate and were left out of the cost."
             }
             Self::HistoryAssumed => {
                 "The request is older than the date its price was checked; the price is assumed not to have changed since."
@@ -162,13 +162,14 @@ impl Assumptions {
     }
 }
 
-/// Cost per token component, plus the cache economics of the event.
+/// Cost per token component and of web searches, plus the cache economics of the event.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct CostBreakdown {
     pub input: NanoUsd,
     pub cache_read: NanoUsd,
     pub cache_write: NanoUsd,
     pub output: NanoUsd,
+    pub web_search: NanoUsd,
     /// What cache reads saved versus paying the input rate. `None` when not computable.
     pub cache_read_saving: Option<NanoUsd>,
     /// What cache writes cost above the input rate. `None` when not computable.
@@ -178,7 +179,7 @@ pub struct CostBreakdown {
 impl CostBreakdown {
     #[must_use]
     pub fn total(&self) -> NanoUsd {
-        self.input + self.cache_read + self.cache_write + self.output
+        self.input + self.cache_read + self.cache_write + self.output + self.web_search
     }
 }
 
@@ -225,7 +226,8 @@ pub fn price_event(event: &UsageEvent, catalog: &PriceCatalog) -> EventCost {
     let mut assumptions = Assumptions::default();
     let rates = select_rates(rule, event, &mut assumptions);
     let factors = select_factors(rule, event, &mut assumptions);
-    let breakdown = compute(&event.tokens, rates, factors, &mut assumptions);
+    let mut breakdown = compute(&event.tokens, rates, factors, &mut assumptions);
+    breakdown.web_search = web_search_fees(event.web_searches, rule, &mut assumptions);
     if rule.history_assumed
         && rule.effective.from.is_none()
         && event.occurred_at < rule.verified_at.start_utc()
@@ -368,8 +370,25 @@ fn compute(
         cache_read,
         cache_write,
         output,
+        web_search: NanoUsd::ZERO,
         cache_read_saving: cache_read_saving(tokens, rates, factors),
         cache_write_overhead: cache_write_overhead(tokens, rates, factors.main),
+    }
+}
+
+/// The fee for the web searches of a request. No service tier changes it.
+fn web_search_fees(
+    searches: Option<u32>,
+    rule: &PriceRule,
+    assumptions: &mut Assumptions,
+) -> NanoUsd {
+    match (searches, rule.web_search) {
+        (None | Some(0), _) => NanoUsd::ZERO,
+        (Some(searches), Some(fee)) => NanoUsd(i64::from(searches).saturating_mul(fee.0)),
+        (Some(_), None) => {
+            assumptions.insert(Assumption::ComponentRateMissing);
+            NanoUsd::ZERO
+        }
     }
 }
 

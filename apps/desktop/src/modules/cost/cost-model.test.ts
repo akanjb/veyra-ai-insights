@@ -7,6 +7,7 @@ import { waterfallRanges } from "@/shared/charts";
 import {
   breakdownItems,
   budgetUse,
+  compositionParts,
   compositionRows,
   costState,
   outlookInput,
@@ -113,6 +114,7 @@ function cost(extra: Partial<Cost> = {}): Cost {
         cacheReadNanoUsd: 2,
         cacheWriteNanoUsd: 3,
         outputNanoUsd: 4,
+        webSearchNanoUsd: 0,
       },
     ],
     rates: [
@@ -197,6 +199,17 @@ describe("cost model", () => {
 
   it("keeps each token kind's cost in its own column", () => {
     expect(compositionRows(cost())).toEqual([{ label: "All models", amounts: [1, 2, 3, 4] }]);
+  });
+
+  it("shows web searches as a part of their own only when there were any", () => {
+    const none = cost();
+    expect(compositionParts(none, theme)).toHaveLength(4);
+    const some = cost();
+    const all = some.composition[0];
+    if (all === undefined) throw new Error("fixture");
+    all.webSearchNanoUsd = 5;
+    expect(compositionParts(some, theme).at(-1)?.name).toBe("Web searches");
+    expect(compositionRows(some)[0]?.amounts).toEqual([1, 2, 3, 4, 5]);
   });
 
   it("turns rates into dots in the core's order", () => {

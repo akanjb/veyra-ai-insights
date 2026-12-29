@@ -149,12 +149,14 @@ fn rollups_equal_raw_events_for_random_data() {
         e.attribution.provider = Some(ProviderId::new("anthropic").unwrap());
         e.accuracy.tokens = *rng.pick(&classes);
         e.context.project_key = Some(format!("/p/{}", rng.below(5)));
+        e.web_searches = rng.chance(10).then_some(2);
         let p = priced(e, &catalog);
         expected.events += 1;
         expected.tokens.output_total = Some(
             expected.tokens.output_total.unwrap_or(0) + p.event.tokens.output_total.unwrap_or(0),
         );
         expected.cost.total = expected.cost.total + p.cost.breakdown.total();
+        expected.cost.web_search = expected.cost.web_search + p.cost.breakdown.web_search;
         expected.tokens_by_accuracy[Accuracy::ALL
             .iter()
             .position(|a| *a == p.event.accuracy.tokens)
@@ -169,6 +171,8 @@ fn rollups_equal_raw_events_for_random_data() {
     assert_eq!(actual.events, expected.events);
     assert_eq!(actual.tokens.output_total, expected.tokens.output_total);
     assert_eq!(actual.cost.total, expected.cost.total);
+    assert!(actual.cost.web_search > NanoUsd::ZERO);
+    assert_eq!(actual.cost.web_search, expected.cost.web_search);
     assert_eq!(actual.tokens_by_accuracy, expected.tokens_by_accuracy);
     assert!(
         actual.events_unpriced > 0,
@@ -324,13 +328,12 @@ fn pricing_uses_group_events_by_rule_and_outcome() {
 fn repricing_applies_a_new_catalogue_and_rebuilds_rollups() {
     let db = TempDb::new();
     let catalog = bundled_catalog();
+    let mut searched = event("a", NOV_8, tokens(1_000_000, 0));
+    searched.web_searches = Some(4); // $0.04
     db.store
-        .write_events(
-            &[priced(event("a", NOV_8, tokens(1_000_000, 0)), &catalog)],
-            now(),
-        )
+        .write_events(&[priced(searched.clone(), &catalog)], now())
         .unwrap();
-    assert_eq!(all_time(&db.store).cost.total, NanoUsd(2_000_000_000));
+    assert_eq!(all_time(&db.store).cost.total, NanoUsd(2_040_000_000));
 
     // A new catalogue version where Sonnet 5.5 input costs $3.
     let mut rules = catalog.rules().to_vec();
@@ -346,11 +349,7 @@ fn repricing_applies_a_new_catalogue_and_rebuilds_rollups() {
         .events_priced_with_other_catalog(updated.version(), 0, 100)
         .unwrap();
     assert_eq!(pending.len(), 1);
-    assert_eq!(
-        pending[0].event.tokens.input_uncached,
-        Some(1_000_000),
-        "round-trips the event"
-    );
+    assert_eq!(pending[0].event, searched, "round-trips the event");
     let costs: Vec<_> = pending
         .into_iter()
         .map(|stored| {
@@ -361,7 +360,7 @@ fn repricing_applies_a_new_catalogue_and_rebuilds_rollups() {
     assert_eq!(costs[0].1.status, CostStatus::Priced);
     db.store.apply_costs(&costs).unwrap();
 
-    assert_eq!(all_time(&db.store).cost.total, NanoUsd(3_000_000_000));
+    assert_eq!(all_time(&db.store).cost.total, NanoUsd(3_040_000_000));
     let remaining = db
         .store
         .events_priced_with_other_catalog(updated.version(), 0, 100)
@@ -370,10 +369,7 @@ fn repricing_applies_a_new_catalogue_and_rebuilds_rollups() {
     // Re-ingesting the same event with the new catalogue is now a no-op.
     let again = db
         .store
-        .write_events(
-            &[priced(event("a", NOV_8, tokens(1_000_000, 0)), &updated)],
-            now(),
-        )
+        .write_events(&[priced(searched, &updated)], now())
         .unwrap();
     assert_eq!(again.unchanged, 1);
 }
@@ -433,6 +429,7 @@ fn every_rollup_level_agrees() {
             };
             e.attribution.app = veyra_domain::identity::AppId::new(*rng.pick(&apps)).unwrap();
             e.context.project_key = Some(format!("/p/{}", rng.below(4)));
+            e.web_searches = rng.chance(10).then_some(1);
             priced(e, &catalog)
         })
         .collect();

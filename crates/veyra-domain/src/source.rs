@@ -78,6 +78,8 @@ pub struct RawUsage {
     pub interface: Interface,
     pub service_tier: ServiceTier,
     pub inference_geo_us: bool,
+    /// Web searches the provider made for the request, charged per search.
+    pub web_searches: Option<u32>,
     pub granularity: Granularity,
     pub session_key: Option<String>,
     pub parent_session_key: Option<String>,

@@ -79,6 +79,7 @@ fn add_at(data: &Ingested, start: UtcMillis, requests: &[(&str, &str, &str)]) {
                 granularity: Granularity::Request,
                 service_tier: ServiceTier::Standard,
                 inference_geo_us: false,
+                web_searches: None,
             };
             let cost = price_event(&event, registry.catalog());
             PricedEvent::new(event, cost)

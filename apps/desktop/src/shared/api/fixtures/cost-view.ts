@@ -56,6 +56,7 @@ function mix(label: string, key: string | null, provider: string | null, events:
     cacheReadNanoUsd: part((e) => e.cacheRead),
     cacheWriteNanoUsd: part((e) => e.cacheWrite),
     outputNanoUsd: part((e) => e.output),
+    webSearchNanoUsd: 0,
   } satisfies CostMix;
 }
 

@@ -20,6 +20,7 @@ pub static EVENT_SUMS_SELECT: LazyLock<String> = LazyLock::new(|| {
          SUM(e.output_total), SUM(e.reasoning), SUM(e.tool_tokens), SUM(e.reported_cost_nusd), \
          COALESCE(SUM(c.input_nusd), 0), COALESCE(SUM(c.cache_read_nusd), 0), \
          COALESCE(SUM(c.cache_write_nusd), 0), COALESCE(SUM(c.output_nusd), 0), \
+         COALESCE(SUM(c.web_search_nusd), 0), \
          COALESCE(SUM(c.total_nusd), 0), SUM(c.cache_read_saving_nusd), \
          SUM(c.cache_write_overhead_nusd), COALESCE(SUM(c.status = 'priced'), 0), \
          COALESCE(SUM(c.status = 'partial'), 0), COALESCE(SUM(c.status = 'unpriced-model'), 0), \
@@ -37,7 +38,7 @@ pub static EVENT_SUMS_SELECT: LazyLock<String> = LazyLock::new(|| {
 });
 
 /// Every stored column of `usage_events` except `id` and `dedup_key`, in binding order.
-pub const EVENT_COLUMNS: [&str; 37] = [
+pub const EVENT_COLUMNS: [&str; 38] = [
     "fingerprint",
     "occurred_at",
     "bucket_start",
@@ -57,6 +58,7 @@ pub const EVENT_COLUMNS: [&str; 37] = [
     "granularity",
     "service_tier",
     "inference_geo_us",
+    "web_searches",
     "request_count",
     "input_uncached",
     "cache_read",
@@ -107,7 +109,7 @@ pub fn dimension_info(
 
 /// Additive measures stored in every rollup table, in this order. Every analytics read
 /// aggregates exactly these with `SUM`.
-pub const ROLLUP_SUM_COLUMNS: [&str; 30] = [
+pub const ROLLUP_SUM_COLUMNS: [&str; 31] = [
     "events",
     "requests",
     "input_uncached",
@@ -123,6 +125,7 @@ pub const ROLLUP_SUM_COLUMNS: [&str; 30] = [
     "cost_cache_read_nusd",
     "cost_cache_write_nusd",
     "cost_output_nusd",
+    "cost_web_search_nusd",
     "cost_total_nusd",
     "cache_read_saving_nusd",
     "cache_write_overhead_nusd",

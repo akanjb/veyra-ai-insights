@@ -162,6 +162,9 @@ pub struct CostMix {
     pub cache_write_nano_usd: i64,
     #[ts(type = "number")]
     pub output_nano_usd: i64,
+    /// Web searches the provider made, charged beside the tokens.
+    #[ts(type = "number")]
+    pub web_search_nano_usd: i64,
 }
 
 /// A model's effective API-equivalent cost per million output tokens.

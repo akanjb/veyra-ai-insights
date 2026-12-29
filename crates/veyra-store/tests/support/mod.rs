@@ -87,6 +87,7 @@ pub fn event(key: &str, at: i64, tokens: TokenCounts) -> UsageEvent {
         granularity: Granularity::Request,
         service_tier: ServiceTier::Standard,
         inference_geo_us: false,
+        web_searches: None,
     }
 }
 

@@ -245,6 +245,11 @@ fn the_migration_fills_the_page_rollups_like_the_rebuild() {
              DROP TABLE rollup_15m_sessions; DROP TABLE rollup_15m_services; \
              DROP TABLE rollup_15m_pricing; DROP TABLE rollup_15m_size_totals; \
              DROP TABLE rollup_15m_tools; \
+             ALTER TABLE usage_events DROP COLUMN web_searches; \
+             ALTER TABLE event_costs DROP COLUMN web_search_nusd; \
+             ALTER TABLE rollup_15m DROP COLUMN cost_web_search_nusd; \
+             ALTER TABLE rollup_15m_totals DROP COLUMN cost_web_search_nusd; \
+             ALTER TABLE rollup_15m_by_dimension DROP COLUMN cost_web_search_nusd; \
              ALTER TABLE rollup_15m DROP COLUMN requests_priced; \
              ALTER TABLE rollup_15m DROP COLUMN output_priced; \
              ALTER TABLE rollup_15m_totals DROP COLUMN requests_priced; \

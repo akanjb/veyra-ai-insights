@@ -26,6 +26,20 @@ fn scan(
     body: &str,
     chunk: usize,
 ) -> Option<RawUsage> {
+    scan_all(prefix, content_type, path, request_id, body, chunk)
+        .into_iter()
+        .next()
+}
+
+/// The request of the response, then the model calls inside it.
+fn scan_all(
+    prefix: &str,
+    content_type: &str,
+    path: &str,
+    request_id: Option<&str>,
+    body: &str,
+    chunk: usize,
+) -> Vec<RawUsage> {
     let route = route(prefix);
     let mut scanner = route.scanner(Some(content_type));
     for piece in body.as_bytes().chunks(chunk) {
@@ -297,7 +311,7 @@ fn a_response_that_was_cut_off_keeps_what_it_said_as_partial() {
             complete: false,
             fallback_id: "f1",
         })
-        .unwrap();
+        .remove(0);
     assert_eq!(raw.natural_key, "anthropic:req_1");
     assert_eq!(raw.tokens.input_uncached, Some(900));
     assert_eq!(raw.accuracy.tokens, Accuracy::Partial);
@@ -314,4 +328,21 @@ fn usage_is_read_from_bodies_too_large_to_parse() {
     let raw = scan("openai", JSON, "/v1/embeddings", None, &body, 1 << 20).unwrap();
     assert_eq!(raw.model.as_deref(), Some("text-embedding-3-large"));
     assert_eq!(raw.tokens.input_uncached, Some(8_000));
+}
+
+#[test]
+fn an_anthropic_response_reports_its_searches_and_inner_calls() {
+    let body = r#"{"id":"msg_1","model":"claude-sonnet-5-5","usage":{"input_tokens":10,"output_tokens":5,"server_tool_use":{"web_search_requests":2},"iterations":[{"type":"message","input_tokens":10,"output_tokens":5},{"type":"advisor_message","model":"claude-opus-5-6","input_tokens":7,"output_tokens":3}]}}"#;
+    let records = scan_all("anthropic", JSON, "/v1/messages", Some("req_1"), body, 64);
+    let seen: Vec<_> = records
+        .iter()
+        .map(|r| (r.natural_key.as_str(), r.tokens.total(), r.web_searches))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("anthropic:req_1", Some(15), Some(2)),
+            ("anthropic:req_1:1", Some(10), None)
+        ]
+    );
 }

@@ -97,7 +97,8 @@ fn days_breakdowns_composition_and_waterfalls_add_up() {
     let parts = all.input_nano_usd
         + all.cache_read_nano_usd
         + all.cache_write_nano_usd
-        + all.output_nano_usd;
+        + all.output_nano_usd
+        + all.web_search_nano_usd;
     assert_eq!(as_f64(parts), total, "token kinds add up to the cost");
 
     assert_eq!(page.waterfalls.len(), 2);

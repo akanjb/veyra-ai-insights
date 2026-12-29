@@ -7,4 +7,8 @@ export type CostMix = {
 /**
  * Model id; `null` for all models and for unknown models.
  */
-key: string | null, label: string, provider: string | null, inputNanoUsd: number, cacheReadNanoUsd: number, cacheWriteNanoUsd: number, outputNanoUsd: number, };
+key: string | null, label: string, provider: string | null, inputNanoUsd: number, cacheReadNanoUsd: number, cacheWriteNanoUsd: number, outputNanoUsd: number, 
+/**
+ * Web searches the provider made, charged beside the tokens.
+ */
+webSearchNanoUsd: number, };

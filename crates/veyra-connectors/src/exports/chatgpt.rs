@@ -329,6 +329,7 @@ fn record(conversation: &str, message: &str, at: f64, input: u64, turn: Turn) ->
         interface: Interface::Browser,
         service_tier: ServiceTier::Standard,
         inference_geo_us: false,
+        web_searches: None,
         granularity: Granularity::Request,
         session_key: Some(format!("chatgpt:{conversation}")),
         parent_session_key: None,

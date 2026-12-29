@@ -128,6 +128,8 @@ pub struct UsageEvent {
     pub service_tier: ServiceTier,
     /// US-only inference was requested (priced with a regional multiplier).
     pub inference_geo_us: bool,
+    /// Web searches the provider made for the request, charged per search.
+    pub web_searches: Option<u32>,
 }
 
 /// Error raised when an event violates domain invariants.

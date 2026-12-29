@@ -7,6 +7,8 @@
 //!   output is inconsistent, so its reasoning is left unreported (never clamped).
 //! - Cache writes are split into 5-minute and 1-hour TTLs; when the split does not add
 //!   up to the total, the total is kept as unspecified TTL.
+//! - The counts of a request leave out the calls that summarised the conversation or asked
+//!   an advisor model; each is billed on its own and becomes a record beside the request.
 //! - `<synthetic>` lines are client-generated placeholders, not API usage.
 
 use std::path::Path;
@@ -72,17 +74,17 @@ pub fn tool_outcomes(line: &Line) -> impl Iterator<Item = ToolOutcome> + '_ {
     })
 }
 
-/// The usage record on this line, `None` when the line carries no API usage, or the
-/// kind of problem that made it unusable.
-pub fn usage(line: &Line, file: &FileKind) -> Result<Option<RawUsage>, &'static str> {
+/// The usage records on this line, none when the line carries no API usage, or the kind of
+/// problem that made it unusable.
+pub fn usage(line: &Line, file: &FileKind) -> Result<Vec<RawUsage>, &'static str> {
     let Some(message) = &line.message else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
     let Some(usage) = &message.usage else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
     if message.model.as_deref() == Some(SYNTHETIC_MODEL) {
-        return Ok(None);
+        return Ok(Vec::new());
     }
     let request = line
         .request_id
@@ -105,7 +107,7 @@ pub fn usage(line: &Line, file: &FileKind) -> Result<Option<RawUsage>, &'static 
     let (session_key, parent_session_key) =
         session_keys(line.session_id.as_deref(), is_subagent, agent.as_deref());
 
-    Ok(Some(RawUsage {
+    let request = RawUsage {
         natural_key: format!("anthropic:{request}"),
         precedence: precedence(completed, &tokens),
         occurred_at,
@@ -118,6 +120,7 @@ pub fn usage(line: &Line, file: &FileKind) -> Result<Option<RawUsage>, &'static 
         interface: interface(line.entrypoint.as_deref()),
         service_tier: service_tier(usage),
         inference_geo_us: usage.inference_geo.as_deref() == Some("us"),
+        web_searches: web_searches(usage),
         granularity: Granularity::Request,
         session_key,
         parent_session_key,
@@ -136,7 +139,52 @@ pub fn usage(line: &Line, file: &FileKind) -> Result<Option<RawUsage>, &'static 
                 })
             })
             .collect(),
-    }))
+    };
+    Ok(with_inner_calls(request, usage))
+}
+
+/// Web searches the provider made for a request.
+fn web_searches(usage: &Usage) -> Option<u32> {
+    let searches = usage.server_tool_use.as_ref()?.web_search_requests?;
+    u32::try_from(searches).ok()
+}
+
+/// A request, then a record for each model call inside it that its own counts leave out:
+/// a summary of the conversation, on the same model, and advice from another model. They
+/// have the request's key and their position, and count as no request of their own.
+pub(crate) fn with_inner_calls(request: RawUsage, usage: &Usage) -> Vec<RawUsage> {
+    let total = |tokens: &TokenCounts| i64::try_from(tokens.total().unwrap_or(0)).unwrap_or(0);
+    let calls = usage.iterations.as_deref().unwrap_or_default();
+    let inner: Vec<RawUsage> = calls
+        .iter()
+        .enumerate()
+        .filter_map(|(position, call)| {
+            let (model, service_tier) = match call.kind.as_deref()? {
+                "compaction" => (request.model.clone(), request.service_tier),
+                "advisor_message" => (call.model.clone(), ServiceTier::Standard),
+                _ => return None,
+            };
+            let (tokens, reasoning_consistent) = canonical_tokens(call);
+            let mut accuracy = request.accuracy;
+            if !reasoning_consistent {
+                accuracy.reasoning = Accuracy::Partial;
+            }
+            Some(RawUsage {
+                natural_key: format!("{}:{position}", request.natural_key),
+                precedence: request.precedence - total(&request.tokens) + total(&tokens),
+                model,
+                tokens,
+                requests: Some(0),
+                service_tier,
+                web_searches: None,
+                reported_cost: None,
+                accuracy,
+                tool_calls: Vec::new(),
+                ..request.clone()
+            })
+        })
+        .collect();
+    std::iter::once(request).chain(inner).collect()
 }
 
 /// The usage in Claude Code's documented `api_request` OpenTelemetry event (ADR-038).
@@ -170,10 +218,8 @@ pub fn telemetry_usage(record: &TelemetryRecord) -> Option<RawUsage> {
                 ephemeral_1h_input_tokens: long,
             }),
         },
-        output_tokens_details: None,
-        service_tier: None,
-        inference_geo: None,
         speed: record.text("speed").map(str::to_owned),
+        ..Usage::default()
     };
     let (tokens, reasoning_consistent) = canonical_tokens(&usage);
     let agent = record.text("agent_id");
@@ -193,6 +239,7 @@ pub fn telemetry_usage(record: &TelemetryRecord) -> Option<RawUsage> {
         interface: interface(record.text("app.entrypoint")),
         service_tier: service_tier(&usage),
         inference_geo_us: false,
+        web_searches: None,
         granularity: Granularity::Request,
         session_key,
         parent_session_key,
@@ -280,13 +327,28 @@ fn canonical_tokens(usage: &Usage) -> (TokenCounts, bool) {
     (tokens, thinking.is_none() || reasoning.is_some())
 }
 
-/// Canonical tokens, service tier and reasoning consistency of an Anthropic Messages
-/// API `usage` block relayed by the capture proxy (ADR-039). It is the block Claude
+/// What an Anthropic Messages API `usage` block says of its request.
+pub(crate) struct ApiUsage {
+    pub tokens: TokenCounts,
+    pub service_tier: ServiceTier,
+    pub reasoning_consistent: bool,
+    pub web_searches: Option<u32>,
+    /// The block itself, for [`with_inner_calls`].
+    pub block: Usage,
+}
+
+/// Reads a `usage` block relayed by the capture proxy (ADR-039). It is the block Claude
 /// Code logs, so the same rules apply.
-pub(crate) fn api_usage(usage: &serde_json::Value) -> Option<(TokenCounts, ServiceTier, bool)> {
-    let usage = Usage::deserialize(usage).ok()?;
-    let (tokens, consistent) = canonical_tokens(&usage);
-    Some((tokens, service_tier(&usage), consistent))
+pub(crate) fn api_usage(usage: &serde_json::Value) -> Option<ApiUsage> {
+    let block = Usage::deserialize(usage).ok()?;
+    let (tokens, reasoning_consistent) = canonical_tokens(&block);
+    Some(ApiUsage {
+        tokens,
+        service_tier: service_tier(&block),
+        reasoning_consistent,
+        web_searches: web_searches(&block),
+        block,
+    })
 }
 
 fn precedence(completed: bool, tokens: &TokenCounts) -> i64 {

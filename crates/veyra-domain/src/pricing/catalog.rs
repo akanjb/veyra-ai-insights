@@ -123,6 +123,7 @@ mod tests {
             base: rates(1),
             tiers: Vec::new(),
             modifiers: Modifiers::default(),
+            web_search: None,
             source_url: "https://example.com/pricing".to_owned(),
             verified_at: CivilDate::new(2026, 11, 8).unwrap(),
             history_assumed: false,

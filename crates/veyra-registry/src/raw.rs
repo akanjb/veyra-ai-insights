@@ -54,6 +54,8 @@ pub struct RawDefaults {
     pub verified_at: String,
     #[serde(default)]
     pub history_assumed: bool,
+    /// USD per 1,000 web searches, for every rule of the file.
+    pub web_search_per_1000: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]

@@ -33,6 +33,8 @@ pub struct CostSums {
     pub cache_read: NanoUsd,
     pub cache_write: NanoUsd,
     pub output: NanoUsd,
+    /// Web searches, charged beside the tokens.
+    pub web_search: NanoUsd,
     pub total: NanoUsd,
     /// Sum over events where the saving was computable.
     pub cache_read_saving: Option<NanoUsd>,
@@ -104,6 +106,7 @@ impl CostSums {
         self.cache_read = self.cache_read + other.cache_read;
         self.cache_write = self.cache_write + other.cache_write;
         self.output = self.output + other.output;
+        self.web_search = self.web_search + other.web_search;
         self.total = self.total + other.total;
         self.cache_read_saving = add_money_opt(self.cache_read_saving, other.cache_read_saving);
         self.cache_write_overhead =

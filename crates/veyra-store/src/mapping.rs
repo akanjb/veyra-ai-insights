@@ -21,7 +21,8 @@ pub const EVENT_SELECT: &str = "SELECT e.id, e.dedup_key, e.occurred_at, e.conne
      e.granularity, e.service_tier, e.inference_geo_us, e.request_count, e.input_uncached, \
      e.cache_read, e.cache_write_short, e.cache_write_long, e.cache_write_unspecified, \
      e.output_total, e.reasoning, e.tool_tokens, e.reported_cost_nusd, e.acc_tokens, \
-     e.acc_cache, e.acc_reasoning, e.acc_requests, e.acc_cost, e.fingerprint \
+     e.acc_cache, e.acc_reasoning, e.acc_requests, e.acc_cost, e.fingerprint, \
+     e.web_searches \
      FROM usage_events e \
      LEFT JOIN sessions s ON s.id = e.session_id \
      LEFT JOIN sessions ps ON ps.id = s.parent_session_id \
@@ -55,9 +56,11 @@ pub fn row_to_event(row: &Row<'_>) -> Result<(i64, UsageEvent, i64), StoreError>
     let interface: String = row.get(15)?;
     let granularity: String = row.get(17)?;
     let tier: String = row.get(18)?;
-    let requests = count(20)?
-        .map(|n| u32::try_from(n).map_err(|_| corrupt("request count")))
-        .transpose()?;
+    let small = |index: usize, what: &str| -> Result<Option<u32>, StoreError> {
+        count(index)?
+            .map(|n| u32::try_from(n).map_err(|_| corrupt(what)))
+            .transpose()
+    };
 
     let event = UsageEvent {
         dedup_key: DedupKey::new(row.get::<_, String>(1)?).map_err(corrupt)?,
@@ -88,7 +91,8 @@ pub fn row_to_event(row: &Row<'_>) -> Result<(i64, UsageEvent, i64), StoreError>
         service_tier: ServiceTier::parse(&tier)
             .ok_or_else(|| corrupt(format!("service tier `{tier}`")))?,
         inference_geo_us: row.get::<_, i64>(19)? != 0,
-        requests,
+        web_searches: small(36, "web searches")?,
+        requests: small(20, "request count")?,
         tokens: TokenCounts {
             input_uncached: count(21)?,
             cache_read: count(22)?,

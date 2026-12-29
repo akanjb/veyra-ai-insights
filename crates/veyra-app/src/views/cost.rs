@@ -522,6 +522,7 @@ fn mix(label: RowLabel, sums: &BaseSums) -> CostMix {
         cache_read_nano_usd: cost.cache_read.0,
         cache_write_nano_usd: cost.cache_write.0,
         output_nano_usd: cost.output.0,
+        web_search_nano_usd: cost.web_search.0,
     }
 }
 

@@ -196,6 +196,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - A damaged or hostile export can no longer use up the memory: one conversation may take 256 MiB at most.
 
 ### Changed
+- **Web searches count toward the cost.** Claude charges $10 per 1,000 web searches beside the tokens. Veyra reads their number from Claude Code's logs and from responses relayed by the proxy, adds the fee to the API-equivalent cost, and shows it on the Cost page as a part of its own. Automatic summaries of a long conversation and calls to an advisor model, which those counts leave out, are recorded beside the request that made them. Claude Code's logs are read once more for this.
 - **Codex sessions are read as they grow.** Only the new lines of a session are read, not the whole file each time it changes, and sessions above 256 MB are read too. Migration 0014 stores what the reader has to remember with the read position; it holds no content.
 - **Less work while a tool is in use.** After a change Veyra reads the changed file instead of looking through every folder and file of every source. Requests that arrive during a scan are answered by one more scan, and a file whose date changed without new content is checked once.
 - **Faster pages with a long history.** Sources & Health, a session's page and the Storage page no longer read the whole history. The Sources page shows the requests stored by each source's own reader.

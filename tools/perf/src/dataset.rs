@@ -193,6 +193,7 @@ fn synthetic_event(
         granularity: Granularity::Request,
         service_tier: ServiceTier::Standard,
         inference_geo_us: false,
+        web_searches: None,
     })
 }
 

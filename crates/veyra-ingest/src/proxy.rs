@@ -443,16 +443,16 @@ impl Shared {
             complete,
             fallback_id: &fallback_id,
         });
-        if let Some(usage) = usage {
+        if !usage.is_empty() {
             self.store(usage, route.descriptor());
         }
     }
 
-    fn store(&self, usage: RawUsage, descriptor: &ConnectorDescriptor) {
+    fn store(&self, usage: Vec<RawUsage>, descriptor: &ConnectorDescriptor) {
         match store_usage(
             &self.store,
             &self.registry,
-            [(usage, descriptor)],
+            usage.into_iter().map(|usage| (usage, descriptor)),
             Store::write_events,
         ) {
             Ok((stored, report)) => {
