@@ -38,7 +38,7 @@ use crate::dto::{
 use crate::error::ApiError;
 use crate::export::{self, FileSaver};
 use crate::names::DisplayNames;
-use crate::shell::{AppControl, FilePicker, Question, confirmed};
+use crate::shell::{AppControl, FilePicker, Question, confirmed, grouped};
 use crate::start::{StartFailure, Started};
 use crate::views::audit::note;
 use crate::{scope, views};
@@ -737,7 +737,7 @@ impl Api {
                 message: format!(
                     "Replace the usage stored in Veyra with the backup {name}, which holds \
                      {} events? Veyra restarts to do so.",
-                    contents.events
+                    grouped(contents.events)
                 ),
                 agree: "Restore and restart",
             },
@@ -814,7 +814,8 @@ impl Api {
             &Question {
                 title: "Delete stored usage",
                 message: format!(
-                    "Delete {events} stored events from Veyra? A backup is taken first."
+                    "Delete {} stored events from Veyra? A backup is taken first.",
+                    grouped(events)
                 ),
                 agree: "Back up and delete",
             },

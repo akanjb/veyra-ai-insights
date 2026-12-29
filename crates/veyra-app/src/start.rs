@@ -140,7 +140,7 @@ impl Api {
     }
 
     /// Asks the user, sets a database that cannot be opened aside, under another name in the same folder,
-    /// and restarts with an empty one. Usage is then read again from the enabled sources.
+    /// and restarts with an empty one. Usage is read again once the sources are turned on.
     ///
     /// # Errors
     /// [`ApiError::Validation`] when the database is open or the user does not agree;
@@ -157,7 +157,7 @@ impl Api {
             &Question {
                 title: "Start with an empty database",
                 message: "Set the damaged database aside and start with an empty one? Veyra \
-                          restarts and reads your sources again."
+                          restarts, and reads your usage again once you turn the sources on."
                     .to_owned(),
                 agree: "Start empty",
             },
