@@ -743,7 +743,7 @@ flowchart LR
 
 | Layer | Technology | Why |
 |---|---|---|
-| Desktop shell | **Tauri 2.12** | System webview: small installers, low memory, capability-based IPC security |
+| Desktop shell | **Tauri 2.13** | System webview: small installers, low memory, capability-based IPC security |
 | Core | **Rust 1.99** (edition 2024) | Memory safety, low footprint, excellent SQLite and filesystem libraries |
 | Storage | **SQLite** via rusqlite (bundled) | Embedded and zero-ops, with WAL for safe concurrent reads |
 | UI | **React 19.3** + **TypeScript 6.0** (strict) | Mature ecosystem; strict typing end to end |

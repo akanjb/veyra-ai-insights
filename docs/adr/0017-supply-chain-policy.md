@@ -16,8 +16,7 @@ In May 2026, 84 malicious versions of 42 `@tanstack/*` packages were published a
 5. **CI checks.** CI runs cargo-deny (advisories, licences, sources) and `pnpm audit`. Dependency review and CodeQL are suspended while the repository is private (ADR-021).
 6. **Admission review.** Every new dependency goes through the admission checklist in `CONTRIBUTING.md`.
 
-**Recorded exceptions:**
-- `RUSTSEC-2024-0370` (`proc-macro-error` unmaintained; not a vulnerability). A build-time macro dependency of Tauri's Linux GTK3 bindings (`glib-macros` 0.18). Ignored in `deny.toml` until Tauri moves off gtk-rs 0.18.
+**Recorded exceptions:** none. `RUSTSEC-2024-0370` (`proc-macro-error` unmaintained) was ignored until Tauri 2.13 moved its Linux libraries off gtk-rs 0.18, which removed the crate.
 
 ## Alternatives considered
 

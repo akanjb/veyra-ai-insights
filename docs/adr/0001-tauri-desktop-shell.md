@@ -9,7 +9,7 @@ Veyra must run locally on Windows, macOS and Linux with low memory and CPU, a sm
 
 ## Decision
 
-Use **Tauri 2** (pinned `tauri = 2.12.5`, CLI 2.12.4) with a Rust core and the system webview (WebView2 / WKWebView / WebKitGTK 4.1).
+Use **Tauri 2** (pinned `tauri = 2.13.1`, CLI 2.13.1) with a Rust core and the system webview (WebView2 / WKWebView / WebKitGTK 4.1).
 
 ## Alternatives considered
 

@@ -7,11 +7,7 @@ all-features = true
 # Fail on any RustSec advisory (vulnerability, unmaintained, unsound, yanked).
 version = 2
 yanked = "deny"
-ignore = [
-  # proc-macro-error: unmaintained (not a vulnerability). Build-time only, pulled in by
-  # Tauri's Linux GTK3 bindings (glib-macros 0.18). Remove when Tauri drops gtk-rs 0.18.
-  { id = "RUSTSEC-2024-0370", reason = "transitive via tauri on Linux; unmaintained, not vulnerable" },
-]
+ignore = []
 
 [licenses]
 version = 2
