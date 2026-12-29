@@ -1,10 +1,9 @@
-import { useMemo } from "react";
-
 import { fmt } from "../format";
 import { labelledGrid } from "./axes";
 import { Chart, baseOption, legendStyle, tooltipStyle, type ChartOption } from "./chart";
 import { useChartTheme, type ChartTheme } from "./theme";
 import { tooltipContent } from "./tooltip";
+import { useChartOption } from "./use-chart-option";
 
 export interface TimelinePoint {
   at: number;
@@ -92,6 +91,6 @@ export function Timeline({
   timeZone?: string;
 }) {
   const theme = useChartTheme();
-  const option = useMemo(() => timelineOption(theme, points, timeZone), [theme, points, timeZone]);
+  const option = useChartOption(timelineOption, theme, points, timeZone);
   return <Chart option={option} label={label} height={260} />;
 }

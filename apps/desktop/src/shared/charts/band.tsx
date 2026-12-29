@@ -2,14 +2,13 @@
  * A daily statistic with its spread: the median as a line, the band from the median to
  * the 90th percentile, and the mean as a dashed line.
  */
-import { useMemo } from "react";
-
 import { MISSING, fmt } from "../format";
 import { dateAxis, labelledGrid, valueAxis } from "./axes";
 import { Chart, baseOption, legendStyle, tooltipStyle, type ChartOption } from "./chart";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
 import { tooltipContent } from "./tooltip";
+import { useChartOption } from "./use-chart-option";
 
 /** One day's statistics; `null` where the day has no data. */
 export interface BandPoint {
@@ -130,10 +129,7 @@ export function BandTrend({
   counted: string;
 }) {
   const theme = useChartTheme();
-  const option = useMemo(
-    () => bandOption(theme, points, format, counted),
-    [theme, points, format, counted],
-  );
+  const option = useChartOption(bandOption, theme, points, format, counted);
   return <Chart option={option} label={label} height={240} />;
 }
 

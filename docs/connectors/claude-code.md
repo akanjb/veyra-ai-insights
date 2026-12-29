@@ -5,7 +5,7 @@
 | **Connector id** | `claude-code` |
 | **Covers** | Claude Code CLI, the Code tab of the Claude desktop app, and the IDE extensions (they share one log format) |
 | **Format** | JSON Lines, append-only, **undocumented** by the vendor (labelled as such in the app) |
-| **Parser version** | 1 (bump it whenever parsing changes; files read by an older version are re-read) |
+| **Parser version** | 3 (bump it whenever parsing changes; files read by an older version are re-read) |
 | **Observed versions** | 2.1.275 – 2.1.317 (validation spike, 2026-11-08) |
 | **Accuracy** | Tokens, cache, reasoning, requests: **Exact**. Cost: **Estimated** (API-equivalent) |
 | **Code** | [`crates/veyra-connectors/src/claude_code`](../../crates/veyra-connectors/src/claude_code) |

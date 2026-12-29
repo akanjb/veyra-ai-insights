@@ -1,11 +1,10 @@
-import { useMemo } from "react";
-
 import { MISSING, fmt } from "../format";
 import { dateAxis, labelledGrid, valueAxis } from "./axes";
 import { Chart, baseOption, legendStyle, tooltipStyle, type ChartOption } from "./chart";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
 import { tooltipContent, type TooltipLine } from "./tooltip";
+import { useChartOption } from "./use-chart-option";
 
 export interface LineSeries {
   name: string;
@@ -112,10 +111,7 @@ export function LineTrend({
   thresholds?: readonly Threshold[];
 }) {
   const theme = useChartTheme();
-  const option = useMemo(
-    () => lineOption(theme, dates, series, format, thresholds),
-    [theme, dates, series, format, thresholds],
-  );
+  const option = useChartOption(lineOption, theme, dates, series, format, thresholds);
   return <Chart option={option} label={label} height={260} />;
 }
 

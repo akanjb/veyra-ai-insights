@@ -14,6 +14,7 @@ import type {
 
 import { ApiCallError } from "../api-errors";
 import { activity, localDay, measuresOf, rank, select, tokensOf, type Flat } from "./aggregate";
+import { cache } from "./cache-view";
 import { FIXTURE_PROJECTS, fixtureLabel, fixtureProject } from "./dataset";
 import { daysOf, groupBy, overview, sessions } from "./views";
 
@@ -126,23 +127,24 @@ export class FixtureProjects {
   }
 
   /** A merged project's detail is that of the project it is part of. */
-  detail(flat: readonly Flat[], scope: Scope, asked: number, rankBy: RankBy): ProjectDetail {
+  detail(flat: readonly Flat[], page: Scope, asked: number, rankBy: RankBy): ProjectDetail {
     this.check(asked, "get_project");
     const id = this.effective(asked);
-    const own = flat.filter((f) => f.session.project.id === id);
-    const summary = overview(own, scope, rankBy);
-    const selected = select(own, scope, scope.start, scope.end);
+    // The page of a project shows that project, whatever project the filter names.
+    const scope = { ...page, filters: { ...page.filters, projects: [String(id)] } };
+    const summary = overview(flat, scope, rankBy);
+    const selected = select(flat, scope, scope.start, scope.end);
     const byProvider = groupBy(
       selected,
       (f) => f.event.provider,
       (f) => ({ label: fixtureLabel(f.event.provider).label, provider: null }),
     );
-    const list = sessions(own, { scope, sort: "cost", page: 0, pageSize: 10 });
+    const list = sessions(flat, { scope, sort: "cost", page: 0, pageSize: 10 });
     return {
       project: this.info(id),
       kpis: summary.kpis,
       netCacheBenefitNanoUsd: {
-        ...summary.kpis.costNanoUsd,
+        ...cache(flat, scope).kpis.netBenefitNanoUsd,
         definition: "Fixture: net cache benefit.",
       },
       composition: summary.composition,

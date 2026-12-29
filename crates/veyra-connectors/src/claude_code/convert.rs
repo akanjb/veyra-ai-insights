@@ -41,7 +41,11 @@ impl FileKind {
     pub fn of(relative: &Path) -> Self {
         match plain_components(relative).as_deref() {
             Some([_, _, "subagents", file]) => Self::Subagent {
-                agent: file.trim_end_matches(".jsonl").to_owned(),
+                // `agent-<id>.jsonl`, where `<id>` is what its lines call `agentId`.
+                agent: {
+                    let name = file.trim_end_matches(".jsonl");
+                    name.strip_prefix("agent-").unwrap_or(name).to_owned()
+                },
             },
             _ => Self::Main,
         }

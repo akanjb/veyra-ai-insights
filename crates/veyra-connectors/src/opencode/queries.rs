@@ -49,7 +49,9 @@ const TOOLS_V2_ROWS: DatabaseQuery = DatabaseQuery {
           FROM session_part p WHERE p.type = 'tool'",
 };
 
-/// Usage of assistant messages (1.2 to 1.x).
+/// Usage of assistant messages (1.2 to 1.x). A fork copies the messages of its parent under
+/// new ids and is not marked as one, but the copies keep the time they were first created,
+/// which is before the fork itself. They are left to the parent.
 const USAGE_V1: DatabaseQuery = DatabaseQuery {
     tables: &["session", "message"],
     sql: "SELECT 'usage' AS kind, 1 AS schema, m.id AS id, m.session_id AS session, \
@@ -67,7 +69,8 @@ const USAGE_V1: DatabaseQuery = DatabaseQuery {
           json_extract(m.data, '$.tokens.cache.write') AS cache_write \
           FROM message m JOIN session s ON s.id = m.session_id \
           WHERE json_extract(m.data, '$.role') = 'assistant' \
-            AND json_extract(m.data, '$.tokens') IS NOT NULL",
+            AND json_extract(m.data, '$.tokens') IS NOT NULL \
+            AND COALESCE(json_extract(m.data, '$.time.created'), m.time_created) >= s.time_created",
 };
 
 /// Tool calls (1.2 to 1.x).

@@ -2,14 +2,13 @@
  * Several quantities side by side for each group: per local day, or per named thing such
  * as a model.
  */
-import { useMemo } from "react";
-
 import { fmt } from "../format";
 import { dateAxis, labelledGrid, nameAxis, valueAxis } from "./axes";
 import { Chart, baseOption, legendStyle, tooltipStyle, type ChartOption } from "./chart";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
 import { tooltipContent } from "./tooltip";
+import { useChartOption } from "./use-chart-option";
 
 export interface GroupSeries {
   name: string;
@@ -107,10 +106,7 @@ export function GroupedBars({
   onSelectDate?: (date: string) => void;
 }) {
   const theme = useChartTheme();
-  const option = useMemo(
-    () => groupedOption(theme, groups, series, format),
-    [theme, groups, series, format],
-  );
+  const option = useChartOption(groupedOption, theme, groups, series, format);
   const select =
     onSelectDate === undefined || groups.kind !== "days"
       ? undefined

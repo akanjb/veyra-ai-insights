@@ -173,7 +173,8 @@ fn services<R: Runtime>(
     ));
     back_up_daily(Arc::clone(&storage))?;
     let registry = Arc::new(Registry::bundled().map_err(|e| e.to_string())?);
-    let connectors = veyra_connectors::all();
+    let env = discovery_env();
+    let connectors = veyra_connectors::for_env(&env);
     let descriptors: Vec<_> = connectors.iter().map(|c| c.descriptor().clone()).collect();
     let applications: Vec<_> = descriptors
         .iter()
@@ -216,7 +217,7 @@ fn services<R: Runtime>(
         store: Arc::clone(&store),
         registry,
         connectors: connectors.into(),
-        env: discovery_env(),
+        env,
         scratch: dir.join(SNAPSHOTS),
         config: WorkerConfig::default(),
         on_change: notify_changes(app),

@@ -1,11 +1,10 @@
-import { useMemo } from "react";
-
 import { fmt } from "../format";
 import { labelledGrid, nameAxis } from "./axes";
 import { Chart, baseOption, legendStyle, tooltipStyle, type ChartOption } from "./chart";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
 import { tooltipContent } from "./tooltip";
+import { useChartOption } from "./use-chart-option";
 
 /** One part of every row, e.g. a token kind. */
 export interface SharePart {
@@ -95,10 +94,7 @@ export function ShareBars({
   label: string;
 }) {
   const theme = useChartTheme();
-  const option = useMemo(
-    () => shareOption(theme, parts, rows, format),
-    [theme, parts, rows, format],
-  );
+  const option = useChartOption(shareOption, theme, parts, rows, format);
   return <Chart option={option} label={label} height={Math.max(140, rows.length * 32 + 48)} />;
 }
 

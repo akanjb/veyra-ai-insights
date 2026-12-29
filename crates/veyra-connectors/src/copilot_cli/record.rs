@@ -29,6 +29,8 @@ pub struct Data {
     // tool.execution_start and tool.execution_complete
     pub tool_call_id: Option<String>,
     pub tool_name: Option<String>,
+    /// The model that asked for the tool; newer versions write it.
+    pub model: Option<String>,
     pub success: Option<bool>,
     // session.shutdown
     pub model_metrics: Option<BTreeMap<String, ModelMetrics>>,

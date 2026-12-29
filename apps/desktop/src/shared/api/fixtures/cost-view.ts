@@ -5,17 +5,20 @@
 import type {
   BreakdownDimension,
   BudgetLevel,
+  BudgetStatus,
   Cost,
   CostMix,
   Scope,
   Waterfall,
   WaterfallStep,
 } from "@veyra/contracts";
+import { replaceEqualDeep } from "@tanstack/react-query";
 
 import { addDays, monthStart, todayIn } from "../../filters/dates";
 import { kpi, localDay, measuresOf, previousRange, rank, select, type Flat } from "./aggregate";
 import type { FixtureBilling } from "./billing-view";
 import type { FixtureEvent } from "./dataset";
+import type { FixtureProjects } from "./projects-view";
 import { KEYS } from "./usage-view";
 import { daysOf, groupBy, sessions } from "./views";
 
@@ -202,24 +205,30 @@ function costKpis(p: Periods, billing: FixtureBilling): Cost["kpis"] {
   };
 }
 
-function budgetRows(flat: readonly Flat[], scope: Scope, billing: FixtureBilling, now: number) {
-  const unfiltered = {
-    ...scope,
-    filters: { providers: [], models: [], apps: [], interfaces: [], projects: [] },
-  };
-  const month = outlook(flat, unfiltered, now);
-  return billing.budgets().map(({ id, budget }) => ({
-    id,
-    label: budget.label,
-    project: null,
-    matchesScope: Object.values(scope.filters).every((values) => values.length === 0),
-    limitNanoUsd: budget.limitNanoUsd,
-    warnPercent: budget.warnPercent,
-    monthToDateNanoUsd: month.monthToDateNanoUsd,
-    forecastNanoUsd: month.forecastNanoUsd,
-    level: level(month.monthToDateNanoUsd, budget.limitNanoUsd, budget.warnPercent),
-    forecastLevel: level(month.forecastNanoUsd, budget.limitNanoUsd, budget.warnPercent),
-  }));
+/** Every budget this month, over all usage or one project's. Page filters do not apply. */
+function budgetRows(
+  flat: readonly Flat[],
+  scope: Scope,
+  { billing, projects, now }: CostState,
+): BudgetStatus[] {
+  return billing.budgets().map(({ id, budget }) => {
+    const project = budget.projectId === null ? null : projects.shown(budget.projectId);
+    const projectIds = project === null ? [] : [String(project.id)];
+    const filters = { providers: [], models: [], apps: [], interfaces: [], projects: projectIds };
+    const month = outlook(flat, { ...scope, filters }, now);
+    return {
+      id,
+      label: budget.label,
+      project: project && { key: String(project.id), label: project.label },
+      matchesScope: replaceEqualDeep(scope.filters, filters) === scope.filters,
+      limitNanoUsd: budget.limitNanoUsd,
+      warnPercent: budget.warnPercent,
+      monthToDateNanoUsd: month.monthToDateNanoUsd,
+      forecastNanoUsd: month.forecastNanoUsd,
+      level: level(month.monthToDateNanoUsd, budget.limitNanoUsd, budget.warnPercent),
+      forecastLevel: level(month.forecastNanoUsd, budget.limitNanoUsd, budget.warnPercent),
+    };
+  });
 }
 
 /** Cost by token kind and effective rates, for the priced models. */
@@ -265,12 +274,15 @@ const DEFINITIONS: Cost["definitions"] = {
   charges: "Fixture: recorded charges.",
 };
 
-export function costView(
-  flat: readonly Flat[],
-  scope: Scope,
-  billing: FixtureBilling,
-  now: number,
-): Cost {
+/** What the Cost page depends on besides the usage. */
+export interface CostState {
+  billing: FixtureBilling;
+  projects: FixtureProjects;
+  now: number;
+}
+
+export function costView(flat: readonly Flat[], scope: Scope, state: CostState): Cost {
+  const { billing, now } = state;
   const p = periodsOf(flat, scope);
   const total = cost(p.selected.map((f) => f.event));
   const daily = dailyCost(p.selected, scope, p.days);
@@ -287,7 +299,7 @@ export function costView(
       previousCumulativeNanoUsd: p.compared ? (previousRunning[i] ?? 0) : null,
     })),
     month: outlook(flat, scope, now),
-    budgets: budgetRows(flat, scope, billing, now),
+    budgets: budgetRows(flat, scope, state),
     breakdowns: BREAKDOWNS.map((dimension) => ({
       dimension,
       rows: rank(

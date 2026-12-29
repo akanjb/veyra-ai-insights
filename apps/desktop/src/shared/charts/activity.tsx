@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
 
 import { fmt } from "../format";
 import { labelledGrid } from "./axes";
@@ -6,6 +6,7 @@ import { Chart, baseOption, tooltipStyle, type ChartOption } from "./chart";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
 import { tooltipContent } from "./tooltip";
+import { useChartOption } from "./use-chart-option";
 
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 
@@ -156,7 +157,7 @@ export function CalendarHeatmap({
     const element = pane.current;
     if (element !== null) element.scrollLeft = element.scrollWidth;
   }, []);
-  const option = useMemo(() => calendarOption(theme, days, format), [theme, days, format]);
+  const option = useChartOption(calendarOption, theme, days, format);
   const onClick =
     onSelectDate === undefined
       ? undefined
@@ -191,7 +192,7 @@ export function HourHeatmap({
   label: string;
 }) {
   const theme = useChartTheme();
-  const option = useMemo(() => hourOption(theme, cells, format), [theme, cells, format]);
+  const option = useChartOption(hourOption, theme, cells, format);
   return <Chart option={option} label={label} height={220} />;
 }
 

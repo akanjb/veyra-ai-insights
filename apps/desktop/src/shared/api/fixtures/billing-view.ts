@@ -18,6 +18,15 @@ function refuse(command: string, message: string, kind: "validation" | "notFound
   throw new ApiCallError(command, { kind, message });
 }
 
+/** A label as stored: trimmed, and as long as the core accepts. */
+function checkedLabel(command: string, value: string): string {
+  const label = value.trim();
+  const length = Array.from(label).length;
+  if (length < 1 || length > 80)
+    refuse(command, "the label must have 1 to 80 characters", "validation");
+  return label;
+}
+
 function daysInMonth(day: string): number {
   const [year = 0, month = 1] = day.split("-").map(Number);
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -77,9 +86,7 @@ export class FixtureBilling {
 
   saveEntry(id: number | null, input: BillingEntryInput): BillingEntryInfo {
     const command = "save_billing_entry";
-    const label = input.label.trim();
-    if (label === "" || label.length > 80)
-      refuse(command, "the label must have 1 to 80 characters", "validation");
+    const label = checkedLabel(command, input.label);
     if (input.amountNano <= 0)
       refuse(command, "the amount must be greater than zero", "validation");
     if (input.endsOn !== null && input.recurrence === "once")
@@ -101,8 +108,7 @@ export class FixtureBilling {
 
   saveBudget(id: number | null, input: BudgetInput): BudgetInfo {
     const command = "save_budget";
-    const label = input.label.trim();
-    if (label === "") refuse(command, "the label must have 1 to 80 characters", "validation");
+    const label = checkedLabel(command, input.label);
     if (input.limitNanoUsd <= 0)
       refuse(command, "the amount must be greater than zero", "validation");
     if (input.warnPercent < 1 || input.warnPercent > 100)

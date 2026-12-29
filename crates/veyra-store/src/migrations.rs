@@ -22,6 +22,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0010_priced_units.sql"),
     include_str!("../migrations/0011_deleted_events.sql"),
     include_str!("../migrations/0012_run_retention.sql"),
+    include_str!("../migrations/0013_opencode_tool_calls.sql"),
 ];
 
 /// The last version whose migration adds rollup levels or columns. Every level is filled for existing
@@ -183,6 +184,55 @@ mod tests {
         assert_eq!(
             index, 1,
             "the event index is kept, the catalogue index is gone"
+        );
+    }
+
+    #[test]
+    fn opencode_tool_calls_are_keyed_by_their_message_too() {
+        let mut connection = memory();
+        for sql in &super::MIGRATIONS[..12] {
+            connection.execute_batch(sql).unwrap();
+        }
+        connection.pragma_update(None, "user_version", 12).unwrap();
+        for (id, connector, key, call) in [
+            (1, "opencode", "opencode:msg_1", "functions.bash:0"),
+            (2, "claude-code", "anthropic:req_1", "toolu_1"),
+        ] {
+            connection
+                .execute(
+                    "INSERT INTO usage_events (id, dedup_key, fingerprint, occurred_at, bucket_start, \
+                     connector_id, parser_version, is_subagent, app_id, interface, granularity, \
+                     service_tier, inference_geo_us, \
+                     acc_tokens, acc_cache, acc_reasoning, acc_requests, acc_cost, \
+                     ingested_at) \
+                     VALUES (?1, ?2, 0, 0, 0, ?3, 2, 0, ?3, 'cli', 'request', 'standard', 0, \
+                     'exact', 'exact', 'exact', 'exact', 'exact', 0)",
+                    rusqlite::params![id, key, connector],
+                )
+                .unwrap();
+            connection
+                .execute(
+                    "INSERT INTO tool_calls (event_id, tool_use_id, tool_name, is_error) \
+                     VALUES (?1, ?2, 'bash', 0)",
+                    rusqlite::params![id, call],
+                )
+                .unwrap();
+        }
+
+        assert_eq!(migrate(&mut connection).unwrap(), LATEST_SCHEMA_VERSION);
+        let keys: Vec<(i64, String)> = connection
+            .prepare("SELECT event_id, tool_use_id FROM tool_calls ORDER BY event_id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            keys,
+            [
+                (1, "opencode:msg_1:functions.bash:0".to_owned()),
+                (2, "toolu_1".to_owned())
+            ]
         );
     }
 

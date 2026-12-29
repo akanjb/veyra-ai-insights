@@ -2,14 +2,13 @@
  * Swimlanes: one row per item (such as a model), one cell per local day, shaded by the
  * day's value. Shows when each item was used and how heavily.
  */
-import { useMemo } from "react";
-
 import { MISSING, fmt } from "../format";
 import { dateAxis, labelledGrid, nameAxis } from "./axes";
 import { Chart, baseOption, tooltipStyle, type ChartOption } from "./chart";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
 import { tooltipContent } from "./tooltip";
+import { useChartOption } from "./use-chart-option";
 
 export interface Lane {
   label: string;
@@ -81,10 +80,7 @@ export function Lanes({
   label: string;
 }) {
   const theme = useChartTheme();
-  const option = useMemo(
-    () => lanesOption(theme, dates, lanes, format),
-    [theme, dates, lanes, format],
-  );
+  const option = useChartOption(lanesOption, theme, dates, lanes, format);
   return <Chart option={option} label={label} height={Math.max(140, lanes.length * 26 + 40)} />;
 }
 

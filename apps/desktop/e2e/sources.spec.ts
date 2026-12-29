@@ -19,8 +19,10 @@ test("skipping consent shows unknown values, never zeros", async ({ page }) => {
   await open(page, "/", { fresh: true });
   await page.getByRole("button", { name: "Not now" }).click();
   await expect(page.getByText("No usage recorded in this period")).toBeVisible();
-  // Tokens, requests and cache hit ratio are unknown without data.
-  await expect(page.locator("main").getByText("—", { exact: true })).toHaveCount(3);
+  for (const label of ["Tokens", "Requests", "Cache hit ratio"]) {
+    const tile = page.locator("main div").filter({ has: page.getByText(label, { exact: true }) });
+    await expect(tile.last().locator("[data-numeric]").first(), label).toHaveText("—");
+  }
 });
 
 for (const theme of THEMES) {

@@ -14,16 +14,23 @@ mod lines;
 pub mod opencode;
 mod shared;
 
-use veyra_domain::source::SourceConnector;
+use veyra_domain::source::{DiscoveryEnv, SourceConnector};
 
-/// Every connector shipped in this build.
+/// Every connector shipped in this build, for tools that keep their files where they do by
+/// default.
 #[must_use]
 pub fn all() -> Vec<Box<dyn SourceConnector>> {
+    for_env(&DiscoveryEnv::default())
+}
+
+/// Every connector shipped in this build, for the locations set in `env`.
+#[must_use]
+pub fn for_env(env: &DiscoveryEnv) -> Vec<Box<dyn SourceConnector>> {
     vec![
         Box::new(claude_code::ClaudeCode::new()),
         Box::new(codex::Codex::new()),
         Box::new(gemini_cli::GeminiCli::new()),
-        Box::new(opencode::OpenCode::new()),
+        Box::new(opencode::OpenCode::new(env)),
         Box::new(copilot_cli::CopilotCli::new()),
     ]
 }

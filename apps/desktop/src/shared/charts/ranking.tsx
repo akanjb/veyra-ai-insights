@@ -7,6 +7,7 @@ import { DataTable } from "./table";
 import { readableOn } from "./colors";
 import { useChartTheme, type ChartTheme } from "./theme";
 import { tooltipContent } from "./tooltip";
+import { useChartOption } from "./use-chart-option";
 
 export interface RankItem {
   /** Filter value; `null` for "Other" and unknown values (not selectable). */
@@ -168,10 +169,7 @@ export function Ranking({
 }: RankChartProps & { barLabel?: BarLabel }) {
   const theme = useChartTheme();
   const ordered = useMemo(() => [...items].reverse(), [items]);
-  const option = useMemo(
-    () => rankingOption(theme, ordered, format, barLabel),
-    [theme, ordered, format, barLabel],
-  );
+  const option = useChartOption(rankingOption, theme, ordered, format, barLabel);
   const height = Math.max(120, items.length * 30 + 16);
   return (
     <Chart
@@ -186,7 +184,7 @@ export function Ranking({
 /** Proportional areas for many groups (top 30 + Other). */
 export function Treemap({ items, format, label, onSelect }: RankChartProps) {
   const theme = useChartTheme();
-  const option = useMemo(() => treemapOption(theme, items, format), [theme, items, format]);
+  const option = useChartOption(treemapOption, theme, items, format);
   return (
     <Chart option={option} label={label} height={280} onClick={selectItem(treemapItem, onSelect)} />
   );

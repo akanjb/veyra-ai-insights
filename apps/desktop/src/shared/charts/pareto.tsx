@@ -2,8 +2,6 @@
  * A Pareto chart: items as bars in descending order, with the running share of the
  * total as a line on a 0–100% axis.
  */
-import { useMemo } from "react";
-
 import { fmt } from "../format";
 import { categoryAxis, labelledGrid, shareAxis, valueAxis } from "./axes";
 import { Chart, baseOption, tooltipStyle, type ChartOption } from "./chart";
@@ -11,6 +9,7 @@ import type { RankItem, ValueFormat } from "./ranking";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
 import { tooltipContent } from "./tooltip";
+import { useChartOption } from "./use-chart-option";
 
 interface AxisParam {
   dataIndex?: number;
@@ -80,10 +79,7 @@ export function Pareto({
   label: string;
 }) {
   const theme = useChartTheme();
-  const option = useMemo(
-    () => paretoOption(theme, items, cumulative, format),
-    [theme, items, cumulative, format],
-  );
+  const option = useChartOption(paretoOption, theme, items, cumulative, format);
   return <Chart option={option} label={label} height={240} />;
 }
 

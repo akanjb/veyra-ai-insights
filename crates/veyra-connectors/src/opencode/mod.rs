@@ -2,7 +2,7 @@
 //!
 //! Reads `opencode.db` (or `opencode-<channel>.db` for preview channels) in OpenCode's
 //! data directory: `$XDG_DATA_HOME/opencode`, else `~/.local/share/opencode` on every
-//! operating system. `OPENCODE_DB` may relocate the file. The database belongs to
+//! operating system. `OPENCODE_DB` may relocate or rename the file. The database belongs to
 //! OpenCode and is live, so the pipeline reads it through a private snapshot
 //! (ADR-015). Sessions stored as JSON files by versions before 1.2 are not read; OpenCode
 //! moves them into the database. The format is not documented; see
@@ -11,6 +11,7 @@
 mod convert;
 mod queries;
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use veyra_domain::connector::{Capabilities, Reading, Support};
@@ -23,8 +24,11 @@ use crate::lines;
 use crate::shared::has_suffix;
 use convert::{Row, Rows};
 
+/// The variable that names OpenCode's database: a path, or a file in its data directory.
+const DATABASE_VARIABLE: &str = "OPENCODE_DB";
+
 /// Bump when parsing changes so the database is re-read with the new rules.
-const PARSER_VERSION: u32 = 2;
+const PARSER_VERSION: u32 = 3;
 
 /// What the OpenCode database reports.
 const CAPABILITIES: Capabilities = Capabilities {
@@ -40,14 +44,21 @@ const CAPABILITIES: Capabilities = Capabilities {
 #[derive(Debug, Clone)]
 pub struct OpenCode {
     descriptor: ConnectorDescriptor,
+    /// The file name `OPENCODE_DB` gives the database, if set.
+    database: Option<OsString>,
 }
 
 impl OpenCode {
     /// # Panics
     /// Never: the identifiers are valid constants.
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(env: &DiscoveryEnv) -> Self {
         Self {
+            database: env
+                .location_overrides
+                .get(DATABASE_VARIABLE)
+                .and_then(|path| path.file_name())
+                .map(ToOwned::to_owned),
             descriptor: ConnectorDescriptor {
                 id: ConnectorId::new("opencode").unwrap_or_else(|_| unreachable!()),
                 app: AppId::new("opencode").unwrap_or_else(|_| unreachable!()),
@@ -60,12 +71,6 @@ impl OpenCode {
     }
 }
 
-impl Default for OpenCode {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl SourceConnector for OpenCode {
     fn descriptor(&self) -> &ConnectorDescriptor {
         &self.descriptor
@@ -74,7 +79,7 @@ impl SourceConnector for OpenCode {
     fn default_roots(&self, env: &DiscoveryEnv) -> Vec<PathBuf> {
         let overrides = &env.location_overrides;
         if let Some(parent) = overrides
-            .get("OPENCODE_DB")
+            .get(DATABASE_VARIABLE)
             .filter(|db| db.is_absolute())
             .and_then(|db| db.parent())
         {
@@ -101,10 +106,10 @@ impl SourceConnector for OpenCode {
             return false;
         };
         // `opencode-next.db` is an import source merged into `opencode.db`.
-        name == "opencode.db"
-            || (name.starts_with("opencode-")
-                && has_suffix(name, ".db")
-                && name != "opencode-next.db")
+        name != "opencode-next.db"
+            && (name == "opencode.db"
+                || self.database.as_deref() == Some(relative.as_os_str())
+                || (name.starts_with("opencode-") && has_suffix(name, ".db")))
     }
 
     fn reading(&self, _relative: &Path) -> Reading {

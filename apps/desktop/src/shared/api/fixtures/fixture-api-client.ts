@@ -9,21 +9,23 @@ import type {
   CommandName,
   EventMap,
   EventName,
-  SessionDetail,
+  Scope,
   SourceSummary,
   StartProblem,
 } from "@veyra/contracts";
 
+import { daysInclusive } from "../../filters/dates";
 import type { ApiClient, CommandRequest, CommandResponse } from "../api-client";
 import { ApiCallError } from "../api-errors";
-import { sessionRow, tokensOf, type Flat } from "./aggregate";
-import { fixtureLabel, generateSessions } from "./dataset";
+import type { Flat } from "./aggregate";
+import { generateSessions } from "./dataset";
 import { activity } from "./activity-view";
 import { FixtureBilling } from "./billing-view";
 import { listenerHandlers } from "./listeners-view";
 import { cache } from "./cache-view";
 import { costView } from "./cost-view";
 import { exportPreview } from "./export-view";
+import { sessionDetail } from "./session-view";
 import { startStatus } from "./start-view";
 import { FixtureStorage, deletePreview, deletionMatches } from "./storage-view";
 import { models } from "./models-view";
@@ -133,42 +135,11 @@ class FixtureState {
 
   setEnabled(enabled: boolean): SourceSummary {
     this.enabled = enabled;
-    if (enabled) this.consentedAt ??= Date.now();
+    if (enabled) this.consentedAt ??= this.now;
     setTimeout(() => {
       this.emit("data-changed", { inserted: enabled ? 1 : 0, updated: 0 });
     }, 300);
     return this.source();
-  }
-
-  detail(id: number): SessionDetail {
-    const session = this.enabled ? this.all.find((s) => s.id === id) : undefined;
-    if (session === undefined) {
-      throw new ApiCallError("get_session", {
-        kind: "notFound",
-        message: `session ${String(id)} does not exist`,
-      });
-    }
-    const children = this.all.filter((s) => s.parentId === id);
-    return {
-      session: sessionRow(session, session.events),
-      events: session.events.map((e) => ({
-        at: e.at,
-        provider: e.provider,
-        model: fixtureLabel(e.model),
-        tokens: {
-          input: e.input,
-          cacheRead: e.cacheRead,
-          cacheWrite: e.cacheWrite,
-          output: e.output,
-          reasoning: e.reasoning,
-          total: tokensOf(e),
-        },
-        costNanoUsd: e.costNanoUsd,
-        accuracy: "exact",
-        tools: e.tools,
-      })),
-      subagents: children.map((c) => sessionRow(c, c.events)),
-    };
   }
 
   on<E extends EventName>(event: E, handler: (payload: EventMap[E]) => void): () => void {
@@ -278,6 +249,19 @@ function projectChanges(
   };
 }
 
+/** The longest period the core reads, in days. */
+const MAX_DAYS = 731;
+
+/** Refuses a period the core refuses. */
+function checkPeriod(command: CommandName, { start, end }: Scope): void {
+  const days = daysInclusive(start, end);
+  if (days < 1 || days > MAX_DAYS)
+    throw new ApiCallError(command, {
+      kind: "validation",
+      message: `the range must cover 1 to ${String(MAX_DAYS)} days, not ${String(days)}`,
+    });
+}
+
 /** Creates the fixture client. */
 export function createFixtureApiClient(options: FixtureOptions = {}): ApiClient {
   const state = new FixtureState({
@@ -299,7 +283,7 @@ export function createFixtureApiClient(options: FixtureOptions = {}): ApiClient 
     },
     get_overview: (r) => overview(state.flat(), r.scope, r.rankBy),
     get_usage: (r) => usage(state.flat(), r.scope),
-    get_cost: (r) => costView(state.flat(), r.scope, state.billing, state.now),
+    get_cost: (r) => costView(state.flat(), r.scope, state),
     get_cost_assumptions: (r) => costAssumptions(state.flat(), r.scope, state.now),
     get_what_if: (r) => whatIf(state.flat(), r.scope, r.model),
     get_cache: (r) => cache(state.flat(), r.scope),
@@ -313,7 +297,7 @@ export function createFixtureApiClient(options: FixtureOptions = {}): ApiClient 
     ...exportHandlers(state),
     ...storageHandlers(state),
     list_sessions: (r) => sessions(state.flat(), r),
-    get_session: (r) => state.detail(r.id),
+    get_session: (r) => sessionDetail(state.flat(), r.id),
   };
   return {
     call(command, request) {
@@ -321,6 +305,8 @@ export function createFixtureApiClient(options: FixtureOptions = {}): ApiClient 
       return new Promise((resolve, reject) => {
         setTimeout(() => {
           try {
+            if ("scope" in request && "comparison" in request.scope)
+              checkPeriod(command, request.scope);
             resolve(
               (handlers[command] as (r: typeof request) => CommandResponse<typeof command>)(
                 request,

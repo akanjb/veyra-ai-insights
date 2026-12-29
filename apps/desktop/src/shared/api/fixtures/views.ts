@@ -28,6 +28,7 @@ import {
   type Flat,
   type PricedMeasures,
 } from "./aggregate";
+import { cacheTotals, netCacheBenefit } from "./cache-figures";
 import { fixtureLabel, type FixtureEvent } from "./dataset";
 
 /** Keys with their display names, sorted by name (like the core). */
@@ -98,7 +99,11 @@ function kpis(selected: readonly Flat[], before: readonly Flat[] | null): Overvi
       ...kpi(now.activeMs, then?.activeMs ?? null, "Fixture: capped request gaps."),
       accuracy: null,
     },
-    cacheHitRatio: kpi(now.cacheHitRatio, null, "Fixture: cache reads over prompt tokens."),
+    cacheHitRatio: kpi(
+      now.cacheHitRatio,
+      then?.cacheHitRatio ?? null,
+      "Fixture: cache reads over prompt tokens.",
+    ),
   };
 }
 
@@ -166,16 +171,23 @@ export function overview(flat: readonly Flat[], scope: Scope, rankBy: RankBy): O
       days,
       ranked(byModel, 8, "tokens"),
       ranked(byProject, 30, "tokens"),
+      netCacheBenefit(cacheTotals(selected.map((f) => f.event))),
       figures.costNanoUsd.change,
     ),
   };
 }
 
-/** Like the core's: busiest day, top model and project, and the change in cost. */
+/** The first named row of a ranking with a share, like the core's. */
+function leader(rows: readonly RankRow[]): RankRow | undefined {
+  return rows.find((r) => !r.isOther && r.key !== null && r.share > 0);
+}
+
+/** Like the core's: busiest day, top model and project, cache saving, and change in cost. */
 function highlights(
   days: readonly DailyPoint[],
   models: readonly RankRow[],
   projects: readonly RankRow[],
+  cacheBenefit: number,
   costChange: number | null,
 ): Highlight[] {
   const found: Highlight[] = [];
@@ -186,7 +198,7 @@ function highlights(
       busiest = { date: d.date, tokens: total };
   }
   if (busiest !== null) found.push({ kind: "busiestDay", ...busiest });
-  const model = models.find((r) => !r.isOther && r.key !== null);
+  const model = leader(models);
   if (model !== undefined)
     found.push({
       kind: "topModel",
@@ -194,7 +206,7 @@ function highlights(
       provider: model.provider,
       share: model.share,
     });
-  const project = projects.find((r) => !r.isOther && r.key !== null);
+  const project = leader(projects);
   if (project !== undefined && project.key !== null)
     found.push({
       kind: "topProject",
@@ -202,6 +214,7 @@ function highlights(
       label: project.label,
       share: project.share,
     });
+  if (cacheBenefit > 0) found.push({ kind: "cacheSaved", netNanoUsd: cacheBenefit });
   if (costChange !== null) found.push({ kind: "costChange", change: costChange });
   return found;
 }

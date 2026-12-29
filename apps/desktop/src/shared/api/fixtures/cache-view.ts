@@ -5,50 +5,29 @@
 import type { Cache, CacheSession, RatioRow, Scope, TtlRow } from "@veyra/contracts";
 
 import { kpi, localDay, previousRange, select, bySession, type Flat } from "./aggregate";
-import { fixtureLabel, type FixtureEvent } from "./dataset";
+import {
+  cacheOverhead,
+  cacheSaving,
+  cacheTotals,
+  netCacheBenefit,
+  type CacheTotals,
+} from "./cache-figures";
+import { fixtureLabel } from "./dataset";
 import { daysOf, groupBy } from "./views";
 
-/** Fixture prices per token, in nano-USD: input, cache read and 5-minute cache write. */
-const INPUT_NANO = 3_000;
-const READ_NANO = 300;
-const WRITE_NANO = 3_750;
-
-interface Totals {
-  input: number;
-  read: number;
-  write: number;
-}
-
-function totals(events: readonly FixtureEvent[]): Totals {
-  return events.reduce<Totals>(
-    (t, e) => ({
-      input: t.input + e.input + e.cacheRead + e.cacheWrite,
-      read: t.read + e.cacheRead,
-      write: t.write + e.cacheWrite,
-    }),
-    { input: 0, read: 0, write: 0 },
-  );
-}
-
-const saving = (t: Totals) => t.read * (INPUT_NANO - READ_NANO);
-const overhead = (t: Totals) => t.write * (WRITE_NANO - INPUT_NANO);
 const ratio = (part: number, whole: number) => (whole === 0 ? null : part / whole);
 
-function kpis(now: Totals, then: Totals | null, reported: boolean): Cache["kpis"] {
-  const value = (pick: (t: Totals) => number | null) => (reported ? pick(now) : null);
-  const before = (pick: (t: Totals) => number | null) => (then === null ? null : pick(then));
-  const tile = (pick: (t: Totals) => number | null, definition: string, money: boolean) => ({
+function kpis(now: CacheTotals, then: CacheTotals | null, reported: boolean): Cache["kpis"] {
+  const value = (pick: (t: CacheTotals) => number | null) => (reported ? pick(now) : null);
+  const before = (pick: (t: CacheTotals) => number | null) => (then === null ? null : pick(then));
+  const tile = (pick: (t: CacheTotals) => number | null, definition: string, money: boolean) => ({
     ...kpi(value(pick), before(pick), definition),
     ...(money ? { accuracy: "estimated" as const } : {}),
   });
   return {
-    netBenefitNanoUsd: tile(
-      (t) => saving(t) - overhead(t),
-      "Fixture: saving minus overhead.",
-      true,
-    ),
-    grossSavingNanoUsd: tile(saving, "Fixture: input-rate cost avoided by reads.", true),
-    writeOverheadNanoUsd: tile(overhead, "Fixture: extra cost of writes.", true),
+    netBenefitNanoUsd: tile(netCacheBenefit, "Fixture: saving minus overhead.", true),
+    grossSavingNanoUsd: tile(cacheSaving, "Fixture: input-rate cost avoided by reads.", true),
+    writeOverheadNanoUsd: tile(cacheOverhead, "Fixture: extra cost of writes.", true),
     hitRatio: tile((t) => ratio(t.read, t.input), "Fixture: reads over input.", false),
     reuseRatio: tile((t) => ratio(t.read, t.write), "Fixture: reads per written token.", false),
   };
@@ -64,7 +43,7 @@ function ratioRows(
     (f) => keyOf(f),
   );
   return [...groups.entries()]
-    .map(([key, g]) => ({ key, g, t: totals(g.events) }))
+    .map(([key, g]) => ({ key, g, t: cacheTotals(g.events) }))
     .sort((a, b) => b.t.input - a.t.input)
     .map(({ key, g, t }) => ({
       key,
@@ -84,7 +63,7 @@ function ttlRows(selected: readonly Flat[]): TtlRow[] {
     (f) => ({ label: fixtureLabel(f.event.model).label, provider: f.event.provider }),
   );
   return [...groups.entries()]
-    .map(([key, g]) => ({ key, g, t: totals(g.events) }))
+    .map(([key, g]) => ({ key, g, t: cacheTotals(g.events) }))
     .filter(({ t }) => t.write > 0)
     .sort((a, b) => b.t.write - a.t.write)
     .map(({ key, g, t }) => ({
@@ -102,8 +81,8 @@ function losses(selected: readonly Flat[]): CacheSession[] {
   return [...bySession(selected).values()]
     .map((flat) => {
       const session = flat[0]?.session;
-      const t = totals(flat.map((f) => f.event));
-      return { flat, session, t, net: saving(t) - overhead(t) };
+      const t = cacheTotals(flat.map((f) => f.event));
+      return { flat, session, t, net: netCacheBenefit(t) };
     })
     .filter((s) => s.session !== undefined && s.net < 0)
     .sort((a, b) => a.net - b.net)
@@ -133,15 +112,15 @@ export function cache(flat: readonly Flat[], scope: Scope): Cache {
   const reported = selected.length > 0;
   return {
     kpis: kpis(
-      totals(selected.map((f) => f.event)),
-      before === null || before.length === 0 ? null : totals(before.map((f) => f.event)),
+      cacheTotals(selected.map((f) => f.event)),
+      before === null || before.length === 0 ? null : cacheTotals(before.map((f) => f.event)),
       reported,
     ),
     accuracy: reported ? "exact" : null,
     pricingCoverage: reported ? 1 : null,
     coverageDefinition: "Fixture: every model is priced.",
     daily: daysOf(scope.start, scope.end).map((date) => {
-      const t = totals(byDay.get(date)?.events ?? []);
+      const t = cacheTotals(byDay.get(date)?.events ?? []);
       return { date, reads: t.read, writes: t.write };
     }),
     byModel: ratioRows(selected, (f) => ({

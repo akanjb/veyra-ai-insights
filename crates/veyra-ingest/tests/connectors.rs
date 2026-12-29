@@ -39,20 +39,25 @@ impl Fixture {
 
     /// Lets `prepare` build a home directory, then discovers and enables its sources.
     fn prepared(prepare: impl FnOnce(&TempDir) -> PathBuf) -> Self {
+        Self::located(|dir| (prepare(dir), BTreeMap::new()))
+    }
+
+    /// Like [`Self::prepared`], for tools the user told to keep their files elsewhere.
+    fn located(prepare: impl FnOnce(&TempDir) -> (PathBuf, BTreeMap<String, PathBuf>)) -> Self {
         let dir = TempDir::new("veyra-connectors-test");
-        let home = prepare(&dir);
+        let (home, location_overrides) = prepare(&dir);
+        let env = DiscoveryEnv {
+            home: Some(home.clone()),
+            location_overrides,
+        };
         let store = Store::open(&dir.path().join("veyra.db")).unwrap();
         let this = Self {
             dir,
             home,
             store,
             registry: Registry::bundled().unwrap(),
-            connectors: veyra_connectors::all(),
+            connectors: veyra_connectors::for_env(&env),
             cancel: AtomicBool::new(false),
-        };
-        let env = DiscoveryEnv {
-            home: Some(this.home.clone()),
-            location_overrides: BTreeMap::new(),
         };
         for source in discover(&this.store, &this.connectors, &env).unwrap() {
             this.store
@@ -248,15 +253,15 @@ mod opencode {
         fixture.home.join(".local/share/opencode/opencode.db")
     }
 
-    /// Six messages: the imported 1.x message (counted once), the Copilot one, a
+    /// Seven messages: the imported 1.x message (counted once), the Copilot one, a
     /// response and a compaction in the 2.2 session, and one each in the subagent
-    /// session and the fork.
+    /// session and the two forks, whose copied messages are left to their parents.
     fn assert_totals(fixture: &Fixture) {
         let totals = fixture.totals();
-        assert_eq!(totals.events, 6);
+        assert_eq!(totals.events, 7);
         assert_eq!(
             totals.tokens.output_total,
-            Some(60 + 40 + 120 + 300 + 20 + 10)
+            Some(60 + 40 + 7 + 120 + 300 + 20 + 10)
         );
     }
 
@@ -276,6 +281,20 @@ mod opencode {
         assert_eq!((again.files_read, again.inserted), (0, 0), "unchanged");
         assert_totals(&fixture);
         fixture.assert_no_content_stored();
+    }
+
+    #[test]
+    fn reads_a_database_the_user_moved_and_renamed() {
+        let fixture = Fixture::located(|dir| {
+            let elsewhere = dir.path().join("elsewhere");
+            let database = elsewhere.join("work.sqlite");
+            std::fs::rename(opencode_database(&elsewhere), &database).unwrap();
+            let overrides = [("OPENCODE_DB".to_owned(), database)];
+            (dir.path().join("home"), overrides.into())
+        });
+        let report = fixture.scan();
+        assert_eq!((report.files_read, report.issues), (1, 0), "{report:?}");
+        assert_totals(&fixture);
     }
 
     /// OpenCode keeps writing, with a busy timeout a fiftieth of its own, while Veyra reads its
@@ -309,7 +328,7 @@ mod opencode {
         assert!(writer.join().unwrap() > 0, "the writer kept writing");
 
         fixture.scan();
-        assert_eq!(fixture.totals().events, 7, "the new message was read");
+        assert_eq!(fixture.totals().events, 8, "the new message was read");
     }
 }
 

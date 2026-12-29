@@ -61,7 +61,7 @@ pub struct Row {
 #[derive(Debug, Default)]
 pub struct Rows {
     usage: Vec<RawUsage>,
-    /// Tool calls by message id.
+    /// Tool calls by the key of their message.
     calls: HashMap<String, Vec<ToolCall>>,
     pub outcomes: Vec<ToolOutcome>,
 }
@@ -86,9 +86,11 @@ impl Rows {
     }
 
     fn tool(&mut self, row: Row) -> bool {
-        let (Some(message), Some(id), Some(name)) = (row.message, row.call, row.name) else {
+        let (Some(message), Some(call), Some(name)) = (row.message, row.call, row.name) else {
             return false;
         };
+        // Some models number their calls anew in every session (`functions.bash:0`).
+        let id = format!("{}:{call}", natural_key(&message));
         match row.status.as_deref() {
             Some("completed") => self.outcomes.push(ToolOutcome {
                 tool_call_id: id.clone(),
@@ -100,7 +102,7 @@ impl Rows {
             }),
             _ => {}
         }
-        let calls = self.calls.entry(message).or_default();
+        let calls = self.calls.entry(natural_key(&message)).or_default();
         if !calls.iter().any(|c| c.id == id) {
             calls.push(ToolCall { id, name });
         }
@@ -112,12 +114,20 @@ impl Rows {
     pub fn into_usage(self) -> Vec<RawUsage> {
         let mut best = BestByKey::default();
         for mut usage in self.usage {
-            let message = usage.natural_key.trim_start_matches("opencode:");
-            usage.tool_calls = self.calls.get(message).cloned().unwrap_or_default();
+            usage.tool_calls = self
+                .calls
+                .get(&usage.natural_key)
+                .cloned()
+                .unwrap_or_default();
             best.add(usage);
         }
         best.into_records()
     }
+}
+
+/// What identifies a message's usage in the store.
+fn natural_key(message: &str) -> String {
+    format!("opencode:{message}")
 }
 
 /// A version string such as `1.3.17` as comparable numbers; unknown parts are zero.
@@ -194,7 +204,7 @@ fn usage(row: Row) -> Option<RawUsage> {
         .filter(|p| GATEWAYS.contains(p))
         .map(str::to_owned);
     Some(RawUsage {
-        natural_key: format!("opencode:{id}"),
+        natural_key: natural_key(&id),
         precedence: (i64::from(row.schema) << 53)
             | if completed { COMPLETED } else { 0 }
             | i64::try_from(tokens.total().unwrap_or(0))

@@ -2,14 +2,13 @@
  * A distribution over size bins. The bins grow geometrically, so equal-width bars draw a
  * logarithmic size axis.
  */
-import { useMemo } from "react";
-
 import { fmt } from "../format";
 import { categoryAxis, labelledGrid, valueAxis } from "./axes";
 import { Chart, baseOption, tooltipStyle, type ChartOption } from "./chart";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
 import { tooltipContent } from "./tooltip";
+import { useChartOption } from "./use-chart-option";
 
 /** Items whose size is in `[lower, upper)`; `upper` is `null` for an open-ended bin. */
 export interface HistogramBin {
@@ -87,10 +86,7 @@ export function Histogram({
   unit?: string;
 }) {
   const theme = useChartTheme();
-  const option = useMemo(
-    () => histogramOption(theme, bins, counted, bound, unit),
-    [theme, bins, counted, bound, unit],
-  );
+  const option = useChartOption(histogramOption, theme, bins, counted, bound, unit);
   return <Chart option={option} label={label} height={240} />;
 }
 
