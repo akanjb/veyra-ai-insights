@@ -3,6 +3,7 @@ use ts_rs::TS;
 
 use super::analytics::{
     Composition, DailyPoint, Kpi, Labelled, Measures, OverviewKpis, RankBy, RankRow, Scope,
+    TokenSplit,
 };
 use super::sessions::SessionRow;
 
@@ -109,6 +110,10 @@ pub struct ProjectDetail {
     /// Applications in the daily trend, largest first.
     pub apps: Vec<Labelled>,
     pub daily: Vec<DailyPoint>,
+    /// Usage per day of the period up to today, days without usage included.
+    pub daily_average: Measures,
+    /// `None` when no source reported cache reads.
+    pub token_split: Option<TokenSplit>,
     pub models: Vec<RankRow>,
     pub providers: Vec<RankRow>,
     /// The most expensive sessions of the project in the period.

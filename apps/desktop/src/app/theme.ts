@@ -4,33 +4,26 @@
  */
 import { useSyncExternalStore } from "react";
 
+import { createPreference } from "@/shared/preference";
+
 export type ThemePreference = "light" | "dark" | "system";
 export type ResolvedTheme = Exclude<ThemePreference, "system">;
 
 const CYCLE: readonly ThemePreference[] = ["system", "light", "dark"];
 
-const KEY = "veyra.theme";
+const preference = createPreference("veyra.theme", CYCLE, "system");
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
-function stored(): ThemePreference {
-  try {
-    const value = localStorage.getItem(KEY);
-    return value === "light" || value === "dark" ? value : "system";
-  } catch {
-    return "system";
-  }
-}
-
-let preference: ThemePreference = "system";
 const listeners = new Set<() => void>();
 
 /** The theme on screen: the preference, or the OS setting for "system". */
 function resolved(): ResolvedTheme {
-  if (preference !== "system") return preference;
+  const chosen = preference.get();
+  if (chosen !== "system") return chosen;
   return matchMedia(DARK_QUERY).matches ? "dark" : "light";
 }
 
-/** Sets `data-theme` on the root element and tells every control. */
+/** Sets `data-theme` on the root element and tells what follows the theme on screen. */
 function apply(): void {
   document.documentElement.dataset["theme"] = resolved();
   for (const listener of listeners) listener();
@@ -43,20 +36,14 @@ export function nextTheme(current: ThemePreference): ThemePreference {
 
 /** Applies the remembered theme before the first render and follows OS changes. */
 export function initTheme(): void {
-  preference = stored();
   apply();
   matchMedia(DARK_QUERY).addEventListener("change", () => {
-    if (preference === "system") apply();
+    if (preference.get() === "system") apply();
   });
 }
 
 export function setTheme(next: ThemePreference): void {
-  preference = next;
-  try {
-    localStorage.setItem(KEY, next);
-  } catch {
-    // Storage may be unavailable; the choice still applies for this session.
-  }
+  preference.set(next);
   apply();
 }
 
@@ -67,7 +54,7 @@ function subscribe(listener: () => void): () => void {
 
 /** The current preference; re-renders when any control changes it. */
 export function useTheme(): [ThemePreference, (next: ThemePreference) => void] {
-  return [useSyncExternalStore(subscribe, () => preference), setTheme];
+  return [preference.use(), setTheme];
 }
 
 /** The theme on screen; also re-renders when "system" follows an OS change. */

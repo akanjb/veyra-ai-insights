@@ -1,5 +1,6 @@
 import type { Kpi } from "@veyra/contracts";
 import { ArrowDownRight, ArrowUpRight, Minus } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { fmt } from "../format";
 import { AccuracyBadge, type AccuracyLabel } from "./accuracy";
@@ -63,7 +64,8 @@ export function Sparkline({
 
 /**
  * A tile's share of the KPI strip: two or three in a row below 1280 px, where the hero has
- * a row of its own and the last row is always filled; all in one row above.
+ * a row of its own and the last row is always filled; all in one row above. A tile is never
+ * narrower than its label and value: where they do not fit, fewer tiles share the row.
  */
 export const tileWidth = (hero: boolean) =>
   hero ? "basis-full xl:grow-2 xl:basis-0" : "grow basis-2/5 md:basis-[30%] xl:basis-0";
@@ -77,6 +79,8 @@ interface KpiTileProps {
   accuracy?: AccuracyLabel | null;
   hero?: boolean;
   trend?: readonly number[];
+  /** What the value is made of, below its badges. */
+  note?: ReactNode;
 }
 
 export function KpiTile({
@@ -87,12 +91,13 @@ export function KpiTile({
   accuracy,
   hero = false,
   trend,
+  note,
 }: KpiTileProps) {
   const value = format(kpi.value);
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-col gap-1 rounded-card border border-border bg-surface p-4",
+        "flex flex-col gap-1 rounded-card border border-border bg-surface p-4",
         tileWidth(hero),
       )}
     >
@@ -105,7 +110,7 @@ export function KpiTile({
         <span
           tabIndex={0}
           data-numeric
-          className={cn("font-semibold tracking-tight", hero ? "text-3xl" : "text-xl")}
+          className={cn("font-semibold tracking-tight", hero ? "text-2xl sm:text-3xl" : "text-xl")}
         >
           {value}
         </span>
@@ -114,6 +119,7 @@ export function KpiTile({
         <DeltaChip kpi={kpi} format={format} />
         <AccuracyBadge kind={accuracy === undefined ? kpi.accuracy : accuracy} />
       </div>
+      {note}
       {trend === undefined ? null : <Sparkline values={trend} className="mt-1" />}
     </div>
   );

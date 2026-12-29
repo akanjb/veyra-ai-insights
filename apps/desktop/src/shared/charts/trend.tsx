@@ -75,13 +75,36 @@ function overlaySeries(s: TrendSeries, axis: OverlayAxis) {
   };
 }
 
-function trendOption(
+/** A dashed line across the whole chart at the average. */
+function averageLine(theme: ChartTheme, average: number) {
+  return {
+    type: "line",
+    data: [],
+    markLine: {
+      silent: true,
+      symbol: "none",
+      data: [{ yAxis: average }],
+      lineStyle: { type: "dashed", width: 1.5, color: theme.text },
+      label: {
+        formatter: "Average",
+        position: "insideEndTop",
+        color: theme.text,
+        fontFamily: theme.font,
+        textBorderColor: theme.surface,
+        textBorderWidth: 3,
+      },
+    },
+  };
+}
+
+export function trendOption(
   theme: ChartTheme,
   dates: readonly string[],
   series: readonly TrendSeries[],
   format: (v: number) => string,
   overlay: TrendSeries | undefined,
   overlayAxis: OverlayAxis,
+  average: number | null,
 ): ChartOption {
   const area = dates.length > 31;
   const named = series.length + (overlay === undefined ? 0 : 1);
@@ -105,13 +128,15 @@ function trendOption(
     series: [
       ...series.map((s) => stackedSeries(s, area)),
       ...(overlay === undefined ? [] : [overlaySeries(overlay, overlayAxis)]),
+      ...(average === null ? [] : [averageLine(theme, average)]),
     ],
   };
 }
 
 /**
  * Stacked bars (≤ 31 days) or stacked area (longer) over local days, with an optional
- * dashed overlay line that is not part of the stack; click selects a day.
+ * dashed overlay line that is not part of the stack and a level line at the average; click
+ * selects a day.
  */
 export function StackedTrend({
   dates,
@@ -120,6 +145,7 @@ export function StackedTrend({
   label,
   overlay,
   overlayAxis = "shared",
+  average = null,
   onSelectDate,
 }: {
   dates: readonly string[];
@@ -128,10 +154,20 @@ export function StackedTrend({
   label: string;
   overlay?: TrendSeries | undefined;
   overlayAxis?: OverlayAxis;
+  average?: number | null;
   onSelectDate?: (date: string) => void;
 }) {
   const theme = useChartTheme();
-  const option = useChartOption(trendOption, theme, dates, series, format, overlay, overlayAxis);
+  const option = useChartOption(
+    trendOption,
+    theme,
+    dates,
+    series,
+    format,
+    overlay,
+    overlayAxis,
+    average,
+  );
   return (
     <Chart
       option={option}

@@ -310,7 +310,7 @@ impl Api {
             rank_by,
         } = request;
         let resolved = scope::resolve(&requested)?;
-        views::overview::overview(self.data()?, &resolved, rank_by)
+        views::overview::overview(self.data()?, &resolved, rank_by, UtcMillis::now())
     }
 
     /// The Usage page for a scope: token kinds over time, breakdowns with concentration,
@@ -514,7 +514,7 @@ impl Api {
             rank_by,
         } = request;
         let resolved = scope::resolve(&requested)?;
-        views::projects::detail(self.data()?, &resolved, id, rank_by)
+        views::projects::detail(self.data()?, &resolved, id, rank_by, UtcMillis::now())
     }
 
     /// Sets or clears a project's name.

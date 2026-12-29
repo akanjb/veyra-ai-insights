@@ -54,6 +54,8 @@ const overview: Overview = {
   projects: [row("7", "work/api", null), row("8", "oss/api", null)],
   calendar: [],
   hours: [],
+  dailyAverage: { tokens: 0, costNanoUsd: 0, requests: 0 },
+  tokenSplit: null,
   highlights: [],
 };
 

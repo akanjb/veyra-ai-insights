@@ -75,6 +75,19 @@ pub struct Kpi {
     pub definition: String,
 }
 
+/// The period's tokens in the two parts that mean different things to a reader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenSplit {
+    /// Written by the model, or input the provider had to process: uncached input, cache
+    /// writes and output. Earlier context counts here again once it left the cache.
+    #[ts(type = "number")]
+    pub fresh: u64,
+    /// Earlier context sent again and read from the provider's cache.
+    #[ts(type = "number")]
+    pub reread: u64,
+}
+
 /// The Overview headline tiles.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -223,6 +236,10 @@ pub struct Overview {
     /// Providers with usage in the scope, by name.
     pub providers: Vec<Labelled>,
     pub daily: Vec<DailyPoint>,
+    /// Usage per day of the period up to today, days without usage included.
+    pub daily_average: Measures,
+    /// `None` when no source reported cache reads.
+    pub token_split: Option<TokenSplit>,
     /// Top models by tokens, plus "Other".
     pub models: Vec<RankRow>,
     /// Top projects by tokens, plus "Other".

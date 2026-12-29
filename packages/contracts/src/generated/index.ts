@@ -147,6 +147,7 @@ export type * from "./TelemetryReceiverRequest";
 export type * from "./TimelineEvent";
 export type * from "./TokenBreakdown";
 export type * from "./TokenMixPoint";
+export type * from "./TokenSplit";
 export type * from "./ToolCallCounts";
 export type * from "./ToolCallSummary";
 export type * from "./ToolKind";

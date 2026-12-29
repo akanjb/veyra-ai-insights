@@ -5,8 +5,10 @@ import type { DailyPoint } from "./DailyPoint";
 import type { Highlight } from "./Highlight";
 import type { HourCell } from "./HourCell";
 import type { Labelled } from "./Labelled";
+import type { Measures } from "./Measures";
 import type { OverviewKpis } from "./OverviewKpis";
 import type { RankRow } from "./RankRow";
+import type { TokenSplit } from "./TokenSplit";
 
 /**
  * Everything the Overview page shows for a scope.
@@ -20,6 +22,14 @@ apps: Array<Labelled>,
  * Providers with usage in the scope, by name.
  */
 providers: Array<Labelled>, daily: Array<DailyPoint>, 
+/**
+ * Usage per day of the period up to today, days without usage included.
+ */
+dailyAverage: Measures, 
+/**
+ * `None` when no source reported cache reads.
+ */
+tokenSplit: TokenSplit | null, 
 /**
  * Top models by tokens, plus "Other".
  */

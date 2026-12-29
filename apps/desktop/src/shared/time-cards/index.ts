@@ -1,1 +1,1 @@
-export { CalendarCard, HoursCard } from "./time-cards";
+export { CalendarCard, HoursCard, TimeCardGrid } from "./time-cards";

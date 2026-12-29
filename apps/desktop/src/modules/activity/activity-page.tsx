@@ -1,6 +1,6 @@
 import { useCommand } from "@/shared/api";
 import { useFilters, withDay } from "@/shared/filters";
-import { CalendarCard, HoursCard } from "@/shared/time-cards";
+import { CalendarCard, HoursCard, TimeCardGrid } from "@/shared/time-cards";
 import { CardGrid, ErrorState, NoUsageCard, PageBody, PageSkeleton } from "@/shared/ui";
 
 import {
@@ -44,10 +44,10 @@ export function ActivityPage() {
       ) : (
         <NoUsageCard title="Activity" />
       )}
-      <CardGrid>
+      <TimeCardGrid>
         <CalendarCard calendar={data.calendar} accuracy={null} onSelectDate={selectDay} />
         <HoursCard hours={data.hours} accuracy={null} />
-      </CardGrid>
+      </TimeCardGrid>
     </PageBody>
   );
 }

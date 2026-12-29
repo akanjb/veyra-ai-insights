@@ -5,6 +5,9 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 ## [Unreleased]
 
 ### Added
+- **Number format.** A setting writes numbers the international way (16,000,000 and 16M), the Indian way (1,60,00,000 and 1.6Cr), or as the region of the computer says, which stays the default.
+- **New and re-read tokens.** Below the total, the Tokens tile says how many tokens are new and how many are the earlier conversation, sent again with every request and read from the provider's cache at a lower price.
+- **Average line.** The daily chart of the Overview and of a project shows the average per day, with a switch to turn the line off. Days without usage count, days still to come do not.
 - **An animated scroll bar.** Pages and the sidebar have a slim, rounded scroll bar that widens and takes the accent colour under the pointer, and can be dragged or pressed anywhere along its track. Small panes, dialogs and wide tables have a matching one. Scrolling with the wheel, touch and the keyboard is unchanged, and the animation follows the system's reduced-motion setting.
 - **A way out when the database cannot be opened.** The window says why, and offers to restore a backup or to start with an empty database; the unusable file is kept under another name. It also tells when another copy of Veyra is already running, which no longer opens the same database twice.
 - **A problem log.** `logs/veyra.log` in the app-data folder holds Veyra's own messages, at most about 2 MB of them, without file names, projects or usage. "Copy diagnostics" on the Storage page copies the version, the system and the latest lines for a problem report.
@@ -139,6 +142,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - **Copilot tool calls** count for the model that made them, where Copilot names it, instead of the first model of the run.
 - **Claude Code requests seen by both the receiver and the capture proxy** keep the application and session the receiver knows, whichever arrives first. A subagent log line without its agent's id counts for the same session as the other lines of its file.
 - **The Cost page reads the usage of all budgets at once** instead of twice for each budget.
+- **Nothing is cut off in the window as it opens.** The activity calendar showed only part of the year behind a sideways scroll bar, and the label of the cost tile was shortened. In narrow layouts, large amounts no longer stick out of their tiles, and the state of a source no longer lies under its Rescan button.
 - **Charts are drawn again only when their data changes.** A click elsewhere on a page, such as another breakdown on the Usage page, redrew every chart on it.
 - **The desktop window no longer stays blank.** The app freezes `Object.prototype` as a protection, and the chart library failed on it while loading, so no page was drawn, no source could be turned on and no usage was read. The library is patched, the protection stays on, and the UI tests of the production build now run under the same restriction.
 - **Made-up numbers no longer pass for real usage.** The dashboard opened in a browser tab silently showed the synthetic data meant for development. A tab cannot reach the core that reads usage, so it now says to open the Veyra app and shows no numbers. Synthetic data is shown only by `pnpm --filter @veyra/desktop dev:sample` and the UI tests, and every page then says that it is sample data.
