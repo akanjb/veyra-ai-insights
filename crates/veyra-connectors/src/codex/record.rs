@@ -1,8 +1,8 @@
 //! The parts of a Codex rollout line Veyra reads. Every content field (instructions,
 //! messages, tool arguments and output) is left out, so serde skips it unread.
 
-use serde::Deserialize;
 use serde::de::IgnoredAny;
+use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 /// One rollout line: `{timestamp, type, payload}`.
@@ -16,7 +16,7 @@ pub struct Line<'a> {
 }
 
 /// `session_meta`: the thread this file records.
-#[derive(Debug, Default, Clone, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct SessionMeta {
     pub id: String,
     pub forked_from_id: Option<String>,
@@ -39,7 +39,7 @@ pub struct TurnContext {
 /// Token counts as Codex records them: `cached_input_tokens` and
 /// `cache_write_input_tokens` are part of `input_tokens`, `reasoning_output_tokens` is
 /// part of `output_tokens`.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 #[expect(
     clippy::struct_field_names,

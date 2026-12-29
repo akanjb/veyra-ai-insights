@@ -61,6 +61,9 @@ pub struct FileCheckpoint {
     pub head_hash: i64,
     pub head_len: u32,
     pub parser_version: u32,
+    /// What the parser remembered at `offset`, for logs whose records depend on earlier
+    /// lines.
+    pub parser_state: Option<String>,
 }
 
 /// Everything one ingest step writes, committed in a single transaction.
@@ -383,12 +386,13 @@ fn upsert_checkpoint(
     transaction
         .prepare_cached(
             "INSERT INTO source_files (source_id, path, size, modified_at, byte_offset, head_hash, \
-             head_len, parser_version, state, last_ingested_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'active', ?9) \
+             head_len, parser_version, parser_state, state, last_ingested_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'active', ?10) \
              ON CONFLICT (source_id, path) DO UPDATE SET size = excluded.size, \
              modified_at = excluded.modified_at, byte_offset = excluded.byte_offset, \
              head_hash = excluded.head_hash, head_len = excluded.head_len, \
-             parser_version = excluded.parser_version, state = 'active', \
+             parser_version = excluded.parser_version, parser_state = excluded.parser_state, \
+             state = 'active', \
              last_ingested_at = excluded.last_ingested_at",
         )?
         .execute(params![
@@ -400,6 +404,7 @@ fn upsert_checkpoint(
             checkpoint.head_hash,
             checkpoint.head_len,
             checkpoint.parser_version,
+            checkpoint.parser_state,
             now.0,
         ])?;
     Ok(())

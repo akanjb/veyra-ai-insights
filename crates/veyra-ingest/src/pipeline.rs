@@ -254,6 +254,19 @@ fn side_files(fs: &ScopedFs, connector: &dyn SourceConnector, relative: &str) ->
         .collect()
 }
 
+/// The longest line read, as a multiple of the chunk size. A longer one is skipped.
+const LONGEST_LINE_CHUNKS: u64 = 8;
+
+/// How far an append-only file has been read.
+struct Position {
+    /// The end of the last complete line.
+    offset: u64,
+    /// Fingerprint of the first bytes, and how many it covers.
+    head: (i64, u32),
+    /// What the parser remembers of the lines before `offset`.
+    state: Option<String>,
+}
+
 /// Reads one file, as its connector declares, from its checkpoint.
 struct FileReader<'r, 'c> {
     context: &'r IngestContext<'c>,
@@ -363,7 +376,7 @@ impl FileReader<'_, '_> {
             lines: 0,
         };
         if let Some(data) = data {
-            self.parse(data, 0, &mut step);
+            self.parse(data, 0, None, &mut step);
         }
         step.batch.checkpoint = Some(FileCheckpoint {
             source_id: self.source_id,
@@ -374,6 +387,7 @@ impl FileReader<'_, '_> {
             head_hash: tail::fingerprint(&[]),
             head_len: 0,
             parser_version: self.parser_version(),
+            parser_state: None,
         });
         self.commit(&step, report)
     }
@@ -404,20 +418,28 @@ impl FileReader<'_, '_> {
         if let Some(error) = failure {
             return Err(error); // Tried again with the next scan.
         }
-        let ReadPlan::From(position) = plan else {
+        let ReadPlan::From(offset) = plan else {
             return Ok(());
         };
         if !matches!(restart, None | Some(Restart::New)) {
             report.restarts += 1;
         }
-        let head = match (restart, checkpoint) {
-            (None, Some(stored)) => (stored.head_hash, stored.head_len),
-            _ => (tail::fingerprint(&[]), 0),
+        let (head, state) = match (restart, checkpoint) {
+            (None, Some(stored)) => (
+                (stored.head_hash, stored.head_len),
+                stored.parser_state.clone(),
+            ),
+            _ => ((tail::fingerprint(&[]), 0), None),
+        };
+        let position = Position {
+            offset,
+            head,
+            state,
         };
         report.files_read += 1;
         std::thread::scope(|scope| {
             let (sender, receiver) = mpsc::sync_channel(1);
-            scope.spawn(move || self.produce(position, head, &sender));
+            scope.spawn(move || self.produce(position, &sender));
             let mut outcome = Ok(());
             for step in &receiver {
                 if let Err(error) = step.and_then(|step| self.commit(&step, report)) {
@@ -432,15 +454,10 @@ impl FileReader<'_, '_> {
     }
 
     /// Produces steps until the last complete line, an error or cancellation.
-    fn produce(
-        &self,
-        mut position: u64,
-        mut head: (i64, u32),
-        steps: &SyncSender<Result<Step, IngestError>>,
-    ) {
+    fn produce(&self, mut position: Position, steps: &SyncSender<Result<Step, IngestError>>) {
         let chunk = self.context.chunk_bytes.max(1);
         loop {
-            match self.next_step(&mut position, &mut head, chunk) {
+            match self.next_step(&mut position, chunk) {
                 Ok(Some((step, at_end))) => {
                     if steps.send(Ok(step)).is_err() || at_end {
                         return;
@@ -459,14 +476,12 @@ impl FileReader<'_, '_> {
     /// returns whether the end of the file was reached.
     fn next_step(
         &self,
-        position: &mut u64,
-        head: &mut (i64, u32),
+        position: &mut Position,
         chunk: u64,
     ) -> Result<Option<(Step, bool)>, IngestError> {
         self.context.check(self.source_id)?;
-        let start = *position;
-        let buffer = self.fs.read_at(&self.file.relative, start, chunk)?;
-        let at_end = count(buffer.len()) < chunk;
+        let start = position.offset;
+        let (buffer, at_end) = self.read_lines_at(start, chunk)?;
         let (lines, consumed) = tail::complete_lines(&buffer);
         let mut step = Step {
             batch: IngestBatch::default(),
@@ -474,7 +489,7 @@ impl FileReader<'_, '_> {
             lines: 0,
         };
         let next = if consumed > 0 {
-            self.parse(lines, start, &mut step);
+            position.state = self.parse(lines, start, position.state.as_deref(), &mut step);
             start + count(consumed)
         } else if at_end {
             return Ok(None); // Only a partial line remains; it is read once complete.
@@ -488,8 +503,8 @@ impl FileReader<'_, '_> {
                 None => return Ok(None),
             }
         };
-        if head.1 != head_len_at(next) {
-            *head = self.head(head_len_at(next))?;
+        if position.head.1 != head_len_at(next) {
+            position.head = self.head(head_len_at(next))?;
         }
         step.batch.checkpoint = Some(FileCheckpoint {
             source_id: self.source_id,
@@ -497,12 +512,28 @@ impl FileReader<'_, '_> {
             size: self.file.len.max(next),
             modified_at: self.file.modified,
             offset: next,
-            head_hash: head.0,
-            head_len: head.1,
+            head_hash: position.head.0,
+            head_len: position.head.1,
             parser_version: self.parser_version(),
+            parser_state: position.state.clone(),
         });
-        *position = next;
+        position.offset = next;
         Ok(Some((step, at_end)))
+    }
+
+    /// The bytes from `start` that hold at least one complete line, if a line that is not
+    /// too long starts there, and whether they reach the end of the file.
+    fn read_lines_at(&self, start: u64, chunk: u64) -> Result<(Vec<u8>, bool), IngestError> {
+        let longest = chunk.saturating_mul(LONGEST_LINE_CHUNKS);
+        let mut size = chunk;
+        loop {
+            let buffer = self.fs.read_at(&self.file.relative, start, size)?;
+            let at_end = count(buffer.len()) < size;
+            if at_end || size >= longest || buffer.contains(&b'\n') {
+                return Ok((buffer, at_end));
+            }
+            size = size.saturating_mul(2).min(longest);
+        }
     }
 
     /// Commits a step: its events, tool outcomes and checkpoint in one transaction.
@@ -523,14 +554,22 @@ impl FileReader<'_, '_> {
         Ok(())
     }
 
-    /// Parses complete lines, normalising and pricing every usage record.
-    fn parse(&self, lines: &[u8], base_offset: u64, step: &mut Step) {
+    /// Parses complete lines, normalising and pricing every usage record. Returns what the
+    /// parser needs to read the lines that follow.
+    fn parse(
+        &self,
+        lines: &[u8],
+        base_offset: u64,
+        state: Option<&str>,
+        step: &mut Step,
+    ) -> Option<String> {
         let descriptor = self.connector.descriptor();
         let file_context = FileContext {
             root: self.fs.root(),
             relative: Path::new(&self.file.relative),
             base_offset,
             side_files: &self.side_files,
+            state,
         };
         let parsed = self.connector.parse(&file_context, lines);
         step.lines = parsed.lines;
@@ -554,6 +593,7 @@ impl FileReader<'_, '_> {
                 }),
             }
         }
+        parsed.state
     }
 
     /// Fingerprint of the file's first `len` bytes, and how many bytes were hashed.

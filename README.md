@@ -414,7 +414,8 @@ flowchart LR
     D[Database snapshot<br/>backup API copy, queries, deleted]
   end
   CC[Claude Code] --> A
-  CX[Codex] --> W
+  CX[Codex] --> A
+  CX -->|compressed archives| W
   GM[Gemini CLI] --> W
   CP[Copilot CLI] --> W
   OC[OpenCode] --> D

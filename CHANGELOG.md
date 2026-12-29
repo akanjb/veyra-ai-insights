@@ -196,6 +196,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - A damaged or hostile export can no longer use up the memory: one conversation may take 256 MiB at most.
 
 ### Changed
+- **Codex sessions are read as they grow.** Only the new lines of a session are read, not the whole file each time it changes, and sessions above 256 MB are read too. Migration 0014 stores what the reader has to remember with the read position; it holds no content.
 - **Licence** (ADR-035). Veyra is now published under the Veyra Source-Available License 1.0 instead of Apache-2.0 OR MIT. Anyone may read the code and build and run unmodified Veyra; selling, redistribution, modified copies, clones and rebranding need written permission. Contributions assign their rights to the author.
 - **Every page within its speed budget** (ADR-031). Reads now fetch only what a card shows:
   - daily and hourly series are summed per local day or hour in SQL, so a 30-day series returns one row per day rather than one per 15 minutes;

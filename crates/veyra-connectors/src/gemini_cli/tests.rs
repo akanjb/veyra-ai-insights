@@ -38,6 +38,7 @@ fn parse(relative: &str) -> ParsedRecords {
             relative: Path::new(relative),
             base_offset: 0,
             side_files: &side_files,
+            state: None,
         },
         &data,
     )

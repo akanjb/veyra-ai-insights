@@ -24,6 +24,7 @@ fn parse(relative: &str) -> ParsedRecords {
             relative: Path::new(relative),
             base_offset: 0,
             side_files: &[],
+            state: None,
         },
         &data,
     )
@@ -146,6 +147,7 @@ fn lines(rows: &[(&str, &str, Option<&str>)]) -> ParsedRecords {
             relative: Path::new("C--work-demo/session.jsonl"),
             base_offset: 0,
             side_files: &[],
+            state: None,
         },
         (lines.join("\n") + "\n").as_bytes(),
     )
@@ -244,6 +246,7 @@ fn a_subagent_line_without_its_id_gets_it_from_the_file_name() {
                 relative: Path::new(&relative),
                 base_offset: 0,
                 side_files: &[],
+                state: None,
             },
             data.as_bytes(),
         );
@@ -328,6 +331,7 @@ fn chunked_reads_report_absolute_offsets() {
             relative: Path::new(&relative),
             base_offset: split as u64,
             side_files: &[],
+            state: None,
         },
         &data[split..],
     );

@@ -68,12 +68,16 @@ impl Fixture {
     }
 
     fn scan(&self) -> ScanReport {
+        self.scan_in_chunks(DEFAULT_CHUNK_BYTES)
+    }
+
+    fn scan_in_chunks(&self, chunk_bytes: u64) -> ScanReport {
         let context = IngestContext {
             store: &self.store,
             registry: &self.registry,
             connectors: &self.connectors,
             cancel: &self.cancel,
-            chunk_bytes: DEFAULT_CHUNK_BYTES,
+            chunk_bytes,
             throttle: None,
             scratch: self.dir.path(),
         };
@@ -188,7 +192,7 @@ mod codex {
     }
 
     #[test]
-    fn a_changed_rollout_is_reread_and_only_its_new_usage_is_added() {
+    fn only_the_new_lines_of_a_growing_rollout_are_read() {
         let fixture = fixture();
         fixture.scan();
         let path = fixture.home.join(".codex").join(LEGACY);
@@ -200,7 +204,25 @@ mod codex {
 
         let report = fixture.scan();
         assert_eq!((report.files_read, report.inserted), (1, 1), "{report:?}");
-        assert_eq!(fixture.totals().events, 8);
+        assert_eq!(
+            (report.lines, report.restarts),
+            (1, 0),
+            "only the new line is read"
+        );
+        // The increase since the total before it: 3820 - 3300.
+        let totals = fixture.totals();
+        assert_eq!(totals.events, 8);
+        assert_eq!(totals.tokens.output_total, Some(170 + 300 + 110 + 40 + 20));
+        fixture.assert_no_content_stored();
+    }
+
+    #[test]
+    fn small_chunks_and_long_lines_give_the_same_result_as_one_read() {
+        let fixture = fixture();
+        // Shorter than the longest line: chunks grow until they hold a whole one.
+        let report = fixture.scan_in_chunks(256);
+        assert_eq!(report.issues, 1, "only the malformed line: {report:?}");
+        assert_totals(&fixture);
     }
 }
 

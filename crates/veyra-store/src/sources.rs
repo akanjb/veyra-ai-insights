@@ -37,6 +37,8 @@ pub struct StoredCheckpoint {
     pub head_hash: i64,
     pub head_len: u32,
     pub parser_version: u32,
+    /// What the parser remembered at `offset`.
+    pub parser_state: Option<String>,
 }
 
 /// Totals of one ingest run, for diagnostics.
@@ -235,8 +237,8 @@ impl Store {
     ) -> Result<HashMap<String, StoredCheckpoint>, StoreError> {
         self.with_reader(|connection| {
             let mut statement = connection.prepare_cached(
-                "SELECT path, size, modified_at, byte_offset, head_hash, head_len, parser_version \
-                 FROM source_files WHERE source_id = ?1",
+                "SELECT path, size, modified_at, byte_offset, head_hash, head_len, parser_version, \
+                 parser_state FROM source_files WHERE source_id = ?1",
             )?;
             let rows = statement.query_map([source_id], |row| {
                 Ok((
@@ -247,11 +249,13 @@ impl Store {
                     row.get::<_, i64>(4)?,
                     row.get::<_, u32>(5)?,
                     row.get::<_, u32>(6)?,
+                    row.get::<_, Option<String>>(7)?,
                 ))
             })?;
             let mut map = HashMap::new();
             for row in rows {
-                let (path, size, modified, offset, head_hash, head_len, parser_version) = row?;
+                let (path, size, modified, offset, head_hash, head_len, parser_version, state) =
+                    row?;
                 let unsigned = |v: i64| {
                     u64::try_from(v)
                         .map_err(|_| StoreError::Corrupt("negative file position".into()))
@@ -265,6 +269,7 @@ impl Store {
                         head_hash,
                         head_len,
                         parser_version,
+                        parser_state: state,
                     },
                 );
             }

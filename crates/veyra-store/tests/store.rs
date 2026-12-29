@@ -639,6 +639,7 @@ mod ingestion {
                         head_hash: 42,
                         head_len: 120,
                         parser_version: 1,
+                        parser_state: Some("{}".to_owned()),
                     }),
                 },
                 now(),
@@ -646,6 +647,7 @@ mod ingestion {
             .unwrap();
         let checkpoints = db.store.checkpoints(source.id).unwrap();
         assert_eq!(checkpoints["p/s.jsonl"].offset, 120);
+        assert_eq!(checkpoints["p/s.jsonl"].parser_state.as_deref(), Some("{}"));
 
         let enabled = db
             .store

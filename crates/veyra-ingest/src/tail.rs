@@ -130,6 +130,7 @@ mod tests {
             head_hash: 7,
             head_len: 10,
             parser_version: 1,
+            parser_state: None,
         }
     }
 

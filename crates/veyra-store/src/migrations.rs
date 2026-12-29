@@ -23,6 +23,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0011_deleted_events.sql"),
     include_str!("../migrations/0012_run_retention.sql"),
     include_str!("../migrations/0013_opencode_tool_calls.sql"),
+    include_str!("../migrations/0014_parser_state.sql"),
 ];
 
 /// The last version whose migration adds rollup levels or columns. Every level is filled for existing

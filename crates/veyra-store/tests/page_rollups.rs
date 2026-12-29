@@ -228,6 +228,7 @@ fn the_migration_fills_the_page_rollups_like_the_rebuild() {
         .execute_batch(
             "DROP TABLE settings; DROP TABLE audit_log; DROP TABLE deleted_events; \
              DROP INDEX ingest_runs_started_at; \
+             ALTER TABLE source_files DROP COLUMN parser_state; \
              DROP TABLE rollup_15m_sessions; DROP TABLE rollup_15m_services; \
              DROP TABLE rollup_15m_pricing; DROP TABLE rollup_15m_size_totals; \
              DROP TABLE rollup_15m_tools; \

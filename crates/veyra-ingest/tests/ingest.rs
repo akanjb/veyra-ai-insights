@@ -380,8 +380,8 @@ fn a_disabled_source_is_not_read_again() {
 #[test]
 fn oversize_lines_are_skipped_with_an_issue_and_never_loop() {
     let fixture = Fixture::new().enabled();
-    // Every fixture line is longer than 64 bytes.
-    let report = scan_all(&fixture.context(64), "manual").unwrap();
+    // Every fixture line is longer than 64 bytes, the longest a line may be here.
+    let report = scan_all(&fixture.context(8), "manual").unwrap();
     assert_eq!(report.inserted, 0);
     assert!(report.issues >= 13);
     let checkpoints = fixture.store.checkpoints(fixture.source().id).unwrap();

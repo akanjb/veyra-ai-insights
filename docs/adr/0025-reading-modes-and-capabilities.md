@@ -1,6 +1,6 @@
 # 0025. Reading modes, side files and capability matrices for connectors
 
-- **Status:** Accepted
+- **Status:** Accepted, amended on 2026-12-29 (parser state)
 - **Date:** 2026-11-10
 
 ## Context
@@ -17,8 +17,8 @@ Each tool's format was established from its source code or published schema, bec
 ## Decision
 
 1. **Connectors declare how each file is read** (`Reading`), replacing the per-connector format:
-   - `AppendLines`: incremental, as in ADR-023 (Claude Code).
-   - `WholeFile(Compression)`: re-read in full when the file's size or modification time changes. Used for formats whose records depend on earlier lines or are rewritten. Zstd archives are decoded in memory with the pure-Rust `ruzstd` decoder. Files are capped at 256 MiB after decompression, so a corrupt or hostile archive cannot exhaust memory.
+   - `AppendLines`: incremental, as in ADR-023 (Claude Code, Codex). A parser whose records depend on earlier lines returns what it must remember, and gets it back with the lines that follow. This state is stored with the read position in the same transaction. It holds identifiers, tool names, counts and the project folder, never content.
+   - `WholeFile(Compression)`: re-read in full when the file's size or modification time changes. Used for compressed files, documents that are rewritten, and logs that append a record again to replace it. Zstd archives are decoded in memory with the pure-Rust `ruzstd` decoder. Files are capped at 256 MiB after decompression, so a corrupt or hostile archive cannot exhaust memory.
    - `Database(queries)`: the read-only snapshot of ADR-015. The pipeline copies the database in one backup step into a private temporary file, runs the connector's queries and deletes the copy. Each result row is passed to the parser as one JSON line, so connectors remain pure parsers. Queries name the tables they need and are skipped when a table is missing, since each application version has a different set. The database is re-read when its file, or a non-empty write-ahead log, changes.
 
 2. **Side files.** A connector may name small files it needs as context, such as Gemini's `.project_root`. The pipeline reads each through the same root-scoped, deny-listed access, at most 4 KiB.
@@ -33,7 +33,7 @@ Each tool's format was established from its source code or published schema, bec
 
 ## Alternatives considered
 
-- **Carrying parser state across appended chunks** (for Codex totals). Rejected for now: reading changed files in full is simpler and always correct, and rollouts are small enough. Revisit if large active rollouts make rescans costly.
+- **Reading a changed Codex rollout in full.** Used until 2026-12-29. It is simpler, but the work for one session grows with the square of its length, and a rollout above 256 MiB was not read at all. A test proves that a rollout read line by line gives the same records as a finished one.
 - **Reading OpenCode's live database directly.** Rejected: ADR-015 requires a snapshot so that Veyra never holds a transaction on another application's database.
 - **Copying the database into memory** instead of a temporary file. Rejected: memory would grow with OpenCode's entire event log and attachments.
 - **Deferring Copilot CLI** until it records requests. Rejected: its session totals are exact as Copilot counts them, and the limits can be stated plainly.

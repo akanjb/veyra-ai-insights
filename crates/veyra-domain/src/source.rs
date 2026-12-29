@@ -53,6 +53,8 @@ pub struct FileContext<'a> {
     /// The side files the connector asked for (see [`SourceConnector::side_files`]) that
     /// exist.
     pub side_files: &'a [SideFile],
+    /// The [`ParsedRecords::state`] returned for the data before `base_offset`.
+    pub state: Option<&'a str>,
 }
 
 /// One usage observation, in canonical token semantics, before normalisation.
@@ -105,6 +107,10 @@ pub struct ParsedRecords {
     pub issues: Vec<ParseIssue>,
     /// Lines read, including ones that carried no usage.
     pub lines: u64,
+    /// What the parser must remember to read the lines appended later, for append-only
+    /// files whose records depend on earlier lines. Stored with the read position, so it
+    /// must never hold content.
+    pub state: Option<String>,
 }
 
 /// A usage source registered on this device, with the user's consent.
