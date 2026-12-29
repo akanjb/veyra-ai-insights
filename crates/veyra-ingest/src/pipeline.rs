@@ -4,9 +4,10 @@
 //! new checkpoint, so a crash or cancellation never loses or double-counts data: the next
 //! run resumes from the last committed checkpoint and re-applies nothing twice.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, SyncSender};
 use std::time::Duration;
@@ -61,6 +62,9 @@ impl IngestContext<'_> {
         Ok(())
     }
 }
+
+/// The files known to have changed: paths relative to the root, per source id.
+pub type Changes = BTreeMap<i64, BTreeSet<String>>;
 
 /// Totals of scanning one or more sources.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -133,12 +137,32 @@ impl ScanReport {
 /// Returns [`IngestError::Store`] when the database fails, or [`IngestError::Cancelled`].
 /// Problems confined to one source are recorded on that source instead.
 pub fn scan_all(context: &IngestContext<'_>, trigger: &str) -> Result<ScanReport, IngestError> {
+    scan(context, trigger, None)
+}
+
+/// Reads only the files known to have changed, instead of looking through every source.
+///
+/// # Errors
+/// As [`scan_all`].
+pub fn scan_changes(
+    context: &IngestContext<'_>,
+    trigger: &str,
+    changes: &Changes,
+) -> Result<ScanReport, IngestError> {
+    scan(context, trigger, Some(changes))
+}
+
+fn scan(
+    context: &IngestContext<'_>,
+    trigger: &str,
+    changes: Option<&Changes>,
+) -> Result<ScanReport, IngestError> {
     let mut total = ScanReport::default();
     let enabled: Vec<SourceRecord> = context
         .store
         .sources()?
         .into_iter()
-        .filter(|s| s.enabled)
+        .filter(|s| s.enabled && changes.is_none_or(|c| c.contains_key(&s.id)))
         .collect();
     if enabled.is_empty() {
         return Ok(total);
@@ -147,7 +171,10 @@ pub fn scan_all(context: &IngestContext<'_>, trigger: &str) -> Result<ScanReport
     let mut outcome = "ok";
     for source in &enabled {
         // A reader that panics on one source must not end the reading of all of them.
-        let scanned = catch_unwind(AssertUnwindSafe(|| scan_source(context, source, run_id)));
+        let scanned = catch_unwind(AssertUnwindSafe(|| {
+            let paths = changes.and_then(|c| c.get(&source.id));
+            scan_files(context, source, run_id, paths)
+        }));
         match scanned.unwrap_or(Err(IngestError::Panicked)) {
             Ok(report) => {
                 total.absorb(&report);
@@ -192,6 +219,16 @@ pub fn scan_source(
     source: &SourceRecord,
     run_id: i64,
 ) -> Result<ScanReport, IngestError> {
+    scan_files(context, source, run_id, None)
+}
+
+/// [`scan_source`], for the `changed` files only when they are given.
+fn scan_files(
+    context: &IngestContext<'_>,
+    source: &SourceRecord,
+    run_id: i64,
+    changed: Option<&BTreeSet<String>>,
+) -> Result<ScanReport, IngestError> {
     let mut report = ScanReport::default();
     if !source.enabled {
         return Ok(report);
@@ -202,12 +239,21 @@ pub fn scan_source(
         .find(|c| c.descriptor().id.as_str() == source.connector_id)
         .ok_or_else(|| IngestError::UnknownConnector(source.connector_id.clone()))?;
     let fs = ScopedFs::new(Path::new(&source.root))?;
-    let files = fs.find_files(MAX_DEPTH, &|relative| connector.is_source_file(relative));
-    let present: HashSet<String> = files.iter().map(|f| f.relative.clone()).collect();
+    let accept = |relative: &Path| connector.is_source_file(relative);
+    let known = match changed {
+        Some(paths) => changed_files(context.store, &fs, &accept, source.id, paths)?,
+        None => None,
+    };
+    let (files, checkpoints) = if let Some(known) = known {
+        known
+    } else {
+        let files = fs.find_files(MAX_DEPTH, &accept);
+        let present: HashSet<String> = files.iter().map(|f| f.relative.clone()).collect();
+        report.files_missing = count(context.store.mark_missing_files(source.id, &present)?);
+        (files, context.store.checkpoints(source.id)?)
+    };
     report.sources = 1;
     report.files_seen = count(files.len());
-    report.files_missing = count(context.store.mark_missing_files(source.id, &present)?);
-    let checkpoints = context.store.checkpoints(source.id)?;
     for file in &files {
         let reader = FileReader {
             context,
@@ -216,7 +262,7 @@ pub fn scan_source(
             source_id: source.id,
             run_id,
             file,
-            side_files: side_files(&fs, connector.as_ref(), &file.relative),
+            side_files: OnceLock::new(),
         };
         let read = context
             .check(source.id)
@@ -236,6 +282,35 @@ pub fn scan_source(
         }
     }
     Ok(report)
+}
+
+/// Files to read, and the checkpoints of those read before.
+type FilesToRead = (Vec<FoundFile>, HashMap<String, StoredCheckpoint>);
+
+/// The changed files with their checkpoints. `None` when one of them has gone or come
+/// back: then the whole source is looked through, which also notes missing files.
+fn changed_files(
+    store: &Store,
+    fs: &ScopedFs,
+    accept: &dyn Fn(&Path) -> bool,
+    source_id: i64,
+    paths: &BTreeSet<String>,
+) -> Result<Option<FilesToRead>, IngestError> {
+    let mut files = Vec::with_capacity(paths.len());
+    let mut checkpoints = HashMap::new();
+    for path in paths {
+        let Some(file) = fs.find_file(path, MAX_DEPTH, accept) else {
+            return Ok(None);
+        };
+        if let Some(checkpoint) = store.checkpoint(source_id, path)? {
+            if checkpoint.missing {
+                return Ok(None);
+            }
+            checkpoints.insert(path.clone(), checkpoint);
+        }
+        files.push(file);
+    }
+    Ok(Some((files, checkpoints)))
 }
 
 /// The side files a connector asked for that exist and can be read (at most
@@ -275,7 +350,8 @@ struct FileReader<'r, 'c> {
     source_id: i64,
     run_id: i64,
     file: &'r FoundFile,
-    side_files: Vec<SideFile>,
+    /// Read with the first data that is parsed: most files a scan looks at are unchanged.
+    side_files: OnceLock<Vec<SideFile>>,
 }
 
 /// What one run of complete lines produces, committed as one transaction.
@@ -418,8 +494,10 @@ impl FileReader<'_, '_> {
         if let Some(error) = failure {
             return Err(error); // Tried again with the next scan.
         }
-        let ReadPlan::From(offset) = plan else {
-            return Ok(());
+        let offset = match (plan, checkpoint) {
+            (ReadPlan::From(offset), _) => offset,
+            (ReadPlan::Refresh, Some(stored)) => return self.refresh(stored),
+            _ => return Ok(()),
         };
         if !matches!(restart, None | Some(Restart::New)) {
             report.restarts += 1;
@@ -441,7 +519,9 @@ impl FileReader<'_, '_> {
             let (sender, receiver) = mpsc::sync_channel(1);
             scope.spawn(move || self.produce(position, &sender));
             let mut outcome = Ok(());
+            let mut steps = 0;
             for step in &receiver {
+                steps += 1;
                 if let Err(error) = step.and_then(|step| self.commit(&step, report)) {
                     outcome = Err(error);
                     break;
@@ -449,8 +529,33 @@ impl FileReader<'_, '_> {
             }
             // A producer still running stops at its next send.
             drop(receiver);
-            outcome
+            match (steps, restart, checkpoint) {
+                // Only a line that is still being written: read when the file changes.
+                (0, None, Some(stored)) => self.refresh(stored),
+                _ => outcome,
+            }
         })
+    }
+
+    /// Notes the file's present size and modification time beside what was read before.
+    fn refresh(&self, stored: &StoredCheckpoint) -> Result<(), IngestError> {
+        self.context.check(self.source_id)?;
+        let batch = IngestBatch {
+            checkpoint: Some(FileCheckpoint {
+                source_id: self.source_id,
+                path: self.file.relative.clone(),
+                size: self.file.len,
+                modified_at: self.file.modified,
+                offset: stored.offset,
+                head_hash: stored.head_hash,
+                head_len: stored.head_len,
+                parser_version: stored.parser_version,
+                parser_state: stored.parser_state.clone(),
+            }),
+            ..IngestBatch::default()
+        };
+        self.context.store.commit(&batch, UtcMillis::now())?;
+        Ok(())
     }
 
     /// Produces steps until the last complete line, an error or cancellation.
@@ -568,7 +673,9 @@ impl FileReader<'_, '_> {
             root: self.fs.root(),
             relative: Path::new(&self.file.relative),
             base_offset,
-            side_files: &self.side_files,
+            side_files: self
+                .side_files
+                .get_or_init(|| side_files(self.fs, self.connector, &self.file.relative)),
             state,
         };
         let parsed = self.connector.parse(&file_context, lines);

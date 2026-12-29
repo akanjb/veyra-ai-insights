@@ -31,7 +31,9 @@ pub use error::IngestError;
 pub use fs::{FoundFile, ScopedFs, create_private_dir};
 pub use import::{ImportParts, Importer};
 pub use normalize::{NormalizeError, normalize, project_key};
-pub use pipeline::{DEFAULT_CHUNK_BYTES, IngestContext, ScanReport, scan_all, scan_source};
+pub use pipeline::{
+    Changes, DEFAULT_CHUNK_BYTES, IngestContext, ScanReport, scan_all, scan_changes, scan_source,
+};
 pub use proxy::{MAX_CONNECTIONS, PROXY_PORT, Proxy, ProxyParts};
 pub use receiver::{DEFAULT_PORT, Receiver, ReceiverParts};
 pub use reprice::reprice;

@@ -1,9 +1,10 @@
 //! The background ingest worker (FR-ING-07).
 //!
 //! One thread scans enabled sources at startup, shortly after their files change,
-//! periodically and on request. File-system notifications are only a hint to scan
-//! sooner: each scan compares files with their checkpoints, and the periodic scan
-//! catches anything a watcher missed, so correctness never depends on notifications.
+//! periodically and on request. File-system notifications are only a hint to read the
+//! named files sooner: each read compares a file with its checkpoint, and the periodic
+//! scan looks through every source and catches anything a watcher missed, so correctness
+//! never depends on notifications.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -21,7 +22,9 @@ use veyra_store::{SourceRecord, Store};
 
 use crate::IngestError;
 use crate::discovery::discover;
-use crate::pipeline::{DEFAULT_CHUNK_BYTES, IngestContext, ScanReport, scan_all};
+use crate::pipeline::{
+    Changes, DEFAULT_CHUNK_BYTES, IngestContext, ScanReport, scan_all, scan_changes,
+};
 use crate::reprice::reprice;
 use crate::snapshot::remove_leftovers;
 
@@ -75,7 +78,10 @@ pub struct IngestWorker {
 
 enum Command {
     Scan(&'static str),
-    FilesChanged,
+    /// These files of sources changed: source id and path below its root.
+    FilesChanged(Vec<(i64, String)>),
+    /// Files changed, but not known which.
+    SomethingChanged,
     /// Notifications were lost, so the files must be watched anew.
     WatcherFailed,
     SourcesChanged,
@@ -94,7 +100,8 @@ impl std::fmt::Debug for Command {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Scan(_) => "Scan",
-            Self::FilesChanged => "FilesChanged",
+            Self::FilesChanged(_) => "FilesChanged",
+            Self::SomethingChanged => "SomethingChanged",
             Self::WatcherFailed => "WatcherFailed",
             Self::SourcesChanged => "SourcesChanged",
             Self::Shutdown => "Shutdown",
@@ -172,31 +179,122 @@ pub fn spawn(worker: IngestWorker) -> std::io::Result<IngestHandle> {
     })
 }
 
-/// Whether a changed path is a file one of the sources reads. SQLite writes the changes of
-/// a live database to a log beside it, so that counts as the database.
-fn is_source_change(
+/// What a change of a path means for the sources.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Change {
+    /// None of them reads it.
+    Irrelevant,
+    /// A file that these sources read, as source id and path below the root.
+    Files(Vec<(i64, String)>),
+    /// It cannot be told.
+    Unknown,
+}
+
+/// Which source files a changed path is. SQLite writes the changes of a live database to a
+/// log beside it, so that counts as the database.
+fn change_of(
     path: &Path,
     sources: &[SourceRecord],
     connectors: &[Box<dyn SourceConnector>],
-) -> bool {
+) -> Change {
+    let mut files = Vec::new();
     let mut under_a_root = false;
     for source in sources {
         let Ok(relative) = path.strip_prefix(&source.root) else {
             continue;
         };
         under_a_root = true;
-        let name = relative.to_string_lossy();
-        let file = Path::new(name.strip_suffix("-wal").unwrap_or(&name));
-        if connectors
-            .iter()
-            .any(|c| c.descriptor().id.as_str() == source.connector_id && c.is_source_file(file))
-        {
-            return true;
+        let name = relative.to_string_lossy().replace('\\', "/");
+        let file = name.strip_suffix("-wal").unwrap_or(&name);
+        if connectors.iter().any(|c| {
+            c.descriptor().id.as_str() == source.connector_id && c.is_source_file(Path::new(file))
+        }) {
+            files.push((source.id, file.to_owned()));
         }
     }
-    // Some systems report a path in another spelling than the root's. Better a scan too
-    // many than a change missed.
-    !under_a_root
+    if !files.is_empty() {
+        Change::Files(files)
+    } else if under_a_root {
+        Change::Irrelevant
+    } else {
+        // Some systems report a path in another spelling than the root's. Better a scan too
+        // many than a change missed.
+        Change::Unknown
+    }
+}
+
+/// What a notification asks of the worker, if anything.
+fn command_for(
+    result: notify::Result<notify::Event>,
+    sources: &[SourceRecord],
+    connectors: &[Box<dyn SourceConnector>],
+) -> Option<Command> {
+    let Ok(event) = result else {
+        return Some(Command::WatcherFailed);
+    };
+    if event.need_rescan() {
+        return Some(Command::SomethingChanged);
+    }
+    let mut changed = Vec::new();
+    for path in &event.paths {
+        match change_of(path, sources, connectors) {
+            Change::Irrelevant => {}
+            Change::Files(files) => changed.extend(files),
+            Change::Unknown => return Some(Command::SomethingChanged),
+        }
+    }
+    (!changed.is_empty()).then_some(Command::FilesChanged(changed))
+}
+
+/// What the worker was asked to do and has not done yet. Requests that arrive while it is
+/// busy are done together, once.
+#[derive(Debug, Default)]
+struct Pending {
+    stop: bool,
+    /// Watch the files anew.
+    watch: bool,
+    /// Look through every source now, for this reason.
+    scan: Option<&'static str>,
+    /// When the first change that is not read yet was noticed.
+    changed_at: Option<Instant>,
+    changes: Changes,
+    /// Some of the changes are not in `changes`.
+    unknown_changes: bool,
+}
+
+impl Pending {
+    fn add(&mut self, command: Command, now: Instant) {
+        match command {
+            Command::Shutdown => self.stop = true,
+            Command::Scan(trigger) => self.scan = Some(trigger),
+            Command::SourcesChanged => {
+                self.watch = true;
+                self.scan = Some("sources");
+            }
+            Command::FilesChanged(files) => {
+                self.changed_at.get_or_insert(now);
+                for (source, path) in files {
+                    self.changes.entry(source).or_default().insert(path);
+                }
+            }
+            Command::SomethingChanged => {
+                self.changed_at.get_or_insert(now);
+                self.unknown_changes = true;
+            }
+            Command::WatcherFailed => {
+                self.watch = true;
+                self.changed_at.get_or_insert(now);
+                self.unknown_changes = true;
+            }
+        }
+    }
+
+    /// Forgets the changes, for a scan that finds them itself.
+    fn clear_changes(&mut self) {
+        self.changed_at = None;
+        self.changes.clear();
+        self.unknown_changes = false;
+    }
 }
 
 impl IngestWorker {
@@ -219,40 +317,42 @@ impl IngestWorker {
         self.discover();
         let mut watcher = self.watch(sender);
         self.reprice(cancel);
-        self.scan("startup", cancel);
+        self.scan("startup", None, cancel);
         let mut next_periodic = Instant::now() + self.config.periodic;
-        let mut pending_change: Option<Instant> = None;
+        let mut pending = Pending::default();
         while !cancel.load(Ordering::Relaxed) {
-            let wake = pending_change.map_or(next_periodic, |at| at.min(next_periodic));
+            let changes_due = pending.changed_at.map(|at| at + self.config.debounce);
+            let wake = changes_due.map_or(next_periodic, |at| at.min(next_periodic));
             match commands.recv_timeout(wake.saturating_duration_since(Instant::now())) {
-                Ok(Command::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
-                Ok(Command::FilesChanged) => {
-                    pending_change.get_or_insert_with(|| Instant::now() + self.config.debounce);
-                }
-                Ok(Command::WatcherFailed) => {
-                    watcher = self.watch(sender);
-                    pending_change.get_or_insert_with(|| Instant::now() + self.config.debounce);
-                }
-                Ok(Command::Scan(trigger)) => self.scan(trigger, cancel),
-                Ok(Command::SourcesChanged) => {
-                    watcher = self.watch(sender);
-                    self.scan("sources", cancel);
-                }
-                Err(RecvTimeoutError::Timeout) => {
-                    let now = Instant::now();
-                    if pending_change.is_some_and(|at| at <= now) {
-                        pending_change = None;
-                        self.scan("change", cancel);
-                    }
-                    if next_periodic <= now {
-                        next_periodic = now + self.config.periodic;
-                        self.discover();
-                        // A watcher can stop without saying so.
-                        watcher = self.watch(sender);
-                        self.scan("periodic", cancel);
-                        self.prune_runs();
-                    }
-                }
+                Ok(command) => pending.add(command, Instant::now()),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+            for command in commands.try_iter() {
+                pending.add(command, Instant::now());
+            }
+            if pending.stop {
+                break;
+            }
+            if std::mem::take(&mut pending.watch) {
+                watcher = self.watch(sender);
+            }
+            let now = Instant::now();
+            if next_periodic <= now {
+                next_periodic = now + self.config.periodic;
+                self.discover();
+                // A watcher can stop without saying so.
+                watcher = self.watch(sender);
+                self.prune_runs();
+                pending.scan.get_or_insert("periodic");
+            }
+            if let Some(trigger) = pending.scan.take() {
+                pending.clear_changes();
+                self.scan(trigger, None, cancel);
+            } else if changes_due.is_some_and(|at| at <= now) {
+                let done = std::mem::take(&mut pending);
+                let known = (!done.unknown_changes).then_some(&done.changes);
+                self.scan("change", known, cancel);
             }
         }
         drop(watcher);
@@ -291,21 +391,9 @@ impl IngestWorker {
         let (sender, connectors) = (sender.clone(), Arc::clone(&self.connectors));
         let mut watcher =
             notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
-                let command = match result {
-                    Ok(event) if event.need_rescan() => Command::FilesChanged,
-                    Ok(event) => {
-                        let relevant = event
-                            .paths
-                            .iter()
-                            .any(|path| is_source_change(path, &sources, &connectors));
-                        if !relevant {
-                            return;
-                        }
-                        Command::FilesChanged
-                    }
-                    Err(_) => Command::WatcherFailed,
-                };
-                let _ = sender.send(command);
+                if let Some(command) = command_for(result, &sources, &connectors) {
+                    let _ = sender.send(command);
+                }
             })
             .ok()?;
         for root in &roots {
@@ -328,7 +416,8 @@ impl IngestWorker {
         }
     }
 
-    fn scan(&self, trigger: &'static str, cancel: &AtomicBool) {
+    /// Reads the changed files, or looks through every source when they are not known.
+    fn scan(&self, trigger: &'static str, changes: Option<&Changes>, cancel: &AtomicBool) {
         let context = IngestContext {
             store: &self.store,
             registry: &self.registry,
@@ -339,7 +428,11 @@ impl IngestWorker {
             scratch: &self.scratch,
         };
         // Failures of one source are recorded on the run and the source by the pipeline.
-        let report = match scan_all(&context, trigger) {
+        let scanned = match changes {
+            Some(changes) => scan_changes(&context, trigger, changes),
+            None => scan_all(&context, trigger),
+        };
+        let report = match scanned {
             Ok(report) => report,
             Err(IngestError::Cancelled) => return,
             Err(error) => {
@@ -356,16 +449,17 @@ impl IngestWorker {
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+    use std::time::Instant;
 
     use veyra_domain::source::SourceRecord;
     use veyra_domain::time::UtcMillis;
     use veyra_store::Store;
     use veyra_testkit::TempDir;
 
-    use super::is_source_change;
+    use super::{Change, Command, Pending, change_of};
 
     #[test]
-    fn only_changes_of_files_that_are_read_start_a_scan() {
+    fn only_changes_of_files_that_are_read_count() {
         let dir = TempDir::new("worker-changes");
         let store = Store::open(&dir.path().join("veyra.db")).unwrap();
         let connectors = veyra_connectors::all();
@@ -379,18 +473,52 @@ mod tests {
                     .unwrap()
             })
             .collect();
-        let starts = |path: &str| is_source_change(&root.join(path), &sources, &connectors);
-        assert!(starts("opencode/opencode.db"));
-        assert!(starts("opencode/opencode.db-wal"), "where changes go first");
-        assert!(starts("codex/archived_sessions/rollout-x.jsonl"));
-        assert!(!starts("opencode/opencode.db-shm"));
-        assert!(!starts("opencode/log/today.log"));
-        assert!(!starts("codex/history.jsonl"));
+        let change = |path: &str| change_of(&root.join(path), &sources, &connectors);
+        let file =
+            |source: usize, path: &str| Change::Files(vec![(sources[source].id, path.to_owned())]);
+        assert_eq!(change("opencode/opencode.db"), file(0, "opencode.db"));
+        assert_eq!(
+            change("opencode/opencode.db-wal"),
+            file(0, "opencode.db"),
+            "where changes go first"
+        );
+        assert_eq!(
+            change("codex/archived_sessions/rollout-x.jsonl"),
+            file(1, "archived_sessions/rollout-x.jsonl")
+        );
+        for unread in [
+            "opencode/opencode.db-shm",
+            "opencode/log/today.log",
+            "codex/history.jsonl",
+        ] {
+            assert_eq!(change(unread), Change::Irrelevant, "{unread}");
+        }
         // Reported in another spelling than the root's.
-        assert!(is_source_change(
-            Path::new("/elsewhere/x"),
-            &sources,
-            &connectors
-        ));
+        assert_eq!(
+            change_of(Path::new("/elsewhere/x"), &sources, &connectors),
+            Change::Unknown
+        );
+    }
+
+    #[test]
+    fn requests_that_arrive_while_a_scan_runs_are_done_together() {
+        let now = Instant::now();
+        let changed = |path: &str| Command::FilesChanged(vec![(1, path.to_owned())]);
+        let mut pending = Pending::default();
+        for command in [changed("a"), changed("b"), changed("a")] {
+            pending.add(command, now);
+        }
+        assert_eq!(pending.changes[&1].len(), 2);
+        assert_eq!(pending.changed_at, Some(now));
+        assert!(!pending.unknown_changes);
+
+        pending.add(Command::Scan("manual"), now);
+        pending.add(Command::Scan("manual"), now);
+        assert_eq!(pending.scan, Some("manual"), "one scan for both");
+        pending.clear_changes();
+        assert!(pending.changes.is_empty() && pending.changed_at.is_none());
+
+        pending.add(Command::WatcherFailed, now);
+        assert!(pending.watch && pending.unknown_changes);
     }
 }

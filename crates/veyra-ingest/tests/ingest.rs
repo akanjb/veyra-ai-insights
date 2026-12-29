@@ -6,7 +6,7 @@
     reason = "integration tests: a failure aborts the test"
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,8 +22,8 @@ use veyra_domain::source::{
 };
 use veyra_domain::time::UtcMillis;
 use veyra_ingest::{
-    DEFAULT_CHUNK_BYTES, IngestContext, IngestWorker, ScanReport, WorkerConfig, discover, reprice,
-    scan_all, scan_source,
+    Changes, DEFAULT_CHUNK_BYTES, IngestContext, IngestWorker, ScanReport, WorkerConfig, discover,
+    reprice, scan_all, scan_changes, scan_source,
 };
 use veyra_registry::{BUNDLED, Registry, Sources};
 use veyra_store::{SourceRecord, Store};
@@ -351,6 +351,52 @@ fn a_file_that_comes_back_unchanged_is_no_longer_missing() {
 }
 
 /// Links are not followed while reading, so a linked folder is registered as its target.
+#[test]
+fn a_known_change_reads_only_that_file() {
+    let fixture = Fixture::new().enabled();
+    fixture.scan();
+    let source = fixture.source().id;
+    let context = fixture.context(DEFAULT_CHUNK_BYTES);
+    let changed = |path: &str| Changes::from([(source, BTreeSet::from([path.to_owned()]))]);
+    fixture.append(SUBAGENT, &request_line("K", "2026-11-08T11:00:00.000Z"));
+    fixture.append(SESSION, &request_line("L", "2026-11-08T11:00:00.000Z"));
+
+    let report = scan_changes(&context, "change", &changed(SUBAGENT)).unwrap();
+    assert_eq!((report.files_seen, report.inserted), (1, 1), "{report:?}");
+    let report = scan_changes(&context, "change", &Changes::new()).unwrap();
+    assert_eq!(report, ScanReport::default());
+
+    // A file that has gone, or is back, has the whole source looked through.
+    let path = fixture.projects().join(SUBAGENT);
+    let away = path.with_extension("away");
+    std::fs::rename(&path, &away).unwrap();
+    let report = scan_changes(&context, "change", &changed(SUBAGENT)).unwrap();
+    assert_eq!(
+        (report.files_missing, report.inserted),
+        (1, 1),
+        "{report:?}"
+    );
+    std::fs::rename(&away, &path).unwrap();
+    scan_changes(&context, "change", &changed(SUBAGENT)).unwrap();
+    let health = fixture.store.source_health(UtcMillis(0)).unwrap();
+    assert_eq!(health[0].files_missing, 0);
+}
+
+#[test]
+fn a_touched_file_is_checked_once() {
+    let fixture = Fixture::new().enabled();
+    fixture.scan();
+    let path = fixture.projects().join(SUBAGENT);
+    let file = std::fs::File::options().append(true).open(&path).unwrap();
+    let touched = std::time::SystemTime::now() + Duration::from_secs(5);
+    file.set_modified(touched).unwrap();
+    assert_eq!(fixture.scan().files_read, 0);
+    let stored = fixture.store.checkpoint(fixture.source().id, SUBAGENT);
+    let noted = stored.unwrap().unwrap().modified_at.unwrap().0;
+    let expected = touched.duration_since(std::time::UNIX_EPOCH).unwrap();
+    assert_eq!(u128::try_from(noted).unwrap(), expected.as_millis());
+}
+
 #[cfg(unix)]
 #[test]
 fn a_linked_folder_is_read_where_it_is() {
