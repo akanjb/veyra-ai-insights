@@ -40,13 +40,17 @@ filesMissing: number,
  */
 lastIngestedAt: number | null, 
 /**
- * Requests stored from this source's application, all time.
+ * Requests stored by this source's own reader, all time.
  */
 events: number, 
 /**
  * Problems found in the last 7 days, per kind (never content).
  */
 recentIssues: Array<IssueCount>, 
+/**
+ * Those problems of every kind together.
+ */
+recentProblems: number, 
 /**
  * What this source can report.
  */

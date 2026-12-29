@@ -22,6 +22,9 @@ pub const HEAD_LEN: u64 = 4_096;
 pub enum ReadPlan {
     /// Unchanged since the last read.
     Skip,
+    /// Read to the end already, but its size or modification time is not the one noted.
+    /// Noting it again saves this check with the next scan.
+    Refresh,
     /// New bytes start at this offset.
     From(u64),
 }
@@ -61,7 +64,7 @@ pub fn plan(
         return (ReadPlan::From(0), Some(Restart::Replaced));
     }
     if file.len == checkpoint.offset {
-        return (ReadPlan::Skip, None);
+        return (ReadPlan::Refresh, None);
     }
     (ReadPlan::From(checkpoint.offset), None)
 }
@@ -130,6 +133,8 @@ mod tests {
             head_hash: 7,
             head_len: 10,
             parser_version: 1,
+            parser_state: None,
+            missing: false,
         }
     }
 
@@ -159,6 +164,14 @@ mod tests {
         assert_eq!(
             plan(&file(50), Some(&checkpoint(50)), 2, same_head),
             (ReadPlan::From(0), Some(Restart::ParserChanged))
+        );
+        let touched = FoundFile {
+            modified: Some(UtcMillis(9)),
+            ..file(50)
+        };
+        assert_eq!(
+            plan(&touched, Some(&checkpoint(50)), 1, same_head),
+            (ReadPlan::Refresh, None)
         );
     }
 

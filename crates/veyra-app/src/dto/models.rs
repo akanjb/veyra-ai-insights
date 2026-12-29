@@ -84,4 +84,7 @@ pub struct ModelLane {
     pub provider: Option<String>,
     #[ts(type = "number[]")]
     pub tokens: Vec<u64>,
+    /// Over the whole period.
+    #[ts(type = "number")]
+    pub total: u64,
 }

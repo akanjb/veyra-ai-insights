@@ -14,7 +14,7 @@ use crate::dto::{
     StartProblem, StartStatus, StartStatusRequest,
 };
 use crate::error::ApiError;
-use crate::shell::AppControl;
+use crate::shell::{AppControl, Question, confirmed};
 use crate::views::storage::backup_info;
 use crate::{Api, DataServices};
 
@@ -139,12 +139,12 @@ impl Api {
         })
     }
 
-    /// Sets a database that cannot be opened aside, under another name in the same folder,
-    /// and restarts with an empty one. Usage is then read again from the enabled sources.
+    /// Asks the user, sets a database that cannot be opened aside, under another name in the same folder,
+    /// and restarts with an empty one. Usage is read again once the sources are turned on.
     ///
     /// # Errors
-    /// [`ApiError::Validation`] when the database is open; [`ApiError::Busy`] while
-    /// starting; [`ApiError::Internal`] when the file cannot be moved.
+    /// [`ApiError::Validation`] when the database is open or the user does not agree;
+    /// [`ApiError::Busy`] while starting; [`ApiError::Internal`] when the file cannot be moved.
     pub fn start_fresh(&self, _request: FreshStartRequest) -> Result<FreshStart, ApiError> {
         if self.data().is_ok() {
             return Err(ApiError::Validation {
@@ -152,6 +152,16 @@ impl Api {
             });
         }
         let (backups, control) = self.backup_files()?;
+        confirmed(
+            control,
+            &Question {
+                title: "Start with an empty database",
+                message: "Set the damaged database aside and start with an empty one? Veyra \
+                          restarts, and reads your usage again once you turn the sources on."
+                    .to_owned(),
+                agree: "Start empty",
+            },
+        )?;
         backups
             .set_database_aside(UtcMillis::now())
             .map_err(|e| ApiError::internal(&e))?;

@@ -44,6 +44,7 @@ Follow the development section of the [README](README.md), then run `pnpm hooks:
 3. Implement the `Api` method with the same name.
 4. Grant `allow-<command-name>` in `src-tauri/capabilities/main.json`.
 5. Run `pnpm contracts:generate` and commit the generated files.
+6. Answer the command in the sample client (`apps/desktop/src/shared/api/fixtures`) by the same rules, and add a request for it to `core-parity.test.ts`, whose first lines say how to record the core's answer.
 
 Events the core emits to the dashboard are declared the same way, in `for_each_event!`.
 

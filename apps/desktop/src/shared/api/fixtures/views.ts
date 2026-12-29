@@ -1,5 +1,6 @@
 /** Responses built from the synthetic dataset, shaped like the core's. */
 import type {
+  BreakdownDimension,
   CalendarDay,
   DailyPoint,
   Highlight,
@@ -16,6 +17,7 @@ import type {
 import { addDays } from "../../filters/dates";
 import {
   activity,
+  groupBy,
   kpi,
   localDay,
   localHourWeekday,
@@ -26,6 +28,8 @@ import {
   sessionRow,
   tokensOf,
   type Flat,
+  type Group,
+  type Named,
   type PricedMeasures,
 } from "./aggregate";
 import { cacheTotals, netCacheBenefit } from "./cache-figures";
@@ -36,32 +40,33 @@ function labelled(keys: readonly string[]): Labelled[] {
   return keys.map(fixtureLabel).sort((a, b) => a.label.localeCompare(b.label));
 }
 
-export interface Group {
-  label: string;
-  provider: string | null;
-  events: FixtureEvent[];
-}
-
 export function daysOf(start: string, end: string): string[] {
   const days: string[] = [];
   for (let d = start; d <= end; d = addDays(d, 1)) days.push(d);
   return days;
 }
 
-/** Groups events by a key; `describe` names a group the first time it is seen. */
-export function groupBy(
-  selected: readonly Flat[],
-  keyOf: (f: Flat) => string,
-  describe: (f: Flat) => Omit<Group, "events">,
-): Map<string, Group> {
-  const groups = new Map<string, Group>();
-  for (const f of selected) {
-    const key = keyOf(f);
-    const group = groups.get(key) ?? { ...describe(f), events: [] };
-    group.events.push(f.event);
-    groups.set(key, group);
-  }
-  return groups;
+/** How each dimension keys and names a group. */
+export const KEYS: Readonly<Record<BreakdownDimension, (f: Flat) => Named>> = {
+  model: (f) => ({ ...fixtureLabel(f.event.model), provider: f.event.provider }),
+  provider: (f) => ({ ...fixtureLabel(f.event.provider), provider: null }),
+  app: (f) => ({ ...fixtureLabel(f.session.app), provider: null }),
+  interface: (f) => ({ ...fixtureLabel(f.session.interface), provider: null }),
+  project: (f) => ({
+    key: String(f.session.project.id),
+    label: f.session.project.label,
+    provider: null,
+  }),
+  device: () => ({ key: "", label: "This device", provider: null }),
+};
+
+/** Groups events by their local day. */
+export function byLocalDay(selected: readonly Flat[], timeZone: string): Map<string, Group> {
+  return groupBy(selected, (f) => ({
+    key: localDay(f.event.at, timeZone),
+    label: "",
+    provider: null,
+  }));
 }
 
 /** One period's headline values, `null` where nothing was reported (like the core). */
@@ -94,7 +99,10 @@ function kpis(selected: readonly Flat[], before: readonly Flat[] | null): Overvi
       accuracy: "estimated",
     },
     requests: kpi(now.requests, then?.requests ?? null, "Fixture: model API calls."),
-    sessions: kpi(now.sessions, then?.sessions ?? null, "Fixture: distinct sessions."),
+    sessions: {
+      ...kpi(now.sessions, then?.sessions ?? null, "Fixture: distinct sessions."),
+      accuracy: selected.length > 0 ? "exact" : null,
+    },
     activeMs: {
       ...kpi(now.activeMs, then?.activeMs ?? null, "Fixture: capped request gaps."),
       accuracy: null,
@@ -119,16 +127,15 @@ function composition(hasData: boolean): Overview["composition"] {
   };
 }
 
-function daily(selected: readonly Flat[], scope: Scope): DailyPoint[] {
-  const byDay = groupBy(
-    selected,
-    (f) => localDay(f.event.at, scope.timeZone),
-    () => ({ label: "", provider: null }),
-  );
-  return daysOf(scope.start, scope.end).map((date) => ({
-    date,
-    values: [measuresOf(byDay.get(date)?.events ?? [])],
-  }));
+/** Each day's usage by application, in the order of `apps`. */
+function daily(selected: readonly Flat[], scope: Scope, apps: readonly Labelled[]): DailyPoint[] {
+  const appOf = new Map(selected.map((f) => [f.event, f.session.app]));
+  const byDay = byLocalDay(selected, scope.timeZone);
+  return daysOf(scope.start, scope.end).map((date) => {
+    const events = byDay.get(date)?.events ?? [];
+    const values = apps.map(({ key }) => measuresOf(events.filter((e) => appOf.get(e) === key)));
+    return { date, values, total: measuresOf(events) };
+  });
 }
 
 /** The period's usage per day. The sample periods hold no days still to come. */
@@ -161,22 +168,15 @@ export function overview(flat: readonly Flat[], scope: Scope, rankBy: RankBy): O
   const totals = measuresOf(selected.map((f) => f.event));
   const ranked = (groups: Parameters<typeof rank>[0], n: number, by: RankBy) =>
     rank(groups, n, RANKED[by](totals), RANKED[by]);
-  const byModel = groupBy(
-    selected,
-    (f) => f.event.model,
-    (f) => ({ label: fixtureLabel(f.event.model).label, provider: f.event.provider }),
-  );
-  const byProject = groupBy(
-    selected,
-    (f) => String(f.session.project.id),
-    (f) => ({ label: f.session.project.label, provider: null }),
-  );
-  const days = daily(selected, scope);
+  const byModel = groupBy(selected, KEYS.model);
+  const byProject = groupBy(selected, KEYS.project);
+  const apps = labelled([...new Set(selected.map((f) => f.session.app))]);
+  const days = daily(selected, scope, apps);
   const figures = kpis(selected, before);
   return {
     kpis: figures,
     composition: composition(selected.length > 0),
-    apps: labelled(["claude-code"]),
+    apps,
     providers: labelled([...new Set(selected.map((f) => f.event.provider))]),
     daily: days,
     dailyAverage: dailyAverage(totals, days.length),

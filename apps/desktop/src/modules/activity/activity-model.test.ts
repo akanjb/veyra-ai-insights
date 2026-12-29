@@ -16,13 +16,15 @@ const activity: Activity = {
     { weekday: 2, hour: 14, tokens: 300 },
     { weekday: 6, hour: 23, tokens: 0 },
   ],
+  peakHours: [{ hour: 23, tokens: 300, share: 0.75 }],
+  busiestWeekdays: [{ weekday: 2, tokens: 350, share: 0.875 }],
   daily: [
     { date: "2026-11-07", sessions: 2, activeMs: 600_000, wallMs: 1_800_000 },
     { date: "2026-11-08", sessions: 0, activeMs: 0, wallMs: 0 },
   ],
   sessionLengths: [
-    { lowerMs: 0, upperMs: 60_000, byActive: 1, byWall: 0 },
-    { lowerMs: 60_000, upperMs: null, byActive: 1, byWall: 2 },
+    { lowerMs: 0, upperMs: 60_000, byActive: 1, activeShare: 0.5, byWall: 0, wallShare: 0 },
+    { lowerMs: 60_000, upperMs: null, byActive: 1, activeShare: 0.5, byWall: 2, wallShare: 1 },
   ],
   longest: [],
   idleThresholdMs: 300_000,
@@ -46,20 +48,20 @@ describe("activity model", () => {
   });
 
   it("switches the length distribution between active and wall time", () => {
-    expect(lengthBins(activity, "active").map((b) => b.count)).toEqual([1, 1]);
+    expect(lengthBins(activity, "active").map((b) => [b.count, b.share])).toEqual([
+      [1, 0.5],
+      [1, 0.5],
+    ]);
     expect(lengthBins(activity, "wall").map((b) => [b.lower, b.upper, b.count])).toEqual([
       [0, 60_000, 0],
       [60_000, null, 2],
     ]);
   });
 
-  it("ranks hours and weekdays by tokens, leaving out empty ones", () => {
-    expect(peakHours(activity, theme).map((i) => [i.label, i.value])).toEqual([
-      ["14:00–15:00", 300],
-      ["09:00–10:00", 150],
-    ]);
-    const days = busiestWeekdays(activity, theme);
-    expect(days.map((d) => d.label)).toEqual(["Wed", "Mon"]);
-    expect(days.reduce((n, d) => n + d.share, 0)).toBeCloseTo(1);
+  it("names the core's peak hours and busiest weekdays", () => {
+    const shown = (items: ReturnType<typeof peakHours>) =>
+      items.map((i) => [i.label, i.value, i.share]);
+    expect(shown(peakHours(activity, theme))).toEqual([["23:00–00:00", 300, 0.75]]);
+    expect(shown(busiestWeekdays(activity, theme))).toEqual([["Wed", 350, 0.875]]);
   });
 });

@@ -25,7 +25,7 @@ use record::{Event, Line, ResponseItem, SessionMeta, TurnContext, UsageRecord};
 use serde_json::value::RawValue;
 
 /// Bump when parsing changes so files are re-read with the new rules.
-const PARSER_VERSION: u32 = 2;
+const PARSER_VERSION: u32 = 3;
 
 /// What Codex rollouts report.
 const CAPABILITIES: Capabilities = Capabilities {
@@ -104,17 +104,20 @@ impl SourceConnector for Codex {
         let compressed = relative
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("zst"));
-        Reading::WholeFile(if compressed {
-            Compression::Zstd
+        if compressed {
+            Reading::WholeFile(Compression::Zstd)
         } else {
-            Compression::None
-        })
+            Reading::AppendLines
+        }
     }
 
     fn parse(&self, context: &FileContext<'_>, data: &[u8]) -> ParsedRecords {
         let mut out = ParsedRecords::default();
-        let mut rollout = Rollout::default();
-        let mut has_meta = false;
+        // A state that cannot be read leaves the thread unknown, which is reported below.
+        let mut rollout = context
+            .state
+            .and_then(|state| Rollout::resume(state).ok())
+            .unwrap_or_default();
         // Exact prefilter: only these line types carry what Veyra reads.
         let relevant = lines::AnyOf::new([
             b"\"session_meta\"",
@@ -136,20 +139,23 @@ impl SourceConnector for Codex {
                 continue;
             };
             let at = line.timestamp.as_deref().and_then(utc_millis);
-            match apply(&mut rollout, &line, at, &mut has_meta) {
+            match apply(&mut rollout, &line, at) {
                 Ok(()) => {}
                 Err(kind) => out.issues.push(ParseIssue { kind, offset }),
             }
         }
-        if !has_meta && out.lines > 0 {
+        let has_meta = rollout.has_meta;
+        let (usage, outcomes, state) = rollout.into_parts();
+        out.state = state;
+        if has_meta {
+            out.usage = usage;
+            out.tool_outcomes = outcomes;
+        } else if out.lines > 0 {
             out.issues.push(ParseIssue {
                 kind: "missing-session-meta",
                 offset: context.base_offset,
             });
-            return out;
         }
-        out.tool_outcomes = std::mem::take(&mut rollout.outcomes);
-        out.usage = rollout.into_usage();
         out
     }
 }
@@ -164,13 +170,11 @@ fn apply(
     rollout: &mut Rollout,
     line: &Line<'_>,
     at: Option<UtcMillis>,
-    has_meta: &mut bool,
 ) -> Result<(), &'static str> {
     let payload = || line.payload.map(RawValue::get).ok_or("missing-payload");
     match line.kind.as_str() {
         "session_meta" => {
             let meta: SessionMeta = decode(payload()?)?;
-            *has_meta = true;
             rollout.session_meta(meta);
         }
         "turn_context" => {

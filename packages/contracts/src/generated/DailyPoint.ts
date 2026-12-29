@@ -4,4 +4,8 @@ import type { Measures } from "./Measures";
 /**
  * One local day of the stacked trend; `values` align with [`Overview::apps`].
  */
-export type DailyPoint = { date: string, values: Array<Measures>, };
+export type DailyPoint = { date: string, values: Array<Measures>, 
+/**
+ * Every application together.
+ */
+total: Measures, };

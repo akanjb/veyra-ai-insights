@@ -115,6 +115,7 @@ impl Session {
             interface: Interface::Cli,
             service_tier: ServiceTier::Standard,
             inference_geo_us: false,
+            web_searches: None,
             granularity: Granularity::Request,
             session_key: Some(format!("gemini:{session}")),
             parent_session_key: self.facts.parent.as_ref().map(|p| format!("gemini:{p}")),

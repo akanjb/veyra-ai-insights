@@ -19,7 +19,7 @@ export function TrendCard({
   onSelectDate,
 }: CardProps & { onSelectDate: (date: string) => void }) {
   const theme = useChartTheme();
-  const { dates, series } = trendInput(summary, measure, theme);
+  const { dates, series, totals } = trendInput(summary, measure, theme);
   const meta = MEASURE[measure];
   const average = meta.pick(summary.dailyAverage);
   const showsAverage = averageLine.use() === "on";
@@ -46,6 +46,7 @@ export function TrendCard({
         <StackedTrend
           dates={dates}
           series={series}
+          totals={totals}
           format={meta.format}
           label={`Daily ${meta.label} by application`}
           average={showsAverage ? average : null}
@@ -56,6 +57,7 @@ export function TrendCard({
         <TrendTable
           dates={dates}
           series={series}
+          totals={totals}
           format={meta.exact}
           caption={`Daily ${meta.label} by application`}
           onSelectDate={onSelectDate}

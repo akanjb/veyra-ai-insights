@@ -14,6 +14,34 @@ pub fn share(part: u64, whole: u64) -> f64 {
     }
 }
 
+/// A place in a list with its value and its share of the list's total.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Peak {
+    pub position: usize,
+    pub value: u64,
+    pub share: f64,
+}
+
+/// The positions of the `top` largest values, largest first (ties in list order). Empty
+/// ones are left out.
+#[must_use]
+pub fn peaks(values: &[u64], top: usize) -> Vec<Peak> {
+    let total = values.iter().sum();
+    let mut peaks: Vec<Peak> = values
+        .iter()
+        .enumerate()
+        .filter(|(_, value)| **value > 0)
+        .map(|(position, value)| Peak {
+            position,
+            value: *value,
+            share: share(*value, total),
+        })
+        .collect();
+    peaks.sort_by_key(|peak| std::cmp::Reverse(peak.value));
+    peaks.truncate(top);
+    peaks
+}
+
 /// The running share of the total after each value, in the given order (a Pareto line).
 #[must_use]
 pub fn cumulative_shares(values: &[u64]) -> Vec<f64> {
@@ -43,6 +71,15 @@ pub fn herfindahl(values: &[u64]) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::{cumulative_shares, herfindahl, share};
+
+    #[test]
+    fn peaks_rank_positions_with_their_share_of_everything() {
+        let found = super::peaks(&[10, 0, 40, 10, 20], 3);
+        let seen: Vec<_> = found.iter().map(|p| (p.position, p.value)).collect();
+        assert_eq!(seen, [(2, 40), (4, 20), (0, 10)]);
+        assert!((found[0].share - 0.5).abs() < 1e-9, "of all five values");
+        assert_eq!(super::peaks(&[0, 0], 3).len(), 0);
+    }
 
     #[test]
     fn shares_and_cumulative_shares() {

@@ -42,22 +42,20 @@ function callsOf(selected: readonly Flat[], timeZone: string): Call[] {
   );
 }
 
-function countsOf(calls: readonly Call[]): ToolCallCounts {
-  return {
-    calls: calls.length,
-    failed: calls.filter((c) => c.isError === true).length,
-    withOutcome: calls.filter((c) => c.isError !== null).length,
-  };
-}
-
 const ratio = (part: number, whole: number) => (whole === 0 ? null : part / whole);
+
+function countsOf(calls: readonly Call[]): ToolCallCounts {
+  const failed = calls.filter((c) => c.isError === true).length;
+  const withOutcome = calls.filter((c) => c.isError !== null).length;
+  return { calls: calls.length, failed, withOutcome, failureRate: ratio(failed, withOutcome) };
+}
 
 function headline(calls: readonly Call[], requests: number) {
   const counts = countsOf(calls);
   return {
     calls: counts.calls,
     perRequest: ratio(counts.calls, requests),
-    failure: ratio(counts.failed, counts.withOutcome),
+    failure: counts.failureRate,
     mcp: ratio(calls.filter((c) => c.mcpServer !== null).length, counts.calls),
     subagents: ratio(calls.filter((c) => c.inSubagent).length, counts.calls),
   };
@@ -72,23 +70,20 @@ function byName(calls: readonly Call[]): ToolRow[] {
     mcpServer: group[0]?.mcpServer ?? null,
     kind: kindOf(name),
     counts: countsOf(group),
+    share: group.length / calls.length,
   }));
 }
 
-function servers(rows: readonly ToolRow[]): McpServerRow[] {
-  const groups = new Map<string, ToolRow[]>();
-  for (const row of rows) {
-    if (row.mcpServer !== null)
-      groups.set(row.mcpServer, [...(groups.get(row.mcpServer) ?? []), row]);
+function servers(calls: readonly Call[]): McpServerRow[] {
+  const groups = new Map<string, Call[]>();
+  for (const call of calls) {
+    if (call.mcpServer !== null)
+      groups.set(call.mcpServer, [...(groups.get(call.mcpServer) ?? []), call]);
   }
   return [...groups.entries()].map(([server, group]) => ({
     server,
-    tools: group.length,
-    counts: {
-      calls: group.reduce((n, r) => n + r.counts.calls, 0),
-      failed: group.reduce((n, r) => n + r.counts.failed, 0),
-      withOutcome: group.reduce((n, r) => n + r.counts.withOutcome, 0),
-    },
+    tools: new Set(group.map((c) => c.name)).size,
+    counts: countsOf(group),
   }));
 }
 
@@ -117,14 +112,16 @@ export function tools(flat: readonly Flat[], scope: Scope): Tools {
       subagentShare: tile(now.subagents, then?.subagents),
     },
     kinds,
-    daily: daysOf(scope.start, scope.end).map((date) => ({
-      date,
-      calls: kinds.map(
-        (k) => calls.filter((c) => c.day === date && kindOf(c.name) === k.kind).length,
-      ),
-    })),
+    daily: daysOf(scope.start, scope.end).map((date) => {
+      const onDay = calls.filter((c) => c.day === date);
+      return {
+        date,
+        calls: kinds.map((k) => onDay.filter((c) => kindOf(c.name) === k.kind).length),
+        total: onDay.length,
+      };
+    }),
     tools: [...rows].sort((a, b) => b.counts.calls - a.counts.calls),
-    servers: servers(rows).sort((a, b) => b.counts.calls - a.counts.calls),
+    servers: servers(calls).sort((a, b) => b.counts.calls - a.counts.calls),
     failing: rows
       .filter((r) => r.counts.failed > 0)
       .sort((a, b) => b.counts.failed - a.counts.failed),

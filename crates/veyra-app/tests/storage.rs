@@ -7,15 +7,13 @@
 
 mod support;
 
-use std::sync::atomic::Ordering;
-
 use veyra_app::ApiError;
 use veyra_app::dto::{
     CreateBackupRequest, DeleteDataRequest, PreviewDeleteRequest, RestoreRequest, StorageRequest,
 };
 use veyra_domain::audit::{AuditAction, AuditLog};
 
-use support::{api, api_with_restarts, ingested};
+use support::{api, api_with_shell, ingested};
 
 fn utc() -> StorageRequest {
     StorageRequest {
@@ -40,7 +38,7 @@ fn the_page_counts_what_is_stored() {
 #[test]
 fn a_backup_is_previewed_then_restored_on_restart() {
     let data = ingested();
-    let (api, _, restarts) = api_with_restarts(&data);
+    let (api, _, shell) = api_with_shell(&data);
     let backup = api.create_backup(CreateBackupRequest {}).unwrap();
     assert_eq!(
         api.get_storage(utc()).unwrap().backups,
@@ -55,15 +53,21 @@ fn a_backup_is_previewed_then_restored_on_restart() {
     assert_eq!(preview.backup, backup);
     assert_eq!(preview.events, 4);
     assert_eq!(preview.current_events, Some(4));
-    assert_eq!(
-        restarts.load(Ordering::Relaxed),
-        0,
-        "a preview changes nothing"
-    );
+    assert_eq!(shell.restarts(), 0, "a preview changes nothing");
 
-    api.restore_backup(RestoreRequest { name: backup.name })
-        .unwrap();
-    assert_eq!(restarts.load(Ordering::Relaxed), 1);
+    let request = || RestoreRequest {
+        name: backup.name.clone(),
+    };
+    shell.decline(true);
+    assert!(matches!(
+        api.restore_backup(request()),
+        Err(ApiError::Validation { .. })
+    ));
+    assert_eq!(shell.restarts(), 0, "not confirmed in the dialog");
+
+    shell.decline(false);
+    api.restore_backup(request()).unwrap();
+    assert_eq!(shell.restarts(), 1);
     let audit = data.store.audit_entries(1).unwrap();
     assert_eq!(audit[0].action, AuditAction::Restore);
 }
@@ -109,7 +113,7 @@ fn deletion(
 #[test]
 fn stored_usage_is_deleted_after_a_backup_and_audited() {
     let data = ingested();
-    let api = api(&data);
+    let (api, _, shell) = api_with_shell(&data);
     let everything = || deletion(None, None, Some("claude-code"));
     let preview = api.preview_delete(everything()).unwrap();
     assert_eq!(preview.events, 4);
@@ -136,8 +140,15 @@ fn stored_usage_is_deleted_after_a_backup_and_audited() {
         api.delete_data(confirmed(3)),
         Err(ApiError::Validation { .. })
     ));
+    // The right number, but declined in the dialog: the same.
+    shell.decline(true);
+    assert!(matches!(
+        api.delete_data(confirmed(4)),
+        Err(ApiError::Validation { .. })
+    ));
     let page = api.get_storage(utc()).unwrap();
     assert_eq!((page.events, page.backups.len()), (4, 0));
+    shell.decline(false);
 
     let deleted = api.delete_data(confirmed(4)).unwrap();
     assert_eq!(deleted.events, 4);

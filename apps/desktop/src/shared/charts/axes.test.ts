@@ -26,7 +26,10 @@ function texts(option: ChartOption, width: number): string[] {
 describe("the average line of a daily trend", () => {
   const drawn = (dates: string[], average: number | null) => {
     const series = [{ name: "App", color: "#0000ff", values: dates.map(() => 10) }];
-    return texts(trendOption(theme, dates, series, String, undefined, "shared", average), 600);
+    return texts(
+      trendOption(theme, dates, series, String, undefined, "shared", average, undefined),
+      600,
+    );
   };
 
   it("is drawn over one day and over many, and only when there is an average", () => {

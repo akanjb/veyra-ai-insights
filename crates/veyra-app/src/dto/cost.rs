@@ -146,22 +146,30 @@ pub struct CostBreakdown {
     pub rows: Vec<RankRow>,
 }
 
+/// One part of a group's cost.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CostPart {
+    #[ts(type = "number")]
+    pub nano_usd: i64,
+    /// Its share of the group's cost.
+    pub share: f64,
+}
+
 /// API-equivalent cost of one group by token kind.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CostMix {
     /// Model id; `null` for all models and for unknown models.
     pub key: Option<String>,
     pub label: String,
     pub provider: Option<String>,
-    #[ts(type = "number")]
-    pub input_nano_usd: i64,
-    #[ts(type = "number")]
-    pub cache_read_nano_usd: i64,
-    #[ts(type = "number")]
-    pub cache_write_nano_usd: i64,
-    #[ts(type = "number")]
-    pub output_nano_usd: i64,
+    pub input: CostPart,
+    pub cache_read: CostPart,
+    pub cache_write: CostPart,
+    pub output: CostPart,
+    /// Web searches the provider made, charged beside the tokens.
+    pub web_search: CostPart,
 }
 
 /// A model's effective API-equivalent cost per million output tokens.

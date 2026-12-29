@@ -21,7 +21,7 @@ export function ToolsPage() {
 
   const data = tools.data;
   const { state, setState } = filters;
-  const daily = data.daily.map((d) => d.calls.reduce((sum, calls) => sum + calls, 0));
+  const daily = data.daily.map((d) => d.total);
   return (
     <PageBody refreshing={tools.isPlaceholderData}>
       <ToolsKpiStrip tools={data} trend={daily} />

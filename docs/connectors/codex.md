@@ -5,7 +5,7 @@
 | **Connector id** | `codex` |
 | **Covers** | Codex CLI, the Codex IDE extension and the Codex desktop app (they share one session store) |
 | **Format** | JSON Lines rollouts, optionally zstd-compressed, **undocumented** by the vendor |
-| **Parser version** | 2 |
+| **Parser version** | 3 |
 | **Verified against** | The Codex source code (`openai/codex`, commit `4f9e717`, 2026-11-09; release 0.167.0) and the desktop app's database layout on a real machine |
 | **Accuracy** | Tokens, cache, reasoning: **Exact**. Requests: **Exact** (newer versions) or **Partial** (older versions). Cost: **Estimated** |
 | **Code** | [`crates/veyra-connectors/src/codex`](../../crates/veyra-connectors/src/codex) |
@@ -23,7 +23,9 @@ Root: `$CODEX_HOME` if set, else `~/.codex` (`%USERPROFILE%\.codex` on Windows).
 | `history.jsonl`, `auth.json`, `config.toml` | **Never** (prompt history, credentials, settings) |
 | `state_*.sqlite`, `logs_*.sqlite`, everything else | **Never**. The desktop app's thread index holds only a total per thread and the first user message; the rollout files are the authoritative record |
 
-Files are read in full whenever their size or modification time changes, because older versions record usage as running totals that depend on earlier lines.
+Plain files are read as they grow: each read continues after the last complete line. Later lines depend on earlier ones, because older versions record usage as running totals, so a small state is stored with the read position. It holds the thread's identifiers, client, version and folder, the current model, the last total, and the ids and names of tool calls whose usage has not been written yet. It never holds content.
+
+Compressed files are read in full whenever their size or modification time changes.
 
 ## Line structure used
 

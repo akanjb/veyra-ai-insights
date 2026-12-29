@@ -54,9 +54,10 @@ test("deleting usage asks for exactly the events it counted", async ({ page }) =
   // Closing waits for the result.
   await page.clock.pauseAt(new Date(Date.now() + 2 * 60 * 60 * 1000));
   await dialog.getByRole("button", { name: "Back up and delete" }).click();
-  // Long enough to show that it is deleting, too short for the reply.
+  // Long enough to show that it is waiting, too short for the reply.
   await page.clock.runFor(10);
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  await expect(dialog.getByRole("status")).toContainText("asks once more in its own window");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeVisible();
   await page.clock.resume();

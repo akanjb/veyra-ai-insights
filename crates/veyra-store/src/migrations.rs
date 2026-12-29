@@ -23,12 +23,19 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0011_deleted_events.sql"),
     include_str!("../migrations/0012_run_retention.sql"),
     include_str!("../migrations/0013_opencode_tool_calls.sql"),
+    include_str!("../migrations/0014_parser_state.sql"),
+    include_str!("../migrations/0015_connector_events.sql"),
+    include_str!("../migrations/0016_web_searches.sql"),
 ];
 
 /// The last version whose migration adds rollup levels or columns. Every level is filled for existing
 /// data once, when this version is applied: an earlier level may only be filled once all
 /// the levels the rebuild writes exist.
-const ROLLUPS_VERSION: u32 = 10;
+const ROLLUPS_VERSION: u32 = 16;
+
+/// A database from this version on has every level filled: columns added later start at
+/// their right value.
+const ROLLUPS_FILLED_SINCE: u32 = 10;
 
 /// The schema version this build creates and understands.
 #[expect(clippy::cast_possible_truncation, reason = "a handful of migrations")]
@@ -61,7 +68,7 @@ fn apply_from(connection: &mut Connection, current: u32) -> Result<u32, StoreErr
         let apply = |connection: &mut Connection| -> Result<(), StoreError> {
             let transaction = connection.transaction()?;
             transaction.execute_batch(sql)?;
-            if version == ROLLUPS_VERSION {
+            if version == ROLLUPS_VERSION && current < ROLLUPS_FILLED_SINCE {
                 rollup::rebuild_all(&transaction)?;
             }
             transaction.pragma_update(None, "user_version", version)?;

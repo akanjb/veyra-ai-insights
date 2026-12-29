@@ -19,6 +19,8 @@ pub struct Footprint {
     pub database_bytes: u64,
     /// Largest first.
     pub tables: Vec<TableSize>,
+    /// The connectors with stored events.
+    pub connectors: Vec<String>,
     pub events: u64,
     pub first_event_at: Option<UtcMillis>,
     pub last_event_at: Option<UtcMillis>,

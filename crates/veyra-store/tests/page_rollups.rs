@@ -137,6 +137,16 @@ fn assert_rollups_match_events(store: &Store) {
             sorted(store.pricing_uses(&rollup).unwrap()),
             sorted(store.pricing_uses(&events).unwrap())
         );
+        if filters.is_empty() {
+            for listed in store
+                .sessions(&page(&events, SessionSort::Cost, 0))
+                .unwrap()
+                .sessions
+            {
+                let whole = store.session(listed.id).unwrap().unwrap();
+                assert_eq!(whole.summary, listed);
+            }
+        }
         for sort in SORTS {
             for offset in [0, 3] {
                 assert_eq!(
@@ -228,9 +238,18 @@ fn the_migration_fills_the_page_rollups_like_the_rebuild() {
         .execute_batch(
             "DROP TABLE settings; DROP TABLE audit_log; DROP TABLE deleted_events; \
              DROP INDEX ingest_runs_started_at; \
+             ALTER TABLE source_files DROP COLUMN parser_state; \
+             DROP TABLE connector_events; DROP INDEX sessions_parent; \
+             DROP TRIGGER connector_events_insert; DROP TRIGGER connector_events_delete; \
+             DROP TRIGGER connector_events_update; \
              DROP TABLE rollup_15m_sessions; DROP TABLE rollup_15m_services; \
              DROP TABLE rollup_15m_pricing; DROP TABLE rollup_15m_size_totals; \
              DROP TABLE rollup_15m_tools; \
+             ALTER TABLE usage_events DROP COLUMN web_searches; \
+             ALTER TABLE event_costs DROP COLUMN web_search_nusd; \
+             ALTER TABLE rollup_15m DROP COLUMN cost_web_search_nusd; \
+             ALTER TABLE rollup_15m_totals DROP COLUMN cost_web_search_nusd; \
+             ALTER TABLE rollup_15m_by_dimension DROP COLUMN cost_web_search_nusd; \
              ALTER TABLE rollup_15m DROP COLUMN requests_priced; \
              ALTER TABLE rollup_15m DROP COLUMN output_priced; \
              ALTER TABLE rollup_15m_totals DROP COLUMN requests_priced; \

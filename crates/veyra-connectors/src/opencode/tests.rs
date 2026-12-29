@@ -18,6 +18,7 @@ fn parse(rows: &[&str]) -> ParsedRecords {
             relative: Path::new("opencode.db"),
             base_offset: 0,
             side_files: &[],
+            state: None,
         },
         data.as_bytes(),
     )

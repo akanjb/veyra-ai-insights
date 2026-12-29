@@ -21,7 +21,7 @@ use veyra_domain::source::RawUsage;
 use veyra_domain::tokens::TokenCounts;
 
 use super::{Route, Wire};
-use crate::claude_code::api_usage;
+use crate::claude_code::{ApiUsage, api_usage, with_inner_calls};
 
 /// What a response has said about itself so far.
 #[derive(Debug, Default)]
@@ -251,22 +251,24 @@ fn model_in_path(path: &str) -> Option<String> {
 /// The usage record of an ended response. A response that reported no usage is still one
 /// request when it named itself. Its tokens are then marked Partial, as are those of a
 /// response that was cut off.
-pub fn raw_usage(route: &Route, seen: &Seen, exchange: &Exchange<'_>) -> Option<RawUsage> {
+pub fn raw_usage(route: &Route, seen: &Seen, exchange: &Exchange<'_>) -> Vec<RawUsage> {
+    let anthropic: Option<ApiUsage> = match (&seen.usage, route.wire) {
+        (Some(usage), Wire::Anthropic) => api_usage(&Value::Object(usage.clone())),
+        _ => None,
+    };
     let reading = match (&seen.usage, route.wire) {
         (Some(usage), Wire::OpenAi) => Some(openai(seen, usage, route.gateway.is_some())),
-        (Some(usage), Wire::Anthropic) => {
-            api_usage(&Value::Object(usage.clone())).map(|(tokens, tier, consistent)| Reading {
-                tokens,
-                tier,
-                reasoning_consistent: consistent,
-                cost: None,
-            })
-        }
+        (Some(_), Wire::Anthropic) => anthropic.as_ref().map(|usage| Reading {
+            tokens: usage.tokens,
+            tier: usage.service_tier,
+            reasoning_consistent: usage.reasoning_consistent,
+            cost: None,
+        }),
         (Some(usage), Wire::Gemini) => Some(gemini(usage)),
         (None, _) => None,
     };
     if reading.is_none() && seen.id.is_none() {
-        return None;
+        return Vec::new();
     }
     // Anthropic's request id is the key Claude Code's logs use for the same request.
     let id = match route.wire {
@@ -292,7 +294,7 @@ pub fn raw_usage(route: &Route, seen: &Seen, exchange: &Exchange<'_>) -> Option<
         cost: None,
     });
     let total = reading.tokens.total().unwrap_or(0);
-    Some(RawUsage {
+    let request = RawUsage {
         natural_key,
         // Below what the tool itself says about the same request with the same tokens: its log
         // knows the project, and its telemetry the application.
@@ -307,6 +309,7 @@ pub fn raw_usage(route: &Route, seen: &Seen, exchange: &Exchange<'_>) -> Option<
         interface: Interface::Api,
         service_tier: reading.tier,
         inference_geo_us: false,
+        web_searches: anthropic.as_ref().and_then(|usage| usage.web_searches),
         granularity: Granularity::Request,
         session_key: None,
         parent_session_key: None,
@@ -337,5 +340,9 @@ pub fn raw_usage(route: &Route, seen: &Seen, exchange: &Exchange<'_>) -> Option<
             },
         },
         tool_calls: Vec::new(),
-    })
+    };
+    match anthropic {
+        Some(usage) => with_inner_calls(request, &usage.block),
+        None => vec![request],
+    }
 }

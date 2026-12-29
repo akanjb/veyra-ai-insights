@@ -44,7 +44,11 @@ export function heatMatrix(matrix: Matrix): HeatMatrix {
 }
 
 export function lanes(models: Models): Lane[] {
-  return models.timeline.map((lane) => ({ label: lane.label, values: lane.tokens }));
+  return models.timeline.map((lane) => ({
+    label: lane.label,
+    values: lane.tokens,
+    total: lane.total,
+  }));
 }
 
 /** A stable identity for a leaderboard row (unknown models have no key). */

@@ -30,8 +30,9 @@ pub struct Exchange<'a> {
 pub trait UsageScan: Send {
     /// Reads the next chunk of the body, in order.
     fn feed(&mut self, chunk: &[u8]);
-    /// The usage of the ended response, if it reported any or named itself.
-    fn finish(self: Box<Self>, exchange: &Exchange<'_>) -> Option<RawUsage>;
+    /// The usage of the ended response, if it reported any or named itself. Model calls
+    /// inside the request that are billed on their own are records of their own.
+    fn finish(self: Box<Self>, exchange: &Exchange<'_>) -> Vec<RawUsage>;
 }
 
 /// One provider the proxy forwards to.

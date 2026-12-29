@@ -86,6 +86,22 @@ fn a_restored_backup_round_trips() {
 
 /// The reason to restore may be that the database cannot be opened.
 #[test]
+fn table_sizes_follow_the_data() {
+    let dir = TempDb::new();
+    let database = dir.path().join("sizes.db");
+    let (store, storage) = stored(&database, &["a"]);
+    let before = storage.footprint().unwrap().tables;
+    assert_eq!(storage.footprint().unwrap().tables, before);
+
+    let keys: Vec<String> = (0..500).map(|i| format!("more-{i}")).collect();
+    write(&store, &keys.iter().map(String::as_str).collect::<Vec<_>>());
+    let after = storage.footprint().unwrap().tables;
+    let fresh = Storage::new(store, database, dir.path().join("backups"));
+    assert_eq!(after, fresh.footprint().unwrap().tables);
+    assert_ne!(after, before);
+}
+
+#[test]
 fn a_restore_replaces_a_damaged_database() {
     let dir = TempDb::new();
     let database = dir.path().join("damaged.db");

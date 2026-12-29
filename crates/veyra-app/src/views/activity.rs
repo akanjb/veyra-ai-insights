@@ -8,6 +8,7 @@ use veyra_analytics::activity::{
     self as engine, ACTIVE_TIME_DEFINITION, DEFAULT_IDLE_THRESHOLD_MS, DURATION_BOUNDS_MS,
     SESSIONS_DEFINITION, SessionLength, Span, WALL_TIME_DEFINITION,
 };
+use veyra_analytics::concentration::{peaks, share};
 use veyra_analytics::engine::period_starts;
 use veyra_analytics::metrics::MetricValue;
 use veyra_analytics::query::{Period, QuerySpec, TimeGrain};
@@ -19,12 +20,16 @@ use super::project_names::ProjectNames;
 use super::time_grids::{calendar, hours};
 use super::{evaluated, internal, joined, local_date};
 use crate::DataServices;
-use crate::dto::{Activity, ActivityDay, ActivityKpis, LengthBin, LongSession};
+use crate::dto::{
+    Activity, ActivityDay, ActivityKpis, HourCell, HourPeak, LengthBin, LongSession, WeekdayPeak,
+};
 use crate::error::ApiError;
 use crate::scope::Resolved;
 
 /// Long-running sessions listed.
 const LONGEST_SHOWN: u32 = 10;
+/// Peak hours listed.
+const PEAK_HOURS_SHOWN: usize = 5;
 
 /// What "active days" means.
 const ACTIVE_DAYS_DEFINITION: &str = "Local days with at least one request.";
@@ -109,6 +114,32 @@ fn kpis(now: &PeriodTimes, before: Option<&PeriodTimes>) -> ActivityKpis {
     }
 }
 
+/// The hours of the day and the weekdays with the most tokens.
+fn busiest(cells: &[HourCell]) -> (Vec<HourPeak>, Vec<WeekdayPeak>) {
+    let mut by_hour = [0_u64; 24];
+    let mut by_weekday = [0_u64; 7];
+    for cell in cells {
+        by_hour[usize::from(cell.hour)] += cell.tokens;
+        by_weekday[usize::from(cell.weekday)] += cell.tokens;
+    }
+    let place = |position: usize| u8::try_from(position).unwrap_or(0);
+    let hours = peaks(&by_hour, PEAK_HOURS_SHOWN)
+        .into_iter()
+        .map(|peak| HourPeak {
+            hour: place(peak.position),
+            tokens: peak.value,
+            share: peak.share,
+        });
+    let weekdays = peaks(&by_weekday, by_weekday.len())
+        .into_iter()
+        .map(|peak| WeekdayPeak {
+            weekday: place(peak.position),
+            tokens: peak.value,
+            share: peak.share,
+        });
+    (hours.collect(), weekdays.collect())
+}
+
 /// Sessions per length range, by active and by wall time.
 fn length_bins(lengths: &[SessionLength]) -> Vec<LengthBin> {
     let mut by_active = [0_u64; DURATION_BOUNDS_MS.len()];
@@ -117,6 +148,7 @@ fn length_bins(lengths: &[SessionLength]) -> Vec<LengthBin> {
         by_active[engine::duration_bin(length.active_ms)] += 1;
         by_wall[engine::duration_bin(length.wall_ms)] += 1;
     }
+    let sessions = by_active.iter().sum();
     DURATION_BOUNDS_MS
         .iter()
         .enumerate()
@@ -124,7 +156,9 @@ fn length_bins(lengths: &[SessionLength]) -> Vec<LengthBin> {
             lower_ms: *lower,
             upper_ms: DURATION_BOUNDS_MS.get(i + 1).copied(),
             by_active: by_active[i],
+            active_share: share(by_active[i], sessions),
             by_wall: by_wall[i],
+            wall_share: share(by_wall[i], sessions),
         })
         .collect()
 }
@@ -190,10 +224,14 @@ pub(crate) fn activity(data: &DataServices, scope: &Resolved) -> Result<Activity
             .collect::<Result<Vec<_>, ApiError>>()?;
         let lengths = engine::session_lengths(&now.spans, DEFAULT_IDLE_THRESHOLD_MS);
         let longest = longest(data, scope, &lengths)?;
+        let hours = joined(hours)?;
+        let (peak_hours, busiest_weekdays) = busiest(&hours);
         Ok(Activity {
             kpis: kpis(&now, joined(before)?.as_ref()),
             calendar: joined(calendar)?,
-            hours: joined(hours)?,
+            hours,
+            peak_hours,
+            busiest_weekdays,
             daily,
             session_lengths: length_bins(&lengths),
             longest,

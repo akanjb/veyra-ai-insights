@@ -3,7 +3,7 @@
 
 use std::thread;
 
-use veyra_analytics::concentration::{HERFINDAHL_DEFINITION, cumulative_shares, herfindahl};
+use veyra_analytics::concentration::{HERFINDAHL_DEFINITION, cumulative_shares, herfindahl, share};
 use veyra_analytics::dimension::Dimension;
 use veyra_analytics::engine::QueryResult;
 use veyra_analytics::metrics::{MetricId, MetricValue};
@@ -64,6 +64,7 @@ fn mix_point(date: String, sums: &BaseSums) -> TokenMixPoint {
         cache_read: t.cache_read.unwrap_or(0),
         cache_write: t.cache_write_total().unwrap_or(0),
         output: t.output_total.unwrap_or(0),
+        total: t.total().unwrap_or(0),
         reasoning: t.reasoning,
     }
 }
@@ -134,12 +135,14 @@ fn requests(
             size_point(date, SizeSummary::of_requests(histogram, mean))
         })
         .collect();
+    let counted = overall.bins().map(|(_, requests)| requests).sum();
     let bins = overall
         .bins()
         .map(|(bin, requests)| SizeBinCount {
             lower: bin_lower(bin),
             upper: bin_upper(bin),
             requests,
+            share: share(requests, counted),
         })
         .collect();
     Ok((points, bins))

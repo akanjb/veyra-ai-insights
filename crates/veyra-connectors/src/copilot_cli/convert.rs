@@ -181,6 +181,7 @@ impl Session {
             interface: Interface::Cli,
             service_tier: ServiceTier::Standard,
             inference_geo_us: false,
+            web_searches: None,
             // A total over a run, not one request.
             granularity: Granularity::Bucket,
             session_key: Some(format!("copilot:{session}")),

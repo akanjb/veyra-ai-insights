@@ -72,6 +72,7 @@ pub fn normalize(
         granularity: raw.granularity,
         service_tier: raw.service_tier,
         inference_geo_us: raw.inference_geo_us,
+        web_searches: raw.web_searches,
     };
     event.validate().map_err(NormalizeError::Event)?;
     Ok(event)
@@ -199,6 +200,7 @@ mod tests {
             interface: Interface::Desktop,
             service_tier: ServiceTier::Standard,
             inference_geo_us: false,
+            web_searches: None,
             granularity: Granularity::Request,
             session_key: Some("claude-code:s".to_owned()),
             parent_session_key: None,

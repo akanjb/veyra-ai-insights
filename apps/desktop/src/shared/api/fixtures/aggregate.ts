@@ -70,6 +70,12 @@ export function measuresOf(events: readonly FixtureEvent[]): PricedMeasures {
   );
 }
 
+/** Cost per million output tokens, `null` without output. */
+export function costPerMillionOutput(events: readonly FixtureEvent[]): number | null {
+  const output = events.reduce((n, e) => n + e.output, 0);
+  return output === 0 ? null : Math.round((measuresOf(events).costNanoUsd * 1e6) / output);
+}
+
 /** Events in `[start, end]` (local days) matching the scope's filters. */
 export function select(flat: readonly Flat[], scope: Scope, start: string, end: string): Flat[] {
   const f = scope.filters;
@@ -94,8 +100,23 @@ export function previousRange(start: string, end: string): { start: string; end:
   return { start: addDays(start, -length), end: addDays(end, -length) };
 }
 
-/** Distinct sessions and their union of capped gaps (the PRD active-time definition). */
-export function activity(flat: readonly Flat[]): { sessions: number; activeMs: number } {
+/** The time covered by at least one of the intervals. */
+function unionLength(intervals: readonly (readonly [number, number])[]): number {
+  let length = 0;
+  let covered = -Infinity;
+  for (const [from, to] of [...intervals].sort((a, b) => a[0] - b[0])) {
+    length += Math.max(0, to - Math.max(from, covered));
+    covered = Math.max(covered, to);
+  }
+  return length;
+}
+
+/** Distinct sessions, their union of capped gaps, and the time from first to last request. */
+export function activity(flat: readonly Flat[]): {
+  sessions: number;
+  activeMs: number;
+  wallMs: number;
+} {
   const bySession = new Map<number, number[]>();
   for (const { session, event } of flat) {
     const times = bySession.get(session.id) ?? [];
@@ -103,26 +124,20 @@ export function activity(flat: readonly Flat[]): { sessions: number; activeMs: n
     bySession.set(session.id, times);
   }
   const intervals: [number, number][] = [];
+  const spans: [number, number][] = [];
   for (const times of bySession.values()) {
     times.sort((a, b) => a - b);
+    spans.push([times[0] ?? 0, times.at(-1) ?? 0]);
     for (let i = 1; i < times.length; i += 1) {
       const from = times[i - 1] ?? 0;
       intervals.push([from, from + Math.min((times[i] ?? 0) - from, IDLE_MS)]);
     }
   }
-  intervals.sort((a, b) => a[0] - b[0]);
-  let active = 0;
-  let current: [number, number] | null = null;
-  for (const interval of intervals) {
-    if (current !== null && interval[0] <= current[1])
-      current[1] = Math.max(current[1], interval[1]);
-    else {
-      if (current !== null) active += current[1] - current[0];
-      current = [...interval];
-    }
-  }
-  if (current !== null) active += current[1] - current[0];
-  return { sessions: bySession.size, activeMs: active };
+  return {
+    sessions: bySession.size,
+    activeMs: unionLength(intervals),
+    wallMs: unionLength(spans),
+  };
 }
 
 /** A KPI; the change is undefined when either value is unknown or the previous is zero. */
@@ -137,16 +152,56 @@ export function kpi(value: number | null, previous: number | null, definition: s
   };
 }
 
+/** What a group of usage is called: its filter key, its label and, for models, a provider. */
+export interface Named {
+  key: string;
+  label: string;
+  provider: string | null;
+}
+
+export interface Group extends Named {
+  events: FixtureEvent[];
+}
+
+/** Identifies a group. A model served by two providers is two groups, like the core's. */
+const groupId = ({ key, provider }: Pick<RankRow, "key" | "provider">) =>
+  provider === null ? (key ?? "") : `${provider}/${key ?? ""}`;
+
+/** Groups events by what `describe` says they belong to, by the group's id. */
+export function groupBy(
+  selected: readonly Flat[],
+  describe: (f: Flat) => Named,
+): Map<string, Group> {
+  const groups = new Map<string, Group>();
+  for (const f of selected) {
+    const named = describe(f);
+    const id = groupId(named);
+    const group = groups.get(id);
+    if (group === undefined) groups.set(id, { ...named, events: [f.event] });
+    else group.events.push(f.event);
+  }
+  return groups;
+}
+
+/** Groups by an amount, largest first; equal ones by id, like the core's. */
+export function largestFirst<T extends Pick<RankRow, "key" | "provider">>(
+  groups: Iterable<T>,
+  amount: (group: T) => number,
+): T[] {
+  return [...groups].sort((a, b) => amount(b) - amount(a) || (groupId(a) < groupId(b) ? -1 : 1));
+}
+
 /** Top `n` groups by a measure (tokens unless given) plus an exact "Other". */
 export function rank(
-  groups: Map<string, { label: string; provider: string | null; events: FixtureEvent[] }>,
+  groups: Map<string, Group>,
   n: number,
   scopeTotal: number,
   pick: (m: PricedMeasures) => number = (m) => m.tokens,
 ): RankRow[] {
-  const rows = [...groups.entries()]
-    .map(([key, g]) => ({ key, ...g, measures: measuresOf(g.events) }))
-    .sort((a, b) => pick(b.measures) - pick(a.measures));
+  const rows = largestFirst(
+    [...groups.values()].map((g) => ({ ...g, measures: measuresOf(g.events) })),
+    (g) => pick(g.measures),
+  );
   const share = (m: PricedMeasures) => (scopeTotal === 0 ? 0 : pick(m) / scopeTotal);
   const top: RankRow[] = rows.slice(0, n).map((r) => ({
     key: r.key,

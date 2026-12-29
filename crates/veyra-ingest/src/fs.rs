@@ -50,6 +50,16 @@ pub struct FoundFile {
     pub modified: Option<UtcMillis>,
 }
 
+impl FoundFile {
+    fn new(relative: &str, metadata: &std::fs::Metadata) -> Self {
+        Self {
+            relative: relative.replace('\\', "/"),
+            len: metadata.len(),
+            modified: modified(metadata),
+        }
+    }
+}
+
 /// Read-only access confined to one source root.
 #[derive(Debug, Clone)]
 pub struct ScopedFs {
@@ -136,16 +146,37 @@ impl ScopedFs {
                     && accept(&relative)
                     && let Some(relative) = relative.to_str()
                 {
-                    found.push(FoundFile {
-                        relative: relative.replace('\\', "/"),
-                        len: metadata.len(),
-                        modified: modified(&metadata),
-                    });
+                    found.push(FoundFile::new(relative, &metadata));
                 }
             }
         }
         found.sort_by(|a, b| a.relative.cmp(&b.relative));
         found
+    }
+
+    /// One file that [`find_files`](Self::find_files) would list, without looking through
+    /// the folders; `None` when it would not, or does not exist.
+    #[must_use]
+    pub fn find_file(
+        &self,
+        relative: &str,
+        max_depth: usize,
+        accept: &dyn Fn(&Path) -> bool,
+    ) -> Option<FoundFile> {
+        let path = self.resolve(relative).ok()?;
+        let relative_path = Path::new(relative);
+        // The folders between the root and the file, then the root as an empty path.
+        let folders = relative_path.ancestors().skip(1);
+        if folders.clone().count() > max_depth + 1 || !accept(relative_path) {
+            return None;
+        }
+        let mut real_folder = |folder: &Path| {
+            folder.as_os_str().is_empty()
+                || std::fs::symlink_metadata(self.root.join(folder)).is_ok_and(|m| m.is_dir())
+        };
+        let metadata = std::fs::symlink_metadata(&path).ok()?;
+        (metadata.is_file() && folders.clone().all(&mut real_folder))
+            .then(|| FoundFile::new(relative, &metadata))
     }
 
     /// The absolute path of an existing file below the root that is neither denied nor a
@@ -247,6 +278,13 @@ mod tests {
             ["sub/log.jsonl"],
             "credential files are never listed"
         );
+        let find = |relative, depth| fs.find_file(relative, depth, &|_| true);
+        assert_eq!(find("sub/log.jsonl", 4).as_ref(), listed.first());
+        for unlisted in ["auth.json", "../outside.jsonl", "sub", "sub/gone.jsonl", ""] {
+            assert_eq!(find(unlisted, 4), None, "{unlisted}");
+        }
+        assert_eq!(find("sub/log.jsonl", 0), None, "too deep");
+        assert_eq!(fs.find_file("sub/log.jsonl", 4, &|_| false), None);
         let _ = std::fs::remove_dir_all(root);
     }
 

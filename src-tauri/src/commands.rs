@@ -7,7 +7,7 @@ use tauri::{AppHandle, Manager, Runtime, async_runtime};
 use veyra_app::{Api, ApiError};
 
 /// Runs a use case on a thread that may block: many read the database, and some wait for a
-/// file dialog. A panic there is answered as an internal error, so the dashboard never
+/// native dialog. A panic there is answered as an internal error, so the dashboard never
 /// waits for a reply that will not come.
 async fn answer<T: Send + 'static>(
     use_case: impl FnOnce() -> Result<T, ApiError> + Send + 'static,

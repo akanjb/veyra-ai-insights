@@ -2,14 +2,14 @@
 
 /**
  * Sessions whose length is in `[lower_ms, upper_ms)`; `upper_ms` is `null` for the last,
- * open-ended range.
+ * open-ended range. Shares are of all sessions.
  */
 export type LengthBin = { lowerMs: number, upperMs: number | null, 
 /**
  * Sessions in this range by active time.
  */
-byActive: number, 
+byActive: number, activeShare: number, 
 /**
  * Sessions in this range by wall time.
  */
-byWall: number, };
+byWall: number, wallShare: number, };

@@ -63,6 +63,9 @@ pub struct TokenMixPoint {
     pub cache_write: u64,
     #[ts(type = "number")]
     pub output: u64,
+    /// The four kinds together.
+    #[ts(type = "number")]
+    pub total: u64,
     /// `null` when no event of the day reports reasoning.
     #[ts(type = "number | null")]
     pub reasoning: Option<u64>,
@@ -108,7 +111,7 @@ pub struct SizePoint {
 
 /// Requests whose size falls in `[lower, upper)` tokens; `upper` is `null` for the last,
 /// open-ended bin.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SizeBinCount {
     #[ts(type = "number")]
@@ -117,4 +120,6 @@ pub struct SizeBinCount {
     pub upper: Option<u64>,
     #[ts(type = "number")]
     pub requests: u64,
+    /// Its share of all requests.
+    pub share: f64,
 }

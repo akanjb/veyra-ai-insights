@@ -19,6 +19,8 @@
 #     Sonnet 4.5 and 4 until their 1M context was withdrawn on 2026-04-30 (longer requests
 #     are refused since). Rates: the page as archived on 2025-11-19 and 2026-03-01. Dates:
 #     https://platform.claude.com/docs/en/release-notes/overview.
+#   - Web search: $10 per 1,000 searches beside the tokens, on every model (read
+#     2026-12-29). Web fetch costs its tokens only.
 # No published start dates: prices are assumed unchanged before verification
 # (history_assumed), which the assumptions panel discloses.
 # Not priced (not listed on the pricing page): claude-mythos-preview, claude-3-7-sonnet,
@@ -29,6 +31,7 @@ provider = "anthropic"
 source_url = "https://platform.claude.com/docs/en/about-claude/pricing"
 verified_at = "2026-12-24"
 history_assumed = true
+web_search_per_1000 = 10.0
 
 [[rule]]
 id = "anthropic/fable-5-2"

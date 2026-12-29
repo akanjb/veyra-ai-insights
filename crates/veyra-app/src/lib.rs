@@ -21,5 +21,5 @@ pub use commands::COMMAND_NAMES;
 pub use error::ApiError;
 pub use export::FileSaver;
 pub use names::DisplayNames;
-pub use shell::{AppControl, FilePicker};
+pub use shell::{AppControl, FilePicker, Question};
 pub use start::{Recovery, StartFailure};

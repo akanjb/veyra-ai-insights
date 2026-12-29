@@ -24,7 +24,10 @@ mod tools;
 mod usage;
 mod what_if;
 
-pub use activity::{Activity, ActivityDay, ActivityKpis, ActivityRequest, LengthBin, LongSession};
+pub use activity::{
+    Activity, ActivityDay, ActivityKpis, ActivityRequest, HourPeak, LengthBin, LongSession,
+    WeekdayPeak,
+};
 pub use analytics::{
     AccuracyClass, CalendarDay, Comparison, Composition, DailyPoint, Highlight, HourCell, Kpi,
     Labelled, Measures, Overview, OverviewKpis, OverviewRequest, RankBy, RankRow, Scope,
@@ -40,7 +43,7 @@ pub use cache::{Cache, CacheKpis, CachePoint, CacheRequest, CacheSession, RatioR
 pub use capture::{CaptureProvider, CaptureProxyInfo, CaptureProxyRequest, SetCaptureProxyRequest};
 pub use cost::{
     BudgetLevel, BudgetStatus, Cost, CostBreakdown, CostDay, CostDefinitions, CostKpis, CostMix,
-    CostRequest, MonthOutlook, OutlookDay, RateRow, Waterfall, WaterfallStep,
+    CostPart, CostRequest, MonthOutlook, OutlookDay, RateRow, Waterfall, WaterfallStep,
 };
 pub use export::{
     ExportFormat, ExportPreset, ExportPreview, ExportRedaction, ExportRequest, ExportSaved,

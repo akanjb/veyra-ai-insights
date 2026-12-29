@@ -1,7 +1,7 @@
 //! Converts pricing TOML into the domain's validated [`PriceCatalog`].
 
 use veyra_domain::identity::ProviderId;
-use veyra_domain::money::{MicroUsdPerMTok, Multiplier};
+use veyra_domain::money::{MicroUsdPerMTok, Multiplier, NanoUsd};
 use veyra_domain::pricing::{
     EffectiveRange, ModelMatch, Modifiers, PriceCatalog, PriceRule, PromptTier, RateCard,
     TierFactor,
@@ -40,6 +40,10 @@ impl RuleContext<'_> {
 
     fn optional_rate(&self, usd: Option<f64>) -> Result<Option<MicroUsdPerMTok>, RegistryError> {
         usd.map(|v| self.rate(v)).transpose()
+    }
+
+    fn per_thousand(&self, usd: f64) -> Result<NanoUsd, RegistryError> {
+        NanoUsd::from_usd_per_thousand(usd).map_err(|e| self.decimal(e))
     }
 
     fn multiplier(&self, factor: f64) -> Result<Multiplier, RegistryError> {
@@ -132,6 +136,10 @@ fn expand_rule(
         .source_url
         .clone()
         .unwrap_or_else(|| defaults.source_url.clone());
+    let web_search = defaults
+        .web_search_per_1000
+        .map(|usd| ctx.per_thousand(usd))
+        .transpose()?;
     let history_assumed = rule.history_assumed.unwrap_or(defaults.history_assumed);
 
     rule.models
@@ -146,6 +154,7 @@ fn expand_rule(
                 base,
                 tiers: tiers.clone(),
                 modifiers,
+                web_search,
                 source_url: source_url.clone(),
                 verified_at,
                 history_assumed,

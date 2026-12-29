@@ -38,7 +38,7 @@ use crate::dto::{
 use crate::error::ApiError;
 use crate::export::{self, FileSaver};
 use crate::names::DisplayNames;
-use crate::shell::{AppControl, FilePicker};
+use crate::shell::{AppControl, FilePicker, Question, confirmed, grouped};
 use crate::start::{StartFailure, Started};
 use crate::views::audit::note;
 use crate::{scope, views};
@@ -212,7 +212,7 @@ impl Api {
             .sources
             .into_iter()
             .find(|s| s.id == record.id)
-            .unwrap_or_else(|| views::sources::summary(data, &record, None, 0)))
+            .unwrap_or_else(|| views::sources::summary(data, &record, None)))
     }
 
     /// The local OpenTelemetry receiver: whether it is on, and what it has received.
@@ -719,15 +719,29 @@ impl Api {
         })
     }
 
-    /// Sets a backup to replace the database, records it in the audit log, and restarts
-    /// Veyra so the backup is in place before anything opens the database (ADR-033).
+    /// Asks the user, sets a backup to replace the database, records it in the audit log, and
+    /// restarts Veyra so the backup is in place before anything opens the database (ADR-033).
     ///
     /// # Errors
-    /// As [`Self::preview_restore`], or [`ApiError::Internal`] when the backup cannot be
+    /// As [`Self::preview_restore`]; [`ApiError::Validation`] when the user does not agree;
+    /// [`ApiError::Internal`] when the backup cannot be
     /// staged.
     pub fn restore_backup(&self, request: RestoreRequest) -> Result<RestoreScheduled, ApiError> {
         let RestoreRequest { name } = request;
         let (files, control) = self.backup_files()?;
+        let contents = files.backup_contents(&name).map_err(|e| backup_error(&e))?;
+        confirmed(
+            control,
+            &Question {
+                title: "Restore backup",
+                message: format!(
+                    "Replace the usage stored in Veyra with the backup {name}, which holds \
+                     {} events? Veyra restarts to do so.",
+                    grouped(contents.events)
+                ),
+                agree: "Restore and restart",
+            },
+        )?;
         files
             .schedule_restore(&name)
             .map_err(|e| backup_error(&e))?;
@@ -771,7 +785,8 @@ impl Api {
     ///
     /// # Errors
     /// As [`Self::preview_delete`]; [`ApiError::Validation`] when the scope no longer covers
-    /// the number of events the user confirmed; [`ApiError::Internal`] when the backup or the deletion
+    /// the number of events the user confirmed, or when they do not agree in the dialog;
+    /// [`ApiError::Internal`] when the backup or the deletion
     /// fails, in which case nothing is deleted.
     pub fn delete_data(&self, request: DeleteDataRequest) -> Result<DataDeleted, ApiError> {
         let data = self.data()?;
@@ -794,6 +809,17 @@ impl Api {
                 .into(),
             ));
         }
+        confirmed(
+            data.control.as_ref(),
+            &Question {
+                title: "Delete stored usage",
+                message: format!(
+                    "Delete {} stored events from Veyra? A backup is taken first.",
+                    grouped(events)
+                ),
+                agree: "Back up and delete",
+            },
+        )?;
         let now = UtcMillis::now();
         let backup = data
             .storage
@@ -933,6 +959,10 @@ mod tests {
 
     impl crate::AppControl for NoRestart {
         fn restart(&self) {}
+
+        fn confirm(&self, _question: &crate::Question) -> bool {
+            true
+        }
     }
 
     /// Never saves: these tests do not export.

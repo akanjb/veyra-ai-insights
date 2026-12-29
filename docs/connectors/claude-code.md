@@ -5,7 +5,7 @@
 | **Connector id** | `claude-code` |
 | **Covers** | Claude Code CLI, the Code tab of the Claude desktop app, and the IDE extensions (they share one log format) |
 | **Format** | JSON Lines, append-only, **undocumented** by the vendor (labelled as such in the app) |
-| **Parser version** | 3 (bump it whenever parsing changes; files read by an older version are re-read) |
+| **Parser version** | 4 (bump it whenever parsing changes; files read by an older version are re-read) |
 | **Observed versions** | 2.1.275 – 2.1.317 (validation spike, 2026-11-08) |
 | **Accuracy** | Tokens, cache, reasoning, requests: **Exact**. Cost: **Estimated** (API-equivalent) |
 | **Code** | [`crates/veyra-connectors/src/claude_code`](../../crates/veyra-connectors/src/claude_code) |
@@ -68,7 +68,8 @@ Only these fields are deserialised. Text is skipped without buffering (a custom 
 | `message.stop_reason` | Completeness (see precedence) |
 | `message.content[]` of type `tool_use` | Tool call **id and name only** (never `input`) |
 | `message.content[]` of type `tool_result` | Outcome: `tool_use_id` and `is_error` (never `content`) |
-| `message.usage.*` | Token counts, service tier, inference region, speed |
+| `message.usage.*` | Token counts, service tier, inference region, speed, number of web searches |
+| `message.usage.iterations[]` | `type`, `model` and token counts of the model calls inside the request |
 
 ## Mapping rules
 
@@ -80,6 +81,8 @@ Only these fields are deserialised. Text is skipped without buffering (a custom 
 | `output_total` | `usage.output_tokens` | Includes thinking |
 | `reasoning` | `usage.output_tokens_details.thinking_tokens` | Left unknown, with reasoning accuracy **Partial**, when larger than the output total |
 | `requests` | — | 1 per request |
+| `web_searches` | `usage.server_tool_use.web_search_requests` | Priced per search beside the tokens. Web fetches cost their tokens only |
+| Records beside the request | `usage.iterations[]` of type `compaction` or `advisor_message` | The request's own counts leave these calls out although they are billed. Each becomes a record with the key `anthropic:<requestId>:<position>`, 0 requests and its own tokens. A summary uses the model of the request, advice the model it names. Entries of type `message` are already in the counts |
 | Service tier | `usage.speed`, `usage.service_tier` | `speed = fast` → Fast; otherwise `batch` / `priority` / `flex` / Standard |
 | US-only inference | `usage.inference_geo` | `us` → regional multiplier applies |
 | Interface | `entrypoint` | `claude-desktop` → Desktop; `vscode`, `jetbrains`, `ide…` → IDE; `sdk…` → API; otherwise CLI |

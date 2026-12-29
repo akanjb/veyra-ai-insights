@@ -1,7 +1,7 @@
 # 0033. Storage page, daily backups and restore at start
 
 - **Status:** Accepted
-- **Date:** 2026-11-12, amended 2026-12-24 (backups before deletions, recovery, one running copy)
+- **Date:** 2026-11-12, amended 2026-12-24 (backups before deletions, recovery, one running copy) and 2026-12-29 (native confirmation, ADR-020)
 
 ## Context
 

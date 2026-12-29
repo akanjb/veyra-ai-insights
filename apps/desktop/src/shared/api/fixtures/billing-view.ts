@@ -10,6 +10,7 @@ import type {
   BudgetInput,
 } from "@veyra/contracts";
 
+import { daysInclusive } from "../../filters/dates";
 import { ApiCallError } from "../api-errors";
 
 const DEFAULT_WARN_PERCENT = 80;
@@ -27,31 +28,32 @@ function checkedLabel(command: string, value: string): string {
   return label;
 }
 
-function daysInMonth(day: string): number {
-  const [year = 0, month = 1] = day.split("-").map(Number);
-  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+/** A day some months later, or the last of its month when that is shorter. */
+function monthsAfter(day: string, months: number): string {
+  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
+  const last = new Date(Date.UTC(year, month + months, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month - 1 + months, Math.min(date, last)))
+    .toISOString()
+    .slice(0, 10);
 }
 
-function daysInYear(day: string): number {
-  const year = Number(day.slice(0, 4));
-  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 366 : 365;
-}
-
-/** An entry's amount on one local day (an approximation of the core's accrual). */
-export function amountOn(entry: BillingEntryInput, day: string): number {
+/** An entry's amount on one local day: each payment is split over the days it covers. */
+function amountOn(entry: BillingEntryInput, day: string): number {
   if (day < entry.startsOn || (entry.endsOn !== null && day > entry.endsOn)) return 0;
-  switch (entry.recurrence) {
-    case "once":
-      return day === entry.startsOn ? entry.amountNano : 0;
-    case "monthly":
-      return Math.round(entry.amountNano / daysInMonth(day));
-    case "yearly":
-      return Math.round(entry.amountNano / daysInYear(day));
-  }
+  if (entry.recurrence === "once") return day === entry.startsOn ? entry.amountNano : 0;
+  const step = entry.recurrence === "monthly" ? 1 : 12;
+  let payment = 0;
+  while (monthsAfter(entry.startsOn, (payment + 1) * step) <= day) payment += 1;
+  const from = monthsAfter(entry.startsOn, payment * step);
+  const covered = daysInclusive(from, monthsAfter(entry.startsOn, (payment + 1) * step)) - 1;
+  // The first days carry what does not divide evenly.
+  const extra = daysInclusive(from, day) <= entry.amountNano % covered ? 1 : 0;
+  return Math.floor(entry.amountNano / covered) + extra;
 }
 
 export class FixtureBilling {
-  private nextId = 1;
+  private nextEntry = 1;
+  private nextBudget = 1;
   private readonly entries = new Map<number, BillingEntryInput>();
   private readonly budgetMap = new Map<number, BudgetInput>();
 
@@ -96,7 +98,7 @@ export class FixtureBilling {
     if (id !== null && !this.entries.has(id))
       refuse(command, `billing entry ${String(id)} does not exist`, "notFound");
     const entry = { ...input, label, currency: input.currency.trim().toUpperCase() };
-    const saved = id ?? this.nextId++;
+    const saved = id ?? this.nextEntry++;
     this.entries.set(saved, entry);
     return { id: saved, entry };
   }
@@ -116,7 +118,7 @@ export class FixtureBilling {
     if (id !== null && !this.budgetMap.has(id))
       refuse(command, `budget ${String(id)} does not exist`, "notFound");
     const budget = { ...input, label };
-    const saved = id ?? this.nextId++;
+    const saved = id ?? this.nextBudget++;
     this.budgetMap.set(saved, budget);
     return { id: saved, budget };
   }

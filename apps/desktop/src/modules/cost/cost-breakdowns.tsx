@@ -76,12 +76,12 @@ export function CostBreakdownCard({
 
 export function CompositionCard({ data }: { data: Cost }) {
   const theme = useChartTheme();
-  const parts = compositionParts(theme);
+  const parts = compositionParts(data, theme);
   const rows = compositionRows(data);
   return (
     <ChartCard
       title="Cost by token kind"
-      definition="How API-equivalent cost divides into uncached input, cache reads, cache writes and output: for all models, then for the most expensive ones."
+      definition="How API-equivalent cost divides into uncached input, cache reads, cache writes, output and the fees for web searches: for all models, then for the most expensive ones."
       accuracy="estimated"
       chart={<ShareBars parts={parts} rows={rows} format={cost.exact} label="Cost by token kind" />}
       table={

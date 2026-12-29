@@ -37,6 +37,30 @@ pub struct StoredCheckpoint {
     pub head_hash: i64,
     pub head_len: u32,
     pub parser_version: u32,
+    /// What the parser remembered at `offset`.
+    pub parser_state: Option<String>,
+    /// Whether the file was gone when its source was last looked through.
+    pub missing: bool,
+}
+
+const CHECKPOINT_COLUMNS: &str = "size, modified_at, byte_offset, head_hash, head_len, \
+     parser_version, parser_state, state = 'missing', path";
+
+fn checkpoint_from(row: &Row<'_>) -> Result<StoredCheckpoint, StoreError> {
+    let unsigned = |index: usize| {
+        u64::try_from(row.get::<_, i64>(index)?)
+            .map_err(|_| StoreError::Corrupt("negative file position".into()))
+    };
+    Ok(StoredCheckpoint {
+        size: unsigned(0)?,
+        modified_at: row.get::<_, Option<i64>>(1)?.map(UtcMillis),
+        offset: unsigned(2)?,
+        head_hash: row.get(3)?,
+        head_len: row.get(4)?,
+        parser_version: row.get(5)?,
+        parser_state: row.get(6)?,
+        missing: row.get(7)?,
+    })
 }
 
 /// Totals of one ingest run, for diagnostics.
@@ -96,7 +120,7 @@ impl Store {
         )?)
     }
 
-    /// Ingestion health of every source: file counts, last read, and the issues found by
+    /// Ingestion health of every source: stored requests, file counts, last read, and the issues found by
     /// runs started at or after `since`.
     ///
     /// # Errors
@@ -107,7 +131,9 @@ impl Store {
                 .prepare_cached(
                     "SELECT s.id, \
                      COALESCE(SUM(f.state = 'active'), 0), COALESCE(SUM(f.state = 'missing'), 0), \
-                     MAX(f.last_ingested_at) \
+                     MAX(f.last_ingested_at), \
+                     COALESCE((SELECT c.events FROM connector_events c \
+                               WHERE c.connector_id = s.connector_id), 0) \
                      FROM sources s LEFT JOIN source_files f ON f.source_id = s.id \
                      GROUP BY s.id ORDER BY s.id",
                 )?
@@ -117,12 +143,14 @@ impl Store {
                         row.get::<_, i64>(1)?,
                         row.get::<_, i64>(2)?,
                         row.get::<_, Option<i64>>(3)?,
+                        row.get::<_, i64>(4)?,
                     ))
                 })?
                 .map(|row| {
-                    let (source_id, active, missing, last) = row?;
+                    let (source_id, active, missing, last, events) = row?;
                     Ok(SourceHealth {
                         source_id,
+                        events: count_from(Some(events), "request count")?.unwrap_or(0),
                         files_active: count_from(Some(active), "file count")?.unwrap_or(0),
                         files_missing: count_from(Some(missing), "file count")?.unwrap_or(0),
                         last_ingested_at: last.map(UtcMillis),
@@ -234,41 +262,38 @@ impl Store {
         source_id: i64,
     ) -> Result<HashMap<String, StoredCheckpoint>, StoreError> {
         self.with_reader(|connection| {
-            let mut statement = connection.prepare_cached(
-                "SELECT path, size, modified_at, byte_offset, head_hash, head_len, parser_version \
-                 FROM source_files WHERE source_id = ?1",
-            )?;
+            let mut statement = connection.prepare_cached(&format!(
+                "SELECT {CHECKPOINT_COLUMNS} FROM source_files WHERE source_id = ?1"
+            ))?;
             let rows = statement.query_map([source_id], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, Option<i64>>(2)?,
-                    row.get::<_, i64>(3)?,
-                    row.get::<_, i64>(4)?,
-                    row.get::<_, u32>(5)?,
-                    row.get::<_, u32>(6)?,
-                ))
+                Ok((row.get::<_, String>(8)?, checkpoint_from(row)))
             })?;
-            let mut map = HashMap::new();
-            for row in rows {
-                let (path, size, modified, offset, head_hash, head_len, parser_version) = row?;
-                let unsigned = |v: i64| {
-                    u64::try_from(v)
-                        .map_err(|_| StoreError::Corrupt("negative file position".into()))
-                };
-                map.insert(
-                    path,
-                    StoredCheckpoint {
-                        size: unsigned(size)?,
-                        modified_at: modified.map(UtcMillis),
-                        offset: unsigned(offset)?,
-                        head_hash,
-                        head_len,
-                        parser_version,
-                    },
-                );
-            }
-            Ok(map)
+            rows.map(|row| {
+                let (path, checkpoint) = row?;
+                Ok((path, checkpoint?))
+            })
+            .collect()
+        })
+    }
+
+    /// The checkpoint of one file; `None` when it was never read.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database failure or unreadable values.
+    pub fn checkpoint(
+        &self,
+        source_id: i64,
+        path: &str,
+    ) -> Result<Option<StoredCheckpoint>, StoreError> {
+        self.with_reader(|connection| {
+            connection
+                .prepare_cached(&format!(
+                    "SELECT {CHECKPOINT_COLUMNS} FROM source_files \
+                     WHERE source_id = ?1 AND path = ?2"
+                ))?
+                .query_row(params![source_id, path], |row| Ok(checkpoint_from(row)))
+                .optional()?
+                .transpose()
         })
     }
 

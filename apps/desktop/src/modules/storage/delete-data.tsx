@@ -50,6 +50,11 @@ function ConfirmDelete({
             Deleted {fmt.integer(remove.data.events)} events.
           </p>
         ) : null}
+        {remove.isPending ? (
+          <p role="status" className="text-xs text-muted">
+            Your system asks once more in its own window. The usage is deleted when you agree there.
+          </p>
+        ) : null}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" disabled={remove.isPending} onClick={onClose}>
             {remove.isSuccess ? "Close" : "Cancel"}
@@ -63,7 +68,7 @@ function ConfirmDelete({
                 remove.mutate({ scope, expectedEvents: preview.events });
               }}
             >
-              {remove.isPending ? "Deleting…" : "Back up and delete"}
+              Back up and delete
             </Button>
           )}
         </div>

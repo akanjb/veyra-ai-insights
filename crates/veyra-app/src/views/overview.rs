@@ -123,6 +123,7 @@ pub(crate) fn daily(
                     .iter()
                     .map(|series| series.get(&point.start.0).map(measures).unwrap_or_default())
                     .collect(),
+                total: measures(&point.sums),
             })
         })
         .collect::<Result<Vec<_>, ApiError>>()?;

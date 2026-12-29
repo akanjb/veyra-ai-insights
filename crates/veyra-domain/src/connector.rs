@@ -8,11 +8,12 @@ use std::path::PathBuf;
 /// How the pipeline reads one source file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reading {
-    /// Append-only JSON Lines, read incrementally from the last complete line.
+    /// Append-only JSON Lines, read incrementally from the last complete line. A parser
+    /// whose records depend on earlier lines (running totals) returns what it must
+    /// remember as `ParsedRecords::state` and gets it back with the next lines.
     AppendLines,
-    /// Read in full whenever the file changes: for documents rewritten in place, and for
-    /// formats whose records depend on earlier lines (running totals, re-appended
-    /// records). The parser receives the whole, decompressed content at offset 0.
+    /// Read in full whenever the file changes: for compressed files, documents rewritten
+    /// in place, and logs that append a record again to replace it. The parser receives the whole, decompressed content at offset 0.
     WholeFile(Compression),
     /// A live SQLite database owned by another application, read through a private
     /// snapshot that is deleted afterwards (ADR-015). Each result row of each query is

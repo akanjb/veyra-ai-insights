@@ -239,6 +239,7 @@ pub(crate) fn models(data: &DataServices, scope: &Resolved) -> Result<Models, Ap
                         label: label.label,
                         provider: label.provider,
                         tokens: g.series.iter().map(|p| measures(&p.sums).tokens).collect(),
+                        total: measures(&g.totals).tokens,
                     }
                 })
                 .collect(),

@@ -32,12 +32,12 @@ fn sums(store: &Store, period: Period, group_by: Vec<Dimension>, by_bucket: bool
 }
 
 fn sessions<'a>(store: &'a Store, range: &RangeQuery, sort: SessionSort) -> Read<'a> {
-    let (from, until) = (range.from, range.until);
+    let (from, until, filters) = (range.from, range.until, range.filters.clone());
     Box::new(move || {
         store.sessions(&SessionQuery {
             from,
             until,
-            filters: Filters::new(),
+            filters: filters.clone(),
             sort,
             limit: 50,
             offset: 0,
@@ -54,6 +54,10 @@ pub fn data_reads(store: &Store) -> Result<(), Box<dyn std::error::Error>> {
         from: period.from(),
         until: period.until(),
         filters: Filters::new(),
+    };
+    let one_model = RangeQuery {
+        filters: Filters::new().with(Dimension::Model, [Some("claude-sonnet-5-5".to_owned())]),
+        ..range.clone()
     };
     let reads: Vec<(&str, Read<'_>)> = vec![
         (
@@ -115,6 +119,17 @@ pub fn data_reads(store: &Store) -> Result<(), Box<dyn std::error::Error>> {
         (
             "session page by cost",
             sessions(store, &range, SessionSort::Cost),
+        ),
+        (
+            "session spans of one model",
+            Box::new(|| {
+                store.spans(&one_model)?;
+                Ok(())
+            }),
+        ),
+        (
+            "session page of one model by cost",
+            sessions(store, &one_model, SessionSort::Cost),
         ),
     ];
     println!("Data reads over the same 30 days ({RUNS} runs each, for diagnosis):");

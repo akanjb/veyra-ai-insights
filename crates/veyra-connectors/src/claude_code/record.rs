@@ -103,8 +103,14 @@ pub struct Block {
     pub is_error: Option<bool>,
 }
 
-#[derive(Debug, Deserialize)]
+/// The usage of a response, or of one of the model calls it was made with.
+#[derive(Debug, Default, Deserialize)]
 pub struct Usage {
+    /// What kind of model call this is, for an entry of `iterations`.
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    /// The model of an `iterations` entry that used another one than the request.
+    pub model: Option<String>,
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
     pub cache_creation_input_tokens: Option<u64>,
@@ -114,6 +120,14 @@ pub struct Usage {
     pub service_tier: Option<String>,
     pub inference_geo: Option<String>,
     pub speed: Option<String>,
+    pub server_tool_use: Option<ServerToolUse>,
+    /// The model calls of the request, some of which the counts above leave out.
+    pub iterations: Option<Vec<Usage>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ServerToolUse {
+    pub web_search_requests: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]

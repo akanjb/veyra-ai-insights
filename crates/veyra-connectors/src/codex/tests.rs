@@ -27,13 +27,18 @@ fn parse(relative: &str) -> ParsedRecords {
 }
 
 fn parse_data(relative: &str, data: &[u8]) -> ParsedRecords {
+    parse_from(relative, data, 0, None)
+}
+
+fn parse_from(relative: &str, data: &[u8], offset: u64, state: Option<&str>) -> ParsedRecords {
     let root = codex_home();
     Codex::new().parse(
         &FileContext {
             root: &root,
             relative: Path::new(relative),
-            base_offset: 0,
+            base_offset: offset,
             side_files: &[],
+            state,
         },
         data,
     )
@@ -89,10 +94,7 @@ fn reads_only_rollouts_and_decompresses_archives() {
         codex.reading(Path::new("archived_sessions/rollout-x.jsonl.zst")),
         Reading::WholeFile(Compression::Zstd)
     );
-    assert_eq!(
-        codex.reading(Path::new(CURRENT)),
-        Reading::WholeFile(Compression::None)
-    );
+    assert_eq!(codex.reading(Path::new(CURRENT)), Reading::AppendLines);
 }
 
 #[test]
@@ -294,4 +296,90 @@ fn failures_reported_by_mcp_servers_and_exit_codes_count_as_failures() {
         .collect();
     assert_eq!(parsed.tool_outcomes.len(), 5);
     assert_eq!(failed, ["refused", "lost", "broken"]);
+}
+
+/// The records of a rollout read one line at a time, as if it grew between reads, and the
+/// states stored on the way.
+fn read_as_it_grows(relative: &str, data: &[u8]) -> (ParsedRecords, Vec<String>) {
+    let mut all = ParsedRecords::default();
+    let mut states = Vec::new();
+    let mut offset = 0;
+    for line in data.split_inclusive(|byte| *byte == b'\n') {
+        let part = parse_from(relative, line, offset, all.state.as_deref());
+        offset += line.len() as u64;
+        all.usage.extend(part.usage);
+        all.tool_outcomes.extend(part.tool_outcomes);
+        all.issues.extend(part.issues);
+        all.lines += part.lines;
+        states.extend(part.state.clone());
+        all.state = part.state;
+    }
+    (all, states)
+}
+
+#[test]
+fn a_rollout_read_as_it_grows_gives_the_same_records_as_a_finished_one() {
+    for relative in [CURRENT, LEGACY, FORK, SUBAGENT] {
+        let data = std::fs::read(codex_home().join(relative)).unwrap();
+        let (grown, states) = read_as_it_grows(relative, &data);
+        assert_eq!(grown, parse_data(relative, &data), "{relative}");
+        assert_eq!(states.len() as u64, grown.lines, "one after every line");
+        for state in states {
+            assert!(!state.contains("VEYRA-CANARY"), "content kept: {state}");
+        }
+    }
+}
+
+#[test]
+fn an_outcome_known_before_its_usage_is_kept_until_the_usage_is_read() {
+    let events = [
+        r#""type":"response_item","payload":{"type":"function_call","name":"shell","call_id":"c1"}"#
+            .to_owned(),
+        r#""type":"event_msg","payload":{"type":"exec_command_end","call_id":"c1","exit_code":1}"#
+            .to_owned(),
+        total_event(100, 10, None),
+    ];
+    let events: Vec<&str> = events.iter().map(String::as_str).collect();
+    let before = parse_data(LEGACY, &rollout(&events[..2]));
+    assert_eq!(before.usage.len(), 0);
+    assert!(
+        before.tool_outcomes.is_empty(),
+        "its call is not stored yet"
+    );
+
+    let after = parse_from(
+        LEGACY,
+        format!("{{\"timestamp\":\"2026-11-08T10:00:03Z\",{}}}\n", events[2]).as_bytes(),
+        500,
+        before.state.as_deref(),
+    );
+    assert_eq!(after.usage[0].tool_calls[0].id, "c1");
+    assert_eq!(
+        after.tool_outcomes,
+        [ToolOutcome {
+            tool_call_id: "c1".into(),
+            is_error: true
+        }]
+    );
+}
+
+#[test]
+fn details_of_a_subagent_are_not_kept_between_reads() {
+    let meta = r#"{"timestamp":"2026-11-08T10:00:00Z","type":"session_meta","payload":{"id":"t1","source":{"subagent":{"thread_spawn":{"agent_role":"VEYRA-CANARY"}}}}}"#;
+    let state = parse_data(SUBAGENT, format!("{meta}\n").as_bytes())
+        .state
+        .unwrap();
+    assert!(!state.contains("VEYRA-CANARY"), "{state}");
+    let usage = parse_from(
+        SUBAGENT,
+        format!(
+            "{{\"timestamp\":\"2026-11-08T10:00:03Z\",{}}}\n",
+            total_event(100, 10, None)
+        )
+        .as_bytes(),
+        500,
+        Some(&state),
+    )
+    .usage;
+    assert!(usage[0].is_subagent);
 }

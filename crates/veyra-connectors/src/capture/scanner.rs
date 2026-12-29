@@ -107,7 +107,7 @@ impl UsageScan for UsageScanner {
     }
 
     /// `None` when the response reported no usage and named no response.
-    fn finish(mut self: Box<Self>, exchange: &Exchange<'_>) -> Option<RawUsage> {
+    fn finish(mut self: Box<Self>, exchange: &Exchange<'_>) -> Vec<RawUsage> {
         let wire = self.route.wire;
         match self.mode {
             Mode::Body if self.first.is_some() => {

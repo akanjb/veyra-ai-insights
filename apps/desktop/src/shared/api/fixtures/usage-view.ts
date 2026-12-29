@@ -13,6 +13,7 @@ import type {
 } from "@veyra/contracts";
 
 import {
+  groupBy,
   kpi,
   localDay,
   measuresOf,
@@ -22,12 +23,12 @@ import {
   tokensOf,
   type Flat,
 } from "./aggregate";
-import { fixtureLabel, type FixtureEvent } from "./dataset";
-import { daysOf, groupBy } from "./views";
+import type { FixtureEvent } from "./dataset";
+import { KEYS, byLocalDay, daysOf } from "./views";
 
 const TOP_ROWS = 10;
 
-function quantile(sorted: readonly number[], p: number): number | null {
+function exactQuantile(sorted: readonly number[], p: number): number | null {
   if (sorted.length === 0) return null;
   const position = p * (sorted.length - 1);
   const below = sorted[Math.floor(position)] ?? 0;
@@ -35,7 +36,9 @@ function quantile(sorted: readonly number[], p: number): number | null {
   return below + (above - below) * (position - Math.floor(position));
 }
 
-function sizePoint(date: string, values: readonly number[]): SizePoint {
+type Quantile = (sorted: readonly number[], p: number) => number | null;
+
+function sizePoint(date: string, values: readonly number[], quantile: Quantile): SizePoint {
   const sorted = [...values].sort((a, b) => a - b);
   return {
     date,
@@ -46,58 +49,44 @@ function sizePoint(date: string, values: readonly number[]): SizePoint {
   };
 }
 
+/** The smallest size in a quarter-doubling bin. */
+const lower = (bin: number) => (bin === 0 ? 0 : Math.ceil(2 ** ((bin - 1) / 4)));
+
+/** A quantile of request sizes, estimated within its size bin: the core keeps no sizes. */
+function binnedQuantile(sorted: readonly number[], p: number): number | null {
+  const rank = p * sorted.length;
+  let before = 0;
+  for (const bin of sizeBins(sorted)) {
+    if (rank <= before + bin.requests)
+      return bin.lower * (bin.upper / bin.lower) ** ((rank - before) / bin.requests);
+    before += bin.requests;
+  }
+  return null;
+}
+
 /** Quarter-doubling size bins, like the core's. */
-function sizeBins(sizes: readonly number[]): SizeBinCount[] {
+function sizeBins(sizes: readonly number[]): (SizeBinCount & { upper: number })[] {
   const counts = new Map<number, number>();
   for (const size of sizes) {
     const bin = size === 0 ? 0 : 1 + Math.floor(4 * Math.log2(size));
     counts.set(bin, (counts.get(bin) ?? 0) + 1);
   }
-  const lower = (bin: number) => (bin === 0 ? 0 : Math.ceil(2 ** ((bin - 1) / 4)));
   return [...counts.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([bin, requests]) => ({ lower: lower(bin), upper: lower(bin + 1), requests }));
+    .map(([bin, requests]) => ({
+      lower: lower(bin),
+      upper: lower(bin + 1),
+      requests,
+      share: requests / sizes.length,
+    }));
 }
-
-/** How each dimension keys and names a group (shared with the Cost view). */
-export const KEYS: Readonly<
-  Record<BreakdownDimension, (f: Flat) => { key: string; label: string; provider: string | null }>
-> = {
-  model: (f) => ({
-    key: f.event.model,
-    label: fixtureLabel(f.event.model).label,
-    provider: f.event.provider,
-  }),
-  provider: (f) => ({
-    key: f.event.provider,
-    label: fixtureLabel(f.event.provider).label,
-    provider: null,
-  }),
-  app: (f) => ({ key: f.session.app, label: fixtureLabel(f.session.app).label, provider: null }),
-  interface: (f) => ({
-    key: f.session.interface,
-    label: f.session.interface.toUpperCase(),
-    provider: null,
-  }),
-  project: (f) => ({
-    key: String(f.session.project.id),
-    label: f.session.project.label,
-    provider: null,
-  }),
-  device: () => ({ key: "", label: "This device", provider: null }),
-};
 
 function breakdown(
   selected: readonly Flat[],
   dimension: BreakdownDimension,
   tokens: number,
 ): Breakdown {
-  const describe = KEYS[dimension];
-  const groups = groupBy(
-    selected,
-    (f) => describe(f).key,
-    (f) => describe(f),
-  );
+  const groups = groupBy(selected, KEYS[dimension]);
   const rows: RankRow[] = rank(groups, TOP_ROWS, tokens).map((r) =>
     dimension === "device" ? { ...r, key: null } : r,
   );
@@ -148,6 +137,7 @@ function mixPoint(date: string, events: readonly FixtureEvent[]) {
     cacheRead: sum((e) => e.cacheRead),
     cacheWrite: sum((e) => e.cacheWrite),
     output: sum((e) => e.output),
+    total: sum(tokensOf),
     reasoning: events.length === 0 ? null : sum((e) => e.reasoning),
   };
 }
@@ -182,7 +172,7 @@ export function usage(flat: readonly Flat[], scope: Scope): Usage {
   const before = scope.comparison === "previous" ? select(flat, scope, prev.start, prev.end) : null;
   const days = daysOf(scope.start, scope.end);
   const dayOf = (f: Flat) => localDay(f.event.at, scope.timeZone);
-  const byDay = groupBy(selected, dayOf, () => ({ label: "", provider: null }));
+  const byDay = byLocalDay(selected, scope.timeZone);
   const eventsOn = (date: string) => byDay.get(date)?.events ?? [];
   const sessions = sessionsByFirstDay(selected, dayOf);
   const tokens = measuresOf(selected.map((f) => f.event)).tokens;
@@ -192,11 +182,12 @@ export function usage(flat: readonly Flat[], scope: Scope): Usage {
     composition: days.map((date) => mixPoint(date, eventsOn(date))),
     reasoningReported: selected.length > 0,
     breakdowns: DIMENSIONS.map((d) => breakdown(selected, d, tokens)),
-    perRequest: days.map((date) => sizePoint(date, eventsOn(date).map(tokensOf))),
+    perRequest: days.map((date) => sizePoint(date, eventsOn(date).map(tokensOf), binnedQuantile)),
     perSession: days.map((date) =>
       sizePoint(
         date,
         sessions.filter((s) => s.day === date).map((s) => s.tokens),
+        exactQuantile,
       ),
     ),
     requestSizes: sizeBins(selected.map((f) => tokensOf(f.event))),

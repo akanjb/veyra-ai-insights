@@ -10,7 +10,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use veyra_app::dto::{DataChanged, StartProblem};
 use veyra_app::events::DATA_CHANGED;
-use veyra_app::{Api, AppControl, DataServices, DisplayNames, Recovery, StartFailure};
+use veyra_app::{Api, AppControl, DataServices, DisplayNames, Question, Recovery, StartFailure};
 use veyra_domain::time::UtcMillis;
 use veyra_ingest::{
     ChangeListener, DEFAULT_PORT, ImportParts, Importer, IngestWorker, PROXY_PORT, Proxy,
@@ -19,7 +19,7 @@ use veyra_ingest::{
 use veyra_registry::Registry;
 use veyra_store::{BackupFolder, Storage, Store, StoreError};
 
-use crate::files::Dialogs;
+use crate::files::{self, Dialogs};
 use crate::instance::{self, LockError};
 use crate::logging;
 
@@ -36,12 +36,16 @@ const SNAPSHOTS: &str = "snapshots";
 const FIRST_BACKUP_DELAY: Duration = Duration::from_mins(1);
 const BACKUP_CHECK: Duration = Duration::from_hours(1);
 
-/// Restarts the application (to apply a restored backup).
-struct Restart<R: Runtime>(AppHandle<R>);
+/// Restarts the application (to apply a restored backup) and asks the user natively.
+struct Shell<R: Runtime>(AppHandle<R>);
 
-impl<R: Runtime> AppControl for Restart<R> {
+impl<R: Runtime> AppControl for Shell<R> {
     fn restart(&self) {
         self.0.request_restart();
+    }
+
+    fn confirm(&self, question: &Question) -> bool {
+        files::confirm(&self.0, question)
     }
 }
 
@@ -144,7 +148,7 @@ fn open_store<R: Runtime>(app: &AppHandle<R>, dir: &Path) -> Result<Arc<Store>, 
             details: format!("cannot open the database: {error}"),
             recovery: Some(Recovery {
                 backups: Arc::new(BackupFolder::new(database, dir.join(BACKUPS))),
-                control: Box::new(Restart(app.clone())),
+                control: Box::new(Shell(app.clone())),
             }),
         })
 }
@@ -241,6 +245,6 @@ fn services<R: Runtime>(
         importer: Box::new(importer),
         files: Box::new(Dialogs { app: app.clone() }),
         picker: Box::new(Dialogs { app: app.clone() }),
-        control: Box::new(Restart(app.clone())),
+        control: Box::new(Shell(app.clone())),
     })
 }

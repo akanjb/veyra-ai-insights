@@ -10,6 +10,15 @@ pub struct NanoUsd(pub i64);
 
 impl NanoUsd {
     pub const ZERO: Self = Self(0);
+
+    /// The price of one unit from a published "USD per 1,000" price, e.g. `10.0`.
+    ///
+    /// # Errors
+    /// Returns [`DecimalError`] for negative values or more than 6 decimals.
+    pub fn from_usd_per_thousand(usd: f64) -> Result<Self, DecimalError> {
+        let nano_usd = to_scaled_integer(usd, 6)?;
+        Ok(Self(i64::try_from(nano_usd).unwrap_or(i64::MAX)))
+    }
 }
 
 /// The largest amount one record can hold ($9 million): a plausible bill or budget, which

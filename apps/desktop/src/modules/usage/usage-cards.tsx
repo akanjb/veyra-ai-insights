@@ -63,7 +63,7 @@ export function CompositionCard({
   onSelectDate: (date: string) => void;
 }) {
   const theme = useChartTheme();
-  const { dates, series, overlay } = compositionInput(usage, theme);
+  const { dates, series, overlay, totals } = compositionInput(usage, theme);
   return (
     <ChartCard
       title="Token composition"
@@ -74,6 +74,7 @@ export function CompositionCard({
           dates={dates}
           series={series}
           overlay={overlay}
+          totals={totals}
           format={tokens.format}
           label="Daily tokens by kind"
           onSelectDate={onSelectDate}
@@ -84,6 +85,7 @@ export function CompositionCard({
           dates={dates}
           series={series}
           overlay={overlay}
+          totals={totals}
           format={tokens.exact}
           caption="Daily tokens by kind"
         />

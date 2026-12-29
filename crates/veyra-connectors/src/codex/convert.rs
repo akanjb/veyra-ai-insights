@@ -11,7 +11,12 @@
 //! Forked threads copy their parent's lines first. Copied usage records carry the
 //! parent's thread id and are skipped; for older files, totals before the fork's first
 //! own turn are its baseline.
+//!
+//! A rollout is read as it grows, so what later lines depend on is kept between reads as
+//! the serialised [`Rollout`]: thread details, model, folder, totals and the ids and names
+//! of open tool calls. It never holds content.
 
+use serde::{Deserialize, Serialize};
 use veyra_domain::accuracy::{Accuracy, AccuracyMap};
 use veyra_domain::event::{Granularity, ServiceTier};
 use veyra_domain::identity::Interface;
@@ -31,24 +36,46 @@ const TOOL_CALLS: [(&str, &str); 4] = [
 ];
 
 /// Accumulates one file's usage and tool outcomes.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Rollout {
+    /// Whether the line that describes the thread was read.
+    pub has_meta: bool,
     meta: SessionMeta,
     model: Option<String>,
     cwd: Option<String>,
+    #[serde(skip)]
     usage: Vec<RawUsage>,
-    /// Tool calls made since the previous usage.
-    pending_calls: Vec<ToolCall>,
+    /// Id and name of the tool calls made since the previous usage.
+    pending_calls: Vec<(String, String)>,
     /// Whether this thread has exact records; from the first one on, only they count.
     exact: bool,
     last_total: Option<TokenUsage>,
     /// False in a forked file until its first own turn starts.
     counting: bool,
-    pub outcomes: Vec<ToolOutcome>,
+    #[serde(skip)]
+    outcomes: Vec<ToolOutcome>,
+    /// Outcomes (id, failed) of calls that are still pending: they can only be recorded
+    /// once the usage their call belongs to is stored.
+    early_outcomes: Vec<(String, bool)>,
 }
 
 impl Rollout {
-    pub fn session_meta(&mut self, meta: SessionMeta) {
+    /// Continues from the text of [`into_parts`](Self::into_parts).
+    pub fn resume(state: &str) -> serde_json::Result<Self> {
+        let mut rollout: Self = serde_json::from_str(state)?;
+        rollout.outcomes = std::mem::take(&mut rollout.early_outcomes)
+            .into_iter()
+            .map(|(tool_call_id, is_error)| ToolOutcome {
+                tool_call_id,
+                is_error,
+            })
+            .collect();
+        Ok(rollout)
+    }
+
+    pub fn session_meta(&mut self, mut meta: SessionMeta) {
+        self.has_meta = true;
+        meta.source = meta.source.map(known_source);
         self.counting = meta.forked_from_id.is_none();
         self.cwd.clone_from(&meta.cwd);
         self.meta = meta;
@@ -76,7 +103,7 @@ impl Rollout {
         ) else {
             return;
         };
-        self.pending_calls.push(ToolCall { id, name });
+        self.pending_calls.push((id, name));
     }
 
     /// An exact per-response record. Records copied from a parent thread are skipped.
@@ -144,13 +171,29 @@ impl Rollout {
         }
     }
 
-    pub fn into_usage(self) -> Vec<RawUsage> {
-        self.usage
+    /// The usage and outcomes found, and what the next lines need to be read.
+    pub fn into_parts(mut self) -> (Vec<RawUsage>, Vec<ToolOutcome>, Option<String>) {
+        let usage = std::mem::take(&mut self.usage);
+        let (early, outcomes): (Vec<_>, Vec<_>) = std::mem::take(&mut self.outcomes)
+            .into_iter()
+            .partition(|outcome| {
+                self.pending_calls
+                    .iter()
+                    .any(|(id, _)| *id == outcome.tool_call_id)
+            });
+        self.early_outcomes = early
+            .into_iter()
+            .map(|outcome| (outcome.tool_call_id, outcome.is_error))
+            .collect();
+        (usage, outcomes, serde_json::to_string(&self).ok())
     }
 
     /// Adds usage with the tool calls made since the previous one.
     fn push(&mut self, mut usage: RawUsage) {
-        usage.tool_calls = std::mem::take(&mut self.pending_calls);
+        usage.tool_calls = std::mem::take(&mut self.pending_calls)
+            .into_iter()
+            .map(|(id, name)| ToolCall { id, name })
+            .collect();
         self.usage.push(usage);
     }
 
@@ -207,6 +250,7 @@ impl Rollout {
             interface: interface(&self.meta),
             service_tier: ServiceTier::Standard,
             inference_geo_us: false,
+            web_searches: None,
             granularity: Granularity::Request,
             session_key: Some(format!("codex:{}", self.meta.id)),
             parent_session_key: self
@@ -227,6 +271,18 @@ impl Rollout {
             },
             tool_calls: Vec::new(),
         }
+    }
+}
+
+/// The part of a thread's source that is used: its name, or that it is a subagent. Details
+/// of a subagent are left out, because the result is stored between reads.
+fn known_source(source: serde_json::Value) -> serde_json::Value {
+    match source {
+        serde_json::Value::Object(details) if details.contains_key("subagent") => {
+            serde_json::json!({ "subagent": true })
+        }
+        serde_json::Value::String(_) => source,
+        _ => serde_json::Value::Null,
     }
 }
 

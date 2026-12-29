@@ -84,6 +84,40 @@ fn deletes_only_the_events_in_scope_and_their_summaries() {
     assert_eq!((footprint.events, footprint.first_event_at), (0, None));
 }
 
+/// The Sources page shows how many requests each connector has stored.
+#[test]
+fn requests_are_counted_per_connector_through_every_change() {
+    let dir = TempDb::new();
+    let (store, storage) = stored(&dir);
+    for connector in ["one", "two", "unused"] {
+        store
+            .register_source(connector, "/root", UtcMillis(NOV_8))
+            .unwrap();
+    }
+    let counts = || {
+        let health = store.source_health(UtcMillis(0)).unwrap();
+        health.iter().map(|h| h.events).collect::<Vec<_>>()
+    };
+    assert_eq!(counts(), [2, 2, 0]);
+
+    // The same request again changes nothing, unless a better copy comes from elsewhere.
+    let again = events(&[("a", "one", NOV_8)]);
+    store.write_events(&again, UtcMillis(NOV_8)).unwrap();
+    assert_eq!(counts(), [2, 2, 0]);
+    let mut better = event("a", NOV_8, tokens(100, 90));
+    better.source.connector = ConnectorId::new("two").unwrap();
+    let better = priced(better, &bundled_catalog());
+    store.write_events(&[better], UtcMillis(NOV_8)).unwrap();
+    assert_eq!(counts(), [1, 3, 0]);
+
+    let connector_two = DeletionScope {
+        connector: Some("two".to_owned()),
+        ..DeletionScope::default()
+    };
+    storage.delete_events(&connector_two, 3, &entry()).unwrap();
+    assert_eq!(counts(), [1, 0, 0]);
+}
+
 #[test]
 fn open_bounds_widen_the_scope() {
     let dir = TempDb::new();

@@ -94,11 +94,17 @@ fn days_breakdowns_composition_and_waterfalls_add_up() {
 
     let all = &page.composition[0];
     assert_eq!(all.key, None);
-    let parts = all.input_nano_usd
-        + all.cache_read_nano_usd
-        + all.cache_write_nano_usd
-        + all.output_nano_usd;
-    assert_eq!(as_f64(parts), total, "token kinds add up to the cost");
+    let parts = [
+        all.input,
+        all.cache_read,
+        all.cache_write,
+        all.output,
+        all.web_search,
+    ];
+    let sum: i64 = parts.iter().map(|part| part.nano_usd).sum();
+    assert_eq!(as_f64(sum), total, "token kinds add up to the cost");
+    let shares: f64 = parts.iter().map(|part| part.share).sum();
+    assert!((shares - 1.0).abs() < 1e-9, "and their shares to one");
 
     assert_eq!(page.waterfalls.len(), 2);
     for waterfall in &page.waterfalls {

@@ -122,6 +122,8 @@ pub struct Composition {
 pub struct DailyPoint {
     pub date: String,
     pub values: Vec<Measures>,
+    /// Every application together.
+    pub total: Measures,
 }
 
 /// A dimension value and its display name (e.g. `claude-code`, "Claude Code").

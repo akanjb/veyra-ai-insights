@@ -4,8 +4,10 @@
  */
 import type { ExportPreset, ExportPreview, ExportRequest } from "@veyra/contracts";
 
-import { localDay, select, tokensOf, type Flat } from "./aggregate";
+import { monthStart } from "../../filters/dates";
+import { select, tokensOf, type Flat } from "./aggregate";
 import { fixtureLabel, type FixtureEvent } from "./dataset";
+import { byLocalDay, daysOf } from "./views";
 
 const PREVIEW_ROWS = 20;
 
@@ -38,7 +40,7 @@ function dollars(nano: number): string {
 
 function measured(keys: string[], events: readonly FixtureEvent[]): string[] {
   const sum = (pick: (e: FixtureEvent) => number) => events.reduce((n, e) => n + pick(e), 0);
-  return [
+  const counts = [
     ...keys,
     String(sum((e) => e.input + e.cacheRead + e.cacheWrite)),
     String(sum((e) => e.cacheRead)),
@@ -47,9 +49,12 @@ function measured(keys: string[], events: readonly FixtureEvent[]): string[] {
     String(sum((e) => e.reasoning)),
     String(sum(tokensOf)),
     String(events.length),
+  ].map((text, column) => (events.length === 0 && column >= keys.length ? "" : text));
+  return [
+    ...counts,
     dollars(sum((e) => e.costNanoUsd)),
     "API-equivalent (estimate)",
-    "Exact",
+    events.length === 0 ? "" : "Exact",
   ];
 }
 
@@ -113,11 +118,16 @@ export function exportPreview(flat: readonly Flat[], request: ExportRequest): Ex
     case "weekly":
     case "monthly": {
       keys = ["Period start"];
-      const period = (day: string) =>
-        preset === "monthly" ? `${day.slice(0, 8)}01` : preset === "weekly" ? weekStart(day) : day;
-      rows = grouped(selected, ({ event }) => [period(localDay(event.at, scope.timeZone))]).sort(
-        (a, b) => (a[0] ?? "").localeCompare(b[0] ?? ""),
-      );
+      const byDay = byLocalDay(selected, scope.timeZone);
+      const periods = new Map<string, FixtureEvent[]>();
+      for (const day of daysOf(scope.start, scope.end)) {
+        const start =
+          preset === "monthly" ? monthStart(day) : preset === "weekly" ? weekStart(day) : day;
+        // A period that began before the scope is dated from the scope's first day.
+        const from = start < scope.start ? scope.start : start;
+        periods.set(from, [...(periods.get(from) ?? []), ...(byDay.get(day)?.events ?? [])]);
+      }
+      rows = [...periods].map(([from, events]) => measured([from], events));
       break;
     }
   }

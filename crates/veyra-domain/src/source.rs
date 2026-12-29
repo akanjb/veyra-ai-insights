@@ -53,6 +53,8 @@ pub struct FileContext<'a> {
     /// The side files the connector asked for (see [`SourceConnector::side_files`]) that
     /// exist.
     pub side_files: &'a [SideFile],
+    /// The [`ParsedRecords::state`] returned for the data before `base_offset`.
+    pub state: Option<&'a str>,
 }
 
 /// One usage observation, in canonical token semantics, before normalisation.
@@ -76,6 +78,8 @@ pub struct RawUsage {
     pub interface: Interface,
     pub service_tier: ServiceTier,
     pub inference_geo_us: bool,
+    /// Web searches the provider made for the request, charged per search.
+    pub web_searches: Option<u32>,
     pub granularity: Granularity,
     pub session_key: Option<String>,
     pub parent_session_key: Option<String>,
@@ -105,6 +109,10 @@ pub struct ParsedRecords {
     pub issues: Vec<ParseIssue>,
     /// Lines read, including ones that carried no usage.
     pub lines: u64,
+    /// What the parser must remember to read the lines appended later, for append-only
+    /// files whose records depend on earlier lines. Stored with the read position, so it
+    /// must never hold content.
+    pub state: Option<String>,
 }
 
 /// A usage source registered on this device, with the user's consent.
@@ -156,6 +164,8 @@ pub trait SourceRepository: Send + Sync {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SourceHealth {
     pub source_id: i64,
+    /// Requests stored by the source's connector, all time.
+    pub events: u64,
     /// Files being read.
     pub files_active: u64,
     /// Files that disappeared; their events are kept.

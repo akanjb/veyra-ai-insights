@@ -55,7 +55,7 @@ pub struct ToolsKpis {
 
 /// Counts of tool calls. `failed` counts calls reported as errors among the
 /// `with_outcome` calls whose outcome is known.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolCallCounts {
     #[ts(type = "number")]
@@ -64,10 +64,12 @@ pub struct ToolCallCounts {
     pub failed: u64,
     #[ts(type = "number")]
     pub with_outcome: u64,
+    /// Failed calls over calls with a known outcome; `null` when none is known.
+    pub failure_rate: Option<f64>,
 }
 
 /// The calls of one kind in the period.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolKindRow {
     pub kind: ToolKind,
@@ -82,10 +84,13 @@ pub struct ToolsDay {
     /// Aligned with [`Tools::kinds`].
     #[ts(type = "number[]")]
     pub calls: Vec<u64>,
+    /// The calls of every kind together.
+    #[ts(type = "number")]
+    pub total: u64,
 }
 
 /// One tool's calls in the period.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolRow {
     /// The name the application calls the tool by.
@@ -95,10 +100,12 @@ pub struct ToolRow {
     pub mcp_server: Option<String>,
     pub kind: ToolKind,
     pub counts: ToolCallCounts,
+    /// Its share of all calls in the period.
+    pub share: f64,
 }
 
 /// The calls to one MCP server's tools in the period.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct McpServerRow {
     pub server: String,

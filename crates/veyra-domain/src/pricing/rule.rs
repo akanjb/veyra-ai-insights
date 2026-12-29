@@ -2,7 +2,7 @@
 
 use crate::event::ServiceTier;
 use crate::identity::{ModelId, ProviderId};
-use crate::money::{MicroUsdPerMTok, Multiplier};
+use crate::money::{MicroUsdPerMTok, Multiplier, NanoUsd};
 use crate::time::{CivilDate, UtcMillis};
 
 /// Which models a rule applies to.
@@ -143,6 +143,8 @@ pub struct PriceRule {
     /// Sorted by `above_prompt_tokens`, ascending.
     pub tiers: Vec<PromptTier>,
     pub modifiers: Modifiers,
+    /// What one web search by the provider costs beside its tokens, on every service tier.
+    pub web_search: Option<NanoUsd>,
     /// The official page the rates were taken from.
     pub source_url: String,
     /// When a maintainer last confirmed the rates against `source_url`.

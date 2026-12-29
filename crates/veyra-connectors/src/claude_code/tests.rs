@@ -24,6 +24,7 @@ fn parse(relative: &str) -> ParsedRecords {
             relative: Path::new(relative),
             base_offset: 0,
             side_files: &[],
+            state: None,
         },
         &data,
     )
@@ -146,6 +147,7 @@ fn lines(rows: &[(&str, &str, Option<&str>)]) -> ParsedRecords {
             relative: Path::new("C--work-demo/session.jsonl"),
             base_offset: 0,
             side_files: &[],
+            state: None,
         },
         (lines.join("\n") + "\n").as_bytes(),
     )
@@ -244,6 +246,7 @@ fn a_subagent_line_without_its_id_gets_it_from_the_file_name() {
                 relative: Path::new(&relative),
                 base_offset: 0,
                 side_files: &[],
+                state: None,
             },
             data.as_bytes(),
         );
@@ -328,6 +331,7 @@ fn chunked_reads_report_absolute_offsets() {
             relative: Path::new(&relative),
             base_offset: split as u64,
             side_files: &[],
+            state: None,
         },
         &data[split..],
     );
@@ -414,4 +418,36 @@ fn telemetry_maps_fast_mode_and_subagents() {
         usage.parent_session_key.as_deref(),
         Some(format!("claude-code:{SESSION}").as_str())
     );
+}
+
+#[test]
+fn searches_summaries_and_advice_are_billed_beside_the_request() {
+    let line = r#"{"timestamp":"2026-11-08T10:00:00.000Z","sessionId":"s","requestId":"req_Z","cwd":"/work/demo","message":{"model":"claude-sonnet-5-5","stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":300,"server_tool_use":{"web_search_requests":3,"web_fetch_requests":1},"iterations":[{"type":"compaction","input_tokens":180000,"output_tokens":3500},{"type":"message","input_tokens":1000,"output_tokens":300},{"type":"advisor_message","model":"claude-opus-5-6","input_tokens":823,"output_tokens":1612}]}}}"#;
+    let parsed = ClaudeCode::new().parse(
+        &FileContext {
+            root: Path::new("/none"),
+            relative: Path::new("work-demo/s.jsonl"),
+            base_offset: 0,
+            side_files: &[],
+            state: None,
+        },
+        format!("{line}\n").as_bytes(),
+    );
+    assert_eq!(parsed.usage.len(), 3, "the message itself is counted once");
+
+    let request = record(&parsed, "req_Z");
+    assert_eq!(request.tokens.total(), Some(1_300));
+    assert_eq!((request.requests, request.web_searches), (Some(1), Some(3)));
+
+    let summary = record(&parsed, "req_Z:0");
+    assert_eq!(summary.model.as_deref(), Some("claude-sonnet-5-5"));
+    assert_eq!(summary.tokens.total(), Some(183_500));
+    assert_eq!((summary.requests, summary.web_searches), (Some(0), None));
+    assert_eq!(summary.precedence, STOP_BIT + 183_500);
+    assert_eq!(summary.session_key, request.session_key);
+    assert_eq!(summary.cwd, request.cwd);
+
+    let advice = record(&parsed, "req_Z:2");
+    assert_eq!(advice.model.as_deref(), Some("claude-opus-5-6"));
+    assert_eq!(advice.tokens.output_total, Some(1_612));
 }

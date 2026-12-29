@@ -69,7 +69,7 @@ function Figures({ source }: { source: SourceSummary }) {
   const removed = source.filesMissing > 0 ? ` (+${fmt.integer(source.filesMissing)} removed)` : "";
   return (
     <dl className="mt-4 grid grid-cols-2 gap-4 border-t border-border pt-4 sm:grid-cols-4">
-      <Stat label="Requests from this app" value={fmt.integer(source.events)} />
+      <Stat label="Requests stored" value={fmt.integer(source.events)} />
       <Stat label="Log files" value={`${fmt.integer(source.filesActive)}${removed}`} />
       <Stat
         label="Last read"
@@ -85,7 +85,7 @@ function Figures({ source }: { source: SourceSummary }) {
 
 /** Scan failure and the problems found recently, counted per kind (never content). */
 function Problems({ source }: { source: SourceSummary }) {
-  const total = source.recentIssues.reduce((n, i) => n + i.occurrences, 0);
+  const total = source.recentProblems;
   return (
     <>
       {source.lastError === null ? null : (

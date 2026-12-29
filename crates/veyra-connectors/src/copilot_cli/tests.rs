@@ -27,6 +27,7 @@ fn parse_data(relative: &str, data: &[u8]) -> ParsedRecords {
             relative: Path::new(relative),
             base_offset: 0,
             side_files: &[],
+            state: None,
         },
         data,
     )

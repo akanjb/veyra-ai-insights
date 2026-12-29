@@ -19,7 +19,7 @@ use veyra_domain::tokens::TokenCounts;
 
 use crate::mapping::accuracy;
 use crate::reader::{filter_clause, sums_from};
-use crate::session_source::{SessionSource, event_source, session_source};
+use crate::session_source::{SessionSource, rollup_source, session_source};
 use crate::sql::{count_from, dimension_info};
 use crate::{Store, StoreError, spans};
 
@@ -251,7 +251,7 @@ fn event_from(row: &Row<'_>) -> Result<(i64, SessionEvent), StoreError> {
 fn detail(connection: &Connection, id: i64) -> Result<Option<SessionDetail>, StoreError> {
     let Some(summary) = summaries(
         connection,
-        &event_source(),
+        &rollup_source(),
         "e.session_id = ?1",
         &[Value::Integer(id)],
         "",
@@ -297,13 +297,21 @@ fn detail(connection: &Connection, id: i64) -> Result<Option<SessionDetail>, Sto
         events.push(event);
     }
 
-    let subagents = summaries(
-        connection,
-        &event_source(),
-        "s.parent_session_id = ?1",
-        &[Value::Integer(id)],
-        "ORDER BY MIN(e.occurred_at)",
-    )?;
+    let children = connection
+        .prepare_cached("SELECT id FROM sessions WHERE parent_session_id = ?1")?
+        .query_map([id], |row| row.get(0))?
+        .collect::<Result<Vec<i64>, _>>()?;
+    let subagents = if children.is_empty() {
+        Vec::new()
+    } else {
+        summaries(
+            connection,
+            &rollup_source(),
+            &sessions_in(&children),
+            &[],
+            "ORDER BY MIN(e.first_at), e.session_id",
+        )?
+    };
     Ok(Some(SessionDetail {
         summary,
         events,
@@ -359,23 +367,37 @@ impl SpanRequest<'_> {
     }
 }
 
-/// `(project, span)` from raw events matching the query, `request` and `extra`.
+/// Session buckets whose events are read with one query.
+const BUCKETS_PER_QUERY: usize = 500;
+
+/// `(project, span)` from raw events matching the query and `request`, in the given
+/// `(session, bucket)` pairs only when there are some.
 fn event_spans(
     connection: &Connection,
     query: &RangeQuery,
     request: SpanRequest<'_>,
-    extra: &[String],
+    buckets: &[(i64, i64)],
 ) -> Result<Vec<(Option<i64>, Span)>, StoreError> {
     let mut values = Vec::new();
     let mut clauses = event_clauses(query.from, query.until, &query.filters, &mut values);
     clauses.extend(request.conditions());
-    clauses.extend_from_slice(extra);
+    let mut from = "usage_events e".to_owned();
+    if !buckets.is_empty() {
+        let pairs: Vec<String> = buckets.iter().map(|(s, b)| format!("({s}, {b})")).collect();
+        // CROSS JOIN keeps this order: each pair finds its events by session and time.
+        from = format!("(VALUES {}) p CROSS JOIN usage_events e", pairs.join(", "));
+        clauses.push(format!(
+            "e.session_id = p.column1 AND e.occurred_at >= p.column2 \
+             AND e.occurred_at < p.column2 + {}",
+            UtcMillis::BUCKET_MILLIS
+        ));
+    }
     let mut statement = connection.prepare(&format!(
-        "SELECT {}, e.session_id, e.occurred_at FROM usage_events e WHERE {} ORDER BY 1, 2, 3",
+        "SELECT {}, e.session_id, e.occurred_at FROM {from} WHERE {}",
         request.project(),
         clauses.join(" AND ")
     ))?;
-    let rows = statement
+    let mut rows = statement
         .query_map(params_from_iter(values), |row| {
             Ok((
                 row.get::<_, Option<i64>>(0)?,
@@ -383,6 +405,8 @@ fn event_spans(
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
+    // Much faster here than in the database, which sorts whole records.
+    rows.sort_unstable();
     Ok(rows
         .chunk_by(|a, b| a.0 == b.0)
         .flat_map(|group| {
@@ -426,8 +450,22 @@ fn rollup_spans(
             ))
         })?
         .collect::<Result<_, _>>()?;
+    let groups = || rows.chunk_by(|a, b| (a.0, a.1, a.2) == (b.0, b.1, b.2));
+    let mut split: Vec<(i64, i64)> = groups()
+        .filter(|group| group.len() > 1)
+        .map(|group| (group[0].1, group[0].2))
+        .collect();
+    split.sort_unstable();
+    split.dedup();
+    let mut rebuilt: HashMap<(Option<i64>, i64, i64), Span> = HashMap::new();
+    for buckets in split.chunks(BUCKETS_PER_QUERY) {
+        for (project, span) in event_spans(connection, query, request, buckets)? {
+            let bucket = UtcMillis(span.first).bucket_start().0;
+            rebuilt.insert((project, span.session, bucket), span);
+        }
+    }
     let mut spans = Vec::with_capacity(rows.len());
-    for group in rows.chunk_by(|a, b| (a.0, a.1, a.2) == (b.0, b.1, b.2)) {
+    for group in groups() {
         let (project, session, bucket, first, last, active) = &group[0];
         if group.len() == 1 {
             let span = Span {
@@ -438,14 +476,8 @@ fn rollup_spans(
             };
             spans.push((*project, span));
         } else {
-            let mut extra = vec![
-                format!("e.session_id = {session}"),
-                format!("e.bucket_start = {bucket}"),
-            ];
-            if let Some(project) = project {
-                extra.push(format!("e.project_id = {project}"));
-            }
-            spans.extend(event_spans(connection, query, request, &extra)?);
+            let span = rebuilt.remove(&(*project, *session, *bucket));
+            spans.extend(span.map(|span| (*project, span)));
         }
     }
     Ok(spans)

@@ -61,6 +61,9 @@ pub struct FileCheckpoint {
     pub head_hash: i64,
     pub head_len: u32,
     pub parser_version: u32,
+    /// What the parser remembered at `offset`, for logs whose records depend on earlier
+    /// lines.
+    pub parser_state: Option<String>,
 }
 
 /// Everything one ingest step writes, committed in a single transaction.
@@ -383,12 +386,13 @@ fn upsert_checkpoint(
     transaction
         .prepare_cached(
             "INSERT INTO source_files (source_id, path, size, modified_at, byte_offset, head_hash, \
-             head_len, parser_version, state, last_ingested_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'active', ?9) \
+             head_len, parser_version, parser_state, state, last_ingested_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'active', ?10) \
              ON CONFLICT (source_id, path) DO UPDATE SET size = excluded.size, \
              modified_at = excluded.modified_at, byte_offset = excluded.byte_offset, \
              head_hash = excluded.head_hash, head_len = excluded.head_len, \
-             parser_version = excluded.parser_version, state = 'active', \
+             parser_version = excluded.parser_version, parser_state = excluded.parser_state, \
+             state = 'active', \
              last_ingested_at = excluded.last_ingested_at",
         )?
         .execute(params![
@@ -400,6 +404,7 @@ fn upsert_checkpoint(
             checkpoint.head_hash,
             checkpoint.head_len,
             checkpoint.parser_version,
+            checkpoint.parser_state,
             now.0,
         ])?;
     Ok(())
@@ -464,12 +469,14 @@ fn update_event(
 
 const UPSERT_COST_SQL: &str = "INSERT INTO event_costs (event_id, catalog_version, rule_id, \
      status, assumptions, input_nusd, cache_read_nusd, cache_write_nusd, output_nusd, \
-     total_nusd, cache_read_saving_nusd, cache_write_overhead_nusd, rate_verified_at) \
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) \
+     web_search_nusd, total_nusd, cache_read_saving_nusd, cache_write_overhead_nusd, \
+     rate_verified_at) \
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) \
      ON CONFLICT (event_id) DO UPDATE SET catalog_version = excluded.catalog_version, \
      rule_id = excluded.rule_id, status = excluded.status, assumptions = excluded.assumptions, \
      input_nusd = excluded.input_nusd, cache_read_nusd = excluded.cache_read_nusd, \
      cache_write_nusd = excluded.cache_write_nusd, output_nusd = excluded.output_nusd, \
+     web_search_nusd = excluded.web_search_nusd, \
      total_nusd = excluded.total_nusd, cache_read_saving_nusd = excluded.cache_read_saving_nusd, \
      cache_write_overhead_nusd = excluded.cache_write_overhead_nusd, \
      rate_verified_at = excluded.rate_verified_at";
@@ -500,6 +507,7 @@ fn bind_cost(
         b.cache_read.0,
         b.cache_write.0,
         b.output.0,
+        b.web_search.0,
         b.total().0,
         b.cache_read_saving.map(|m| m.0),
         b.cache_write_overhead.map(|m| m.0),
@@ -651,6 +659,7 @@ fn event_values(
         text(e.granularity.as_str()),
         text(e.service_tier.as_str()),
         Value::Integer(i64::from(e.inference_geo_us)),
+        opt_count(e.web_searches.map(u64::from), "web searches")?,
         opt_count(e.requests.map(u64::from), "request count")?,
         opt_count(t.input_uncached, "input tokens")?,
         opt_count(t.cache_read, "cache read tokens")?,

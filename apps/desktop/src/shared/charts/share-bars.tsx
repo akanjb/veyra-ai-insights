@@ -12,19 +12,14 @@ export interface SharePart {
   color: string;
 }
 
-/** One bar: its amount of each part, aligned with the parts. */
+/** One bar: its amount of each part and that part's share (0–1), aligned with the parts. */
 export interface ShareRow {
   label: string;
   amounts: readonly number[];
+  shares: readonly number[];
 }
 
 type Format = (v: number) => string;
-
-/** Each amount as a share (0–1) of its row's total; all zero for an empty row. */
-export function rowShares(row: ShareRow): number[] {
-  const total = row.amounts.reduce((sum, a) => sum + a, 0);
-  return row.amounts.map((a) => (total === 0 ? 0 : a / total));
-}
 
 function shareOption(
   theme: ChartTheme,
@@ -34,7 +29,6 @@ function shareOption(
 ): ChartOption {
   // Bars are drawn bottom-up; reverse so the first row is on top.
   const ordered = [...rows].reverse();
-  const shares = ordered.map(rowShares);
   return {
     ...baseOption(theme),
     legend: legendStyle(theme, "roundRect"),
@@ -63,7 +57,7 @@ function shareOption(
         return tooltipContent(row.label, [
           {
             label: part.name,
-            value: `${format(row.amounts[seriesIndex] ?? 0)} · ${fmt.percent(shares[dataIndex]?.[seriesIndex] ?? 0)}`,
+            value: `${format(row.amounts[seriesIndex] ?? 0)} · ${fmt.percent(row.shares[seriesIndex] ?? 0)}`,
             color: part.color,
           },
         ]);
@@ -75,7 +69,7 @@ function shareOption(
       stack: "share",
       barMaxWidth: 22,
       itemStyle: { color: part.color },
-      data: shares.map((s) => s[i] ?? 0),
+      data: ordered.map((r) => r.shares[i] ?? 0),
     })),
   };
 }
@@ -122,8 +116,7 @@ export function ShareTable({
         ...parts.map((part, i) => ({
           header: part.name,
           numeric: true,
-          cell: (r: ShareRow) =>
-            `${format(r.amounts[i] ?? 0)} (${fmt.percent(rowShares(r)[i] ?? 0)})`,
+          cell: (r: ShareRow) => `${format(r.amounts[i] ?? 0)} (${fmt.percent(r.shares[i] ?? 0)})`,
         })),
       ]}
     />

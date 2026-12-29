@@ -1,7 +1,7 @@
 # 0023. Incremental, consent-gated ingestion
 
 - **Status:** Accepted, extended by [0025](0025-reading-modes-and-capabilities.md) (whole-file and database reading)
-- **Date:** 2026-11-08, amended 2026-12-24 (turning a source off during a scan, watching, failures, run records)
+- **Date:** 2026-11-08, amended 2026-12-24 (turning a source off during a scan, watching, failures, run records) and 2026-12-29 (reading only changed files)
 
 ## Context
 
@@ -44,6 +44,8 @@ M2 turns local tool logs into stored usage, continuously and safely. The Claude 
    - about two seconds after file-change notifications (debounced; at most one scan per window while files keep changing);
    - every 15 minutes;
    - on request.
+
+   After a notification only the files it names are read. Every source is looked through when the changed file is not known, for example when notifications were lost. One source is looked through when a file of it has gone or come back. Requests that arrive while a scan runs are done together afterwards, once.
 
    Only changes of files a connector reads count: a tool that keeps writing other files beside them causes no scans. A root that could not be watched, for example because it did not exist yet, is tried again with every periodic scan.
 

@@ -17,7 +17,7 @@ export type UsageSummary = Pick<
 >;
 /** Whether the scope has any recorded usage. */
 export function hasUsage(summary: UsageSummary): boolean {
-  return summary.daily.some((day) => day.values.some((v) => v.requests > 0 || v.tokens > 0));
+  return summary.daily.some(({ total }) => total.requests > 0 || total.tokens > 0);
 }
 
 /** The stacked daily trend: one series per application, in the core's order. */
@@ -31,13 +31,13 @@ export function trendInput(summary: UsageSummary, measure: Measure, theme: Chart
       pick(d.values[i] ?? { tokens: 0, costNanoUsd: 0, requests: 0 }),
     ),
   }));
-  return { dates, series };
+  return { dates, series, totals: summary.daily.map((d) => pick(d.total)) };
 }
 
 /** Daily totals of the measure, for the hero sparkline. */
 export function dailyTotals(summary: UsageSummary, measure: Measure): number[] {
   const pick = MEASURE[measure].pick;
-  return summary.daily.map((d) => d.values.reduce((sum, v) => sum + (pick(v) ?? 0), 0));
+  return summary.daily.map((d) => pick(d.total) ?? 0);
 }
 
 /** Model mix with provider identity colours (models tinted within their provider). */

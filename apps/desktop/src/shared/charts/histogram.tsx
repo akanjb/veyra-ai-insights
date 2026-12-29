@@ -15,6 +15,8 @@ export interface HistogramBin {
   lower: number;
   upper: number | null;
   count: number;
+  /** Its share (0–1) of everything counted. */
+  share: number;
 }
 
 /** How a bin bound is written; sizes by default, e.g. "1.2K". */
@@ -38,7 +40,6 @@ function histogramOption(
   bound: BoundFormat,
   unit: string,
 ): ChartOption {
-  const total = bins.reduce((sum, b) => sum + b.count, 0);
   const color = theme.data[0] ?? theme.accent;
   return {
     ...baseOption(theme),
@@ -56,7 +57,7 @@ function histogramOption(
         if (bin === undefined) return "";
         return tooltipContent(`${binLabel(bin, bound)} ${unit}`.trim(), [
           { label: counted, value: fmt.integer(bin.count), color },
-          { label: "Share", value: fmt.percent(total === 0 ? 0 : bin.count / total) },
+          { label: "Share", value: fmt.percent(bin.share) },
         ]);
       },
     },

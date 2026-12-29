@@ -224,6 +224,7 @@ fn usage(row: Row) -> Option<RawUsage> {
         interface: Interface::Cli,
         service_tier: ServiceTier::Standard,
         inference_geo_us: false,
+        web_searches: None,
         granularity: Granularity::Request,
         session_key: Some(format!("opencode:{session}")),
         parent_session_key: row.parent.as_ref().map(|p| format!("opencode:{p}")),

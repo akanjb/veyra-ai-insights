@@ -1,7 +1,7 @@
 # 0030. Page rollups and token-only reads
 
 - **Status:** Accepted
-- **Date:** 2026-11-12
+- **Date:** 2026-11-12, amended 2026-12-29 (counts per connector, whole sessions, mixed buckets)
 
 ## Context
 
@@ -50,3 +50,20 @@ Migration 0007 adds four levels. They are rebuilt with the existing ones for eve
 ## Revisit when
 
 A page misses its budget in the `Performance` workflow, or provider and model filters on session pages become common enough to need their own level.
+
+## Amendment, 2026-12-29
+
+At one million synthetic events two pages were still over NFR-06's 150 ms: Sources & Health summed the whole history to count requests per application, and a session's page went through every stored event to find its subagents.
+
+- `connector_events` counts the stored events per connector. Triggers on `usage_events` keep it exact through every insert, update and deletion. The Sources page shows the count of each source's own connector, no longer that of all readers of the same application, and the Storage page takes its list of applications from it.
+- A whole session is summed from `rollup_15m_sessions`, and an index on the parent finds its subagents. Their active time comes from their spans, read together.
+- Buckets in which a session changed project, application or interface are rebuilt from their events with one query for up to 500 of them, not one query each.
+- The table sizes on the Storage page are measured again only when the number of pages of the database has changed.
+
+| p95, same computer and data | Before | After |
+|---|---|---|
+| Sources & Health | 714 ms | 0.7 ms |
+| Session detail | 1,076 ms | 1.9 ms |
+| Storage | 1,663 ms | 157 ms |
+
+The computer ran at reduced speed on battery for both columns; at full speed the first two took 156 ms and 268 ms before.

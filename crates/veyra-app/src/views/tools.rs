@@ -79,11 +79,12 @@ const fn kind(category: ToolCategory) -> ToolKind {
     }
 }
 
-const fn counts(counts: &ToolCounts) -> ToolCallCounts {
+fn counts(counts: &ToolCounts) -> ToolCallCounts {
     ToolCallCounts {
         calls: counts.calls,
         failed: counts.failed,
         with_outcome: counts.with_outcome,
+        failure_rate: counts.failure_rate(),
     }
 }
 
@@ -137,7 +138,7 @@ fn kpis(now: &PeriodTools, before: Option<&PeriodTools>) -> ToolsKpis {
     }
 }
 
-fn tool_row(tool: &ToolUse) -> ToolRow {
+fn tool_row(tool: &ToolUse, all_calls: u64) -> ToolRow {
     let label = mcp_parts(&tool.tool).map_or(tool.tool.as_str(), |(_, name)| name);
     ToolRow {
         name: tool.tool.clone(),
@@ -145,16 +146,21 @@ fn tool_row(tool: &ToolUse) -> ToolRow {
         mcp_server: tool.mcp_server.clone(),
         kind: kind(tool.category),
         counts: counts(&tool.counts),
+        share: share(tool.counts.calls, all_calls).unwrap_or(0.0),
     }
 }
 
 /// The most called tools, and those with the most failed calls (ties by name).
 fn rankings(uses: &[ToolUse]) -> (Vec<ToolRow>, Vec<ToolRow>) {
+    let all_calls = engine::total(uses).calls;
     let mut by_calls: Vec<&ToolUse> = uses.iter().collect();
     by_calls.sort_by_key(|u| Reverse(u.counts.calls));
     let mut by_failures: Vec<&ToolUse> = uses.iter().filter(|u| u.counts.failed > 0).collect();
     by_failures.sort_by_key(|u| Reverse(u.counts.failed));
-    let rows = |tools: Vec<&ToolUse>, shown| tools.into_iter().take(shown).map(tool_row).collect();
+    let rows = |tools: Vec<&ToolUse>, shown| {
+        let shown = tools.into_iter().take(shown);
+        shown.map(|tool| tool_row(tool, all_calls)).collect()
+    };
     (
         rows(by_calls, TOOLS_SHOWN),
         rows(by_failures, FAILING_SHOWN),
@@ -181,9 +187,11 @@ fn daily(
         .iter()
         .zip(engine::calls_by_period(&rows, &starts))
         .map(|(start, calls)| {
+            let calls: Vec<u64> = slots.iter().map(|slot| calls[*slot]).collect();
             Ok(ToolsDay {
                 date: local_date(*start, &scope.time_zone)?,
-                calls: slots.iter().map(|slot| calls[*slot]).collect(),
+                total: calls.iter().sum(),
+                calls,
             })
         })
         .collect()

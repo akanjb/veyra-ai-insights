@@ -274,7 +274,7 @@ pub trait SourceConnector: Send + Sync {
 | `tool_calls` | event_id, session_id, occurred_at, category, tool_name, mcp_server, outcome (success/error/unknown) |
 | `price_catalog_versions` | version, bundled/override/remote, loaded_at, checksum |
 | `price_rules` | id, catalog_version, provider_id, model_pattern, effective_from, effective_to, tier conditions, rates (µUSD/1M) per component, modifiers, currency, source_url, verified_at |
-| **`event_costs`** | event_id, catalog_version, rule_id, input_nusd, cache_read_nusd, cache_write_nusd, output_nusd, total_nusd, status (`priced`, `unpriced_model`, `partial`, `stale_rate`), kind = `api_equivalent` |
+| **`event_costs`** | event_id, catalog_version, rule_id, input_nusd, cache_read_nusd, cache_write_nusd, output_nusd, web_search_nusd, total_nusd, status (`priced`, `unpriced_model`, `partial`, `stale_rate`), kind = `api_equivalent` |
 | `billing_entries` | id, kind (`subscription` / `actual_charge`), provider_id, plan, amount_nusd, currency, period_start, period_end, recurrence, source (`manual` / connector), note |
 | `budgets` | id, scope (global/provider/project), period, limit_nusd, thresholds |
 | `quota_observations` | provider_id, account_label, window_kind, window_minutes, used_pct, used, limit, resets_at, observed_at, provenance, confidence |

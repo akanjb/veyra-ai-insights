@@ -1,7 +1,7 @@
 # 0020. IPC and webview security baseline
 
 - **Status:** Accepted, amended by [0024](0024-dashboard-frontend.md) (the window may listen to application events)
-- **Date:** 2026-11-08
+- **Date:** 2026-11-08, amended 2026-12-29 (native confirmation)
 
 ## Context
 
@@ -11,6 +11,9 @@ The webview renders strings derived from local files (project names, model ids),
 
 - **Command allow-list.** `tauri_build::AppManifest::commands(COMMAND_NAMES)` turns every app command into a permission (`allow-<name>`). `capabilities/main.json` grants them to the `main` window only. No core plugin permissions are granted.
 - **No dangerous plugins.** The `shell` and `sql` plugins are not used. `withGlobalTauri` is off, and the prototype is frozen (`freezePrototype`). A library that assigns an inherited name such as `constructor` on a plain object throws there, which leaves the window blank, so the UI tests of the production build freeze it too. ECharts did so while loading; `patches/` holds a one-line fix.
+- **Native confirmation.** Deleting stored usage, restoring a backup and starting with an empty database ask once more in a dialog of the operating system, shown by the Rust side. Nothing that runs in the webview can answer it, so a compromised page cannot remove or replace data by calling the command itself. The dialog states the number of events or the backup in Rust's own words, not the page's.
+  - Reports and imports already need a choice in a native file dialog.
+  - Switching a source, the receiver or the proxy, and merging a project, delete nothing and can be undone on the page, so they ask nothing. A dialog on every switch would teach people to click it away.
 - **Production CSP:**
   - `default-src 'self'` and `script-src 'self'`; Tauri adds only a hash for its own IPC bootstrap script;
   - `style-src 'self'`;

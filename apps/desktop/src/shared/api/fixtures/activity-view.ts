@@ -2,7 +2,7 @@
  * The Activity response built from the synthetic dataset, shaped like the core's. Only
  * for development and UI tests: product numbers always come from the Rust engine.
  */
-import type { Activity, LengthBin, LongSession, Scope } from "@veyra/contracts";
+import type { Activity, HourCell, LengthBin, LongSession, Scope } from "@veyra/contracts";
 
 import {
   IDLE_MS,
@@ -38,12 +38,30 @@ function spans(selected: readonly Flat[]): SessionSpan[] {
 
 function lengthBins(sessions: readonly SessionSpan[]): LengthBin[] {
   const bin = (ms: number) => BOUNDS_MS.filter((b) => b <= ms).length - 1;
-  return BOUNDS_MS.map((lower, i) => ({
-    lowerMs: lower,
-    upperMs: BOUNDS_MS[i + 1] ?? null,
-    byActive: sessions.filter((s) => bin(s.activeMs) === i).length,
-    byWall: sessions.filter((s) => bin(s.last - s.first) === i).length,
-  }));
+  const share = (part: number) => (sessions.length === 0 ? 0 : part / sessions.length);
+  return BOUNDS_MS.map((lower, i) => {
+    const byActive = sessions.filter((s) => bin(s.activeMs) === i).length;
+    const byWall = sessions.filter((s) => bin(s.last - s.first) === i).length;
+    return {
+      lowerMs: lower,
+      upperMs: BOUNDS_MS[i + 1] ?? null,
+      byActive,
+      activeShare: share(byActive),
+      byWall,
+      wallShare: share(byWall),
+    };
+  });
+}
+
+/** The places 0 to `places` − 1 with the most tokens, largest first, without empty ones. */
+function peaks(cells: readonly HourCell[], places: number, placeOf: (cell: HourCell) => number) {
+  const total = cells.reduce((n, c) => n + c.tokens, 0);
+  return Array.from({ length: places }, (_, place) => {
+    const tokens = cells.filter((c) => placeOf(c) === place).reduce((n, c) => n + c.tokens, 0);
+    return { place, tokens, share: total === 0 ? 0 : tokens / total };
+  })
+    .filter((peak) => peak.tokens > 0)
+    .sort((a, b) => b.tokens - a.tokens);
 }
 
 function longest(sessions: readonly SessionSpan[]): LongSession[] {
@@ -64,10 +82,6 @@ function longest(sessions: readonly SessionSpan[]): LongSession[] {
       };
     });
 }
-
-/** Wall time as the sum of session spans (the fixture does not merge overlaps). */
-const wallOf = (sessions: readonly SessionSpan[]) =>
-  sessions.reduce((n, s) => n + (s.last - s.first), 0);
 
 /** Each event's local day, computed once (formatting a date is the expensive part). */
 function dayIndex(selected: readonly Flat[], timeZone: string) {
@@ -102,11 +116,7 @@ function kpis(
   const activeDays = (period: readonly Flat[]) => new Set(period.map(dayOf)).size;
   return {
     activeMs: tile(now.activeMs, then?.activeMs ?? null, "Fixture: capped gaps."),
-    wallMs: tile(
-      wallOf(spans(selected)),
-      before === null ? null : wallOf(spans(before)),
-      "Fixture: first to last request.",
-    ),
+    wallMs: tile(now.wallMs, then?.wallMs ?? null, "Fixture: first to last request."),
     sessions: tile(now.sessions, then?.sessions ?? null, "Fixture: distinct sessions."),
     activeDays: tile(
       activeDays(selected),
@@ -122,14 +132,20 @@ export function activity(flat: readonly Flat[], scope: Scope): Activity {
   const before = scope.comparison === "previous" ? select(flat, scope, prev.start, prev.end) : null;
   const { dayOf, byDay } = dayIndex(selected, scope.timeZone);
   const sessions = spans(selected);
+  const cells = hours(selected, scope.timeZone);
   return {
     kpis: kpis(selected, before, dayOf),
     calendar: calendar(flat, scope),
-    hours: hours(selected, scope.timeZone),
+    hours: cells,
+    peakHours: peaks(cells, 24, (c) => c.hour)
+      .slice(0, 5)
+      .map(({ place, ...peak }) => ({ hour: place, ...peak })),
+    busiestWeekdays: peaks(cells, 7, (c) => c.weekday).map(({ place, ...peak }) => ({
+      weekday: place,
+      ...peak,
+    })),
     daily: daysOf(scope.start, scope.end).map((date) => {
-      const onDay = byDay.get(date) ?? [];
-      const day = activityOf(onDay);
-      return { date, sessions: day.sessions, activeMs: day.activeMs, wallMs: wallOf(spans(onDay)) };
+      return { date, ...activityOf(byDay.get(date) ?? []) };
     }),
     sessionLengths: lengthBins(sessions),
     longest: longest(sessions),

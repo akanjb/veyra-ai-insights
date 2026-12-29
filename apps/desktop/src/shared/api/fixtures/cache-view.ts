@@ -4,16 +4,18 @@
  */
 import type { Cache, CacheSession, RatioRow, Scope, TtlRow } from "@veyra/contracts";
 
-import { kpi, localDay, previousRange, select, bySession, type Flat } from "./aggregate";
 import {
-  cacheOverhead,
-  cacheSaving,
-  cacheTotals,
-  netCacheBenefit,
-  type CacheTotals,
-} from "./cache-figures";
+  bySession,
+  groupBy,
+  kpi,
+  largestFirst,
+  previousRange,
+  select,
+  type Flat,
+} from "./aggregate";
+import { cacheTotals, netCacheBenefit, type CacheTotals } from "./cache-figures";
 import { fixtureLabel } from "./dataset";
-import { daysOf, groupBy } from "./views";
+import { KEYS, byLocalDay, daysOf } from "./views";
 
 const ratio = (part: number, whole: number) => (whole === 0 ? null : part / whole);
 
@@ -26,50 +28,45 @@ function kpis(now: CacheTotals, then: CacheTotals | null, reported: boolean): Ca
   });
   return {
     netBenefitNanoUsd: tile(netCacheBenefit, "Fixture: saving minus overhead.", true),
-    grossSavingNanoUsd: tile(cacheSaving, "Fixture: input-rate cost avoided by reads.", true),
-    writeOverheadNanoUsd: tile(cacheOverhead, "Fixture: extra cost of writes.", true),
+    grossSavingNanoUsd: tile((t) => t.saving, "Fixture: input-rate cost avoided by reads.", true),
+    writeOverheadNanoUsd: tile((t) => t.overhead, "Fixture: extra cost of writes.", true),
     hitRatio: tile((t) => ratio(t.read, t.input), "Fixture: reads over input.", false),
     reuseRatio: tile((t) => ratio(t.read, t.write), "Fixture: reads per written token.", false),
   };
 }
 
-function ratioRows(
+/** The groups of a dimension by a kind of token, largest first. */
+function groupsBy(
   selected: readonly Flat[],
-  keyOf: (f: Flat) => { key: string; label: string; provider: string | null },
-): RatioRow[] {
-  const groups = groupBy(
-    selected,
-    (f) => keyOf(f).key,
-    (f) => keyOf(f),
+  dimension: "model" | "project",
+  amount: (t: CacheTotals) => number,
+) {
+  const groups = [...groupBy(selected, KEYS[dimension]).values()];
+  return largestFirst(
+    groups.map(({ events, ...named }) => ({ ...named, t: cacheTotals(events) })),
+    (g) => amount(g.t),
   );
-  return [...groups.entries()]
-    .map(([key, g]) => ({ key, g, t: cacheTotals(g.events) }))
-    .sort((a, b) => b.t.input - a.t.input)
-    .map(({ key, g, t }) => ({
-      key,
-      label: g.label,
-      provider: g.provider,
-      hitRatio: ratio(t.read, t.input),
-      inputTokens: t.input,
-      cacheRead: t.read,
-      isOther: false,
-    }));
+}
+
+function ratioRows(selected: readonly Flat[], dimension: "model" | "project"): RatioRow[] {
+  return groupsBy(selected, dimension, (t) => t.input).map(({ key, label, provider, t }) => ({
+    key,
+    label,
+    provider,
+    hitRatio: ratio(t.read, t.input),
+    inputTokens: t.input,
+    cacheRead: t.read,
+    isOther: false,
+  }));
 }
 
 function ttlRows(selected: readonly Flat[]): TtlRow[] {
-  const groups = groupBy(
-    selected,
-    (f) => f.event.model,
-    (f) => ({ label: fixtureLabel(f.event.model).label, provider: f.event.provider }),
-  );
-  return [...groups.entries()]
-    .map(([key, g]) => ({ key, g, t: cacheTotals(g.events) }))
+  return groupsBy(selected, "model", (t) => t.write)
     .filter(({ t }) => t.write > 0)
-    .sort((a, b) => b.t.write - a.t.write)
-    .map(({ key, g, t }) => ({
+    .map(({ key, label, provider, t }) => ({
       key,
-      label: g.label,
-      provider: g.provider,
+      label,
+      provider,
       short: t.write,
       long: 0,
       unspecified: 0,
@@ -104,11 +101,7 @@ export function cache(flat: readonly Flat[], scope: Scope): Cache {
   const selected = select(flat, scope, scope.start, scope.end);
   const prev = previousRange(scope.start, scope.end);
   const before = scope.comparison === "previous" ? select(flat, scope, prev.start, prev.end) : null;
-  const byDay = groupBy(
-    selected,
-    (f) => localDay(f.event.at, scope.timeZone),
-    () => ({ label: "", provider: null }),
-  );
+  const byDay = byLocalDay(selected, scope.timeZone);
   const reported = selected.length > 0;
   return {
     kpis: kpis(
@@ -123,16 +116,8 @@ export function cache(flat: readonly Flat[], scope: Scope): Cache {
       const t = cacheTotals(byDay.get(date)?.events ?? []);
       return { date, reads: t.read, writes: t.write };
     }),
-    byModel: ratioRows(selected, (f) => ({
-      key: f.event.model,
-      label: fixtureLabel(f.event.model).label,
-      provider: f.event.provider,
-    })),
-    byProject: ratioRows(selected, (f) => ({
-      key: String(f.session.project.id),
-      label: f.session.project.label,
-      provider: null,
-    })),
+    byModel: ratioRows(selected, "model"),
+    byProject: ratioRows(selected, "project"),
     writesByModel: ttlRows(selected),
     inefficient: losses(selected),
     inefficientDefinition: "Fixture: sessions whose writes cost more than their reads saved.",

@@ -18,7 +18,7 @@ import { daysInclusive } from "../../filters/dates";
 import type { ApiClient, CommandRequest, CommandResponse } from "../api-client";
 import { ApiCallError } from "../api-errors";
 import type { Flat } from "./aggregate";
-import { generateSessions } from "./dataset";
+import { generateSessions, type FixtureSession } from "./dataset";
 import { activity } from "./activity-view";
 import { FixtureBilling } from "./billing-view";
 import { listenerHandlers } from "./listeners-view";
@@ -67,10 +67,12 @@ export interface FixtureOptions {
   now?: number;
   /** Start as if the database could not be opened. */
   startProblem?: StartProblem | null;
+  /** Usage to answer from, instead of the generated months before `now`. */
+  sessions?: readonly FixtureSession[];
 }
 
 class FixtureState {
-  private readonly all;
+  private readonly all: readonly FixtureSession[];
   private enabled: boolean;
   private consentedAt: number | null;
   private readonly listeners = new Map<string, Set<(payload: never) => void>>();
@@ -78,7 +80,7 @@ class FixtureState {
   private readonly deleted = new WeakSet<object>();
 
   constructor(private readonly options: Required<FixtureOptions>) {
-    this.all = generateSessions(options.now);
+    this.all = options.sessions;
     this.enabled = !options.fresh;
     this.consentedAt = options.fresh ? null : options.now - 90 * 86_400_000;
   }
@@ -112,7 +114,7 @@ class FixtureState {
   }
 
   source(): SourceSummary {
-    const events = this.enabled ? this.all.reduce((n, s) => n + s.events.length, 0) : 0;
+    const events = this.flat().length;
     return {
       id: 1,
       connectorId: "claude-code",
@@ -129,6 +131,7 @@ class FixtureState {
       lastIngestedAt: this.enabled ? this.options.now - 12_000 : null,
       events,
       recentIssues: this.enabled ? [{ kind: "malformed-json", occurrences: 2 }] : [],
+      recentProblems: this.enabled ? 2 : 0,
       capabilities: CAPABILITIES,
     };
   }
@@ -264,10 +267,12 @@ function checkPeriod(command: CommandName, { start, end }: Scope): void {
 
 /** Creates the fixture client. */
 export function createFixtureApiClient(options: FixtureOptions = {}): ApiClient {
+  const now = options.now ?? Date.now();
   const state = new FixtureState({
     fresh: options.fresh ?? false,
-    now: options.now ?? Date.now(),
+    now,
     startProblem: options.startProblem ?? null,
+    sessions: options.sessions ?? generateSessions(now),
   });
   const handlers: Handlers = {
     get_app_info: () => APP_INFO,

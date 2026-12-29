@@ -3,4 +3,8 @@
 /**
  * One model's tokens per local day.
  */
-export type ModelLane = { key: string | null, label: string, provider: string | null, tokens: number[], };
+export type ModelLane = { key: string | null, label: string, provider: string | null, tokens: number[], 
+/**
+ * Over the whole period.
+ */
+total: number, };
