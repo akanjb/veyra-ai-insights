@@ -212,7 +212,7 @@ impl Api {
             .sources
             .into_iter()
             .find(|s| s.id == record.id)
-            .unwrap_or_else(|| views::sources::summary(data, &record, None, 0)))
+            .unwrap_or_else(|| views::sources::summary(data, &record, None)))
     }
 
     /// The local OpenTelemetry receiver: whether it is on, and what it has received.

@@ -162,6 +162,8 @@ pub trait SourceRepository: Send + Sync {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SourceHealth {
     pub source_id: i64,
+    /// Requests stored by the source's connector, all time.
+    pub events: u64,
     /// Files being read.
     pub files_active: u64,
     /// Files that disappeared; their events are kept.

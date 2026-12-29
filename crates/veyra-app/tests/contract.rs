@@ -138,7 +138,7 @@ fn sessions_and_their_timelines_match_the_overview() {
     let detail = api.get_session(SessionRequest { id: main.id }).unwrap();
     assert_eq!(detail.session.measures, main.measures);
     assert_eq!(detail.events.len(), 3);
-    assert_eq!(detail.subagents.len(), 1);
+    assert_eq!(detail.subagents, std::slice::from_ref(sub));
     let tools: Vec<&str> = detail
         .events
         .iter()

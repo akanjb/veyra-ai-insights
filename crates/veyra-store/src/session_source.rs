@@ -64,8 +64,8 @@ pub(crate) fn event_source() -> SessionSource {
     }
 }
 
-/// `rollup_15m_sessions`.
-fn rollup_source() -> SessionSource {
+/// `rollup_15m_sessions`. Whole sessions can always be read from it.
+pub(crate) fn rollup_source() -> SessionSource {
     SessionSource {
         from: "rollup_15m_sessions e",
         first_at: "MIN(e.first_at)",

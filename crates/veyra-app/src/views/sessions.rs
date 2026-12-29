@@ -4,6 +4,8 @@ use std::collections::HashMap;
 
 use veyra_analytics::activity::{DEFAULT_IDLE_THRESHOLD_MS, session_active_ms, session_lengths};
 use veyra_analytics::composition::AccuracyComposition;
+use veyra_analytics::dimension::Filters;
+use veyra_analytics::port::RangeQuery;
 use veyra_analytics::sessions::{self as reads, SessionQuery, SessionSummary};
 use veyra_domain::time::UtcMillis;
 
@@ -56,6 +58,34 @@ const fn sort(sort: SessionSort) -> reads::SessionSort {
     }
 }
 
+/// The active time in `range` of the listed sessions only, by session id.
+fn active_times(
+    data: &DataServices,
+    range: &RangeQuery,
+    listed: &[SessionSummary],
+) -> Result<HashMap<i64, i64>, ApiError> {
+    let ids: Vec<i64> = listed.iter().map(|s| s.id).collect();
+    let spans = data
+        .analytics
+        .session_spans(range, &ids)
+        .map_err(|e| internal(&e))?;
+    Ok(session_lengths(&spans, DEFAULT_IDLE_THRESHOLD_MS)
+        .into_iter()
+        .map(|length| (length.session, length.active_ms))
+        .collect())
+}
+
+/// The whole buckets in which any of the sessions was active.
+fn whole_range(sessions: &[SessionSummary]) -> RangeQuery {
+    let first = sessions.iter().map(|s| s.first_at.bucket_start().0).min();
+    let last = sessions.iter().map(|s| s.last_at.bucket_start().0).max();
+    RangeQuery {
+        from: UtcMillis(first.unwrap_or(0)),
+        until: UtcMillis(last.map_or(0, |at| at + UtcMillis::BUCKET_MILLIS)),
+        filters: Filters::new(),
+    }
+}
+
 /// One page of sessions active in the scope; numbers cover the scope's period.
 pub(crate) fn list(
     data: &DataServices,
@@ -95,16 +125,7 @@ pub(crate) fn list(
         result = read(page)?;
     }
 
-    // Active time of the listed sessions only, from their spans in the period.
-    let listed: Vec<i64> = result.sessions.iter().map(|s| s.id).collect();
-    let spans = data
-        .analytics
-        .session_spans(&scope.range(scope.period), &listed)
-        .map_err(|e| internal(&e))?;
-    let active: HashMap<i64, i64> = session_lengths(&spans, DEFAULT_IDLE_THRESHOLD_MS)
-        .into_iter()
-        .map(|length| (length.session, length.active_ms))
-        .collect();
+    let active = active_times(data, &scope.range(scope.period), &result.sessions)?;
     let projects = ProjectNames::read(data)?;
     let rows = result
         .sessions
@@ -165,15 +186,12 @@ pub(crate) fn detail(data: &DataServices, id: i64) -> Result<SessionDetail, ApiE
             message: format!("session {id} does not exist"),
         })?;
     let projects = ProjectNames::read(data)?;
-    let mut subagents = Vec::with_capacity(found.subagents.len());
-    for child in &found.subagents {
-        let active = data
-            .analytics
-            .session(child.id)
-            .map_err(|e| internal(&e))?
-            .map_or(0, |d| active_of(&d.events));
-        subagents.push(row(data, &projects, child, active));
-    }
+    let active = active_times(data, &whole_range(&found.subagents), &found.subagents)?;
+    let subagents = found
+        .subagents
+        .iter()
+        .map(|s| row(data, &projects, s, active.get(&s.id).copied().unwrap_or(0)))
+        .collect();
     Ok(SessionDetail {
         session: row(data, &projects, &found.summary, active_of(&found.events)),
         events: found

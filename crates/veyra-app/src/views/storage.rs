@@ -1,9 +1,9 @@
 //! The Storage page: the database's size, what it holds and its backups (ADR-033).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 use jiff::tz::TimeZone;
-use veyra_analytics::dimension::{Dimension, Filters};
+use veyra_analytics::dimension::Filters;
 use veyra_analytics::engine::QueryResult;
 use veyra_analytics::query::{Period, QuerySpec, TimeGrain};
 use veyra_domain::source::ConnectorDescriptor;
@@ -28,7 +28,7 @@ pub(crate) fn backup_info(backup: Backup) -> BackupInfo {
     }
 }
 
-/// Everything stored, per application and local month, from the first event's month to the
+/// Everything stored, per local month, from the first event's month to the
 /// last's. `None` when nothing is stored.
 fn stored_usage(
     data: &DataServices,
@@ -54,7 +54,7 @@ fn stored_usage(
             period,
             comparison: None,
             filters: Filters::new(),
-            group_by: vec![Dimension::App],
+            group_by: vec![],
             grain: TimeGrain::Month,
             time_zone: time_zone.clone(),
         },
@@ -88,16 +88,11 @@ fn descriptors(data: &DataServices) -> Vec<ConnectorDescriptor> {
 }
 
 /// The applications with stored usage, each named by its connector, by name.
-fn applications(data: &DataServices, usage: &QueryResult) -> Vec<Labelled> {
-    let stored: HashSet<&str> = usage
-        .groups
-        .iter()
-        .filter_map(|group| group.key.first()?.as_deref())
-        .collect();
+fn applications(data: &DataServices, stored: &[String]) -> Vec<Labelled> {
     // Two readers of one application, such as its log and its receiver, share a connector.
     let by_name: BTreeMap<_, _> = descriptors(data)
         .into_iter()
-        .filter(|d| stored.contains(d.app.as_str()))
+        .filter(|d| stored.iter().any(|id| id == d.id.as_str()))
         .map(|d| ((d.display_name, d.id.as_str().to_owned()), d))
         .collect();
     by_name
@@ -122,9 +117,7 @@ pub(crate) fn overview(
         months: usage
             .as_ref()
             .map_or_else(|| Ok(Vec::new()), |usage| months(usage, time_zone))?,
-        applications: usage
-            .as_ref()
-            .map_or_else(Vec::new, |usage| applications(data, usage)),
+        applications: applications(data, &footprint.connectors),
         tables: footprint
             .tables
             .iter()

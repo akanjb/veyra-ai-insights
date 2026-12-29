@@ -120,7 +120,7 @@ impl Store {
         )?)
     }
 
-    /// Ingestion health of every source: file counts, last read, and the issues found by
+    /// Ingestion health of every source: stored requests, file counts, last read, and the issues found by
     /// runs started at or after `since`.
     ///
     /// # Errors
@@ -131,7 +131,9 @@ impl Store {
                 .prepare_cached(
                     "SELECT s.id, \
                      COALESCE(SUM(f.state = 'active'), 0), COALESCE(SUM(f.state = 'missing'), 0), \
-                     MAX(f.last_ingested_at) \
+                     MAX(f.last_ingested_at), \
+                     COALESCE((SELECT c.events FROM connector_events c \
+                               WHERE c.connector_id = s.connector_id), 0) \
                      FROM sources s LEFT JOIN source_files f ON f.source_id = s.id \
                      GROUP BY s.id ORDER BY s.id",
                 )?
@@ -141,12 +143,14 @@ impl Store {
                         row.get::<_, i64>(1)?,
                         row.get::<_, i64>(2)?,
                         row.get::<_, Option<i64>>(3)?,
+                        row.get::<_, i64>(4)?,
                     ))
                 })?
                 .map(|row| {
-                    let (source_id, active, missing, last) = row?;
+                    let (source_id, active, missing, last, events) = row?;
                     Ok(SourceHealth {
                         source_id,
+                        events: count_from(Some(events), "request count")?.unwrap_or(0),
                         files_active: count_from(Some(active), "file count")?.unwrap_or(0),
                         files_missing: count_from(Some(missing), "file count")?.unwrap_or(0),
                         last_ingested_at: last.map(UtcMillis),
