@@ -415,9 +415,42 @@ fn google_batch_keeps_cache_reads_at_standard_where_published() {
     assert_eq!(argon.breakdown.cache_read, usd(0.0025));
 }
 
+/// The models of Antigravity's selector (antigravity.google/docs/models, read 2026-12-30)
+/// as its connector names them.
+#[test]
+fn names_and_prices_every_model_antigravity_offers() {
+    let registry = registry();
+    for (reported, name, input) in [
+        ("gemini-neon", "Gemini Neon", 3.0),
+        ("gemini-carbon", "Gemini Carbon", 4.0),
+        ("gemini-helium", "Gemini Helium", 1.5),
+        ("gemini-hydrogen", "Gemini Hydrogen", 1.5),
+        ("gemini-argon", "Gemini 4 Argon", 4.0),
+        ("gemini-3.8-flash", "Gemini 3.8 Flash", 0.75),
+        ("gemini-3.7-flash", "Gemini 3.7 Flash", 0.75),
+        ("gemini-3.6-flash", "Gemini 3.6 Flash", 0.75),
+        ("gemini-3.5-flash", "Gemini 3.5 Flash", 1.5),
+        ("gemini-3.1-pro", "Gemini 3.1 Pro Preview", 2.0),
+        ("claude-sonnet-5.5", "Claude Sonnet 5.5", 2.0),
+        ("claude-opus-5.5", "Claude Opus 5.5", 4.0),
+    ] {
+        let model = registry.resolve_model(reported).unwrap();
+        assert_eq!(model.name, name);
+        let cost = price(
+            model.id.as_str(),
+            "2026-12-30",
+            input_only(100_000),
+            ServiceTier::Standard,
+        );
+        assert_eq!(cost.breakdown.input, usd(input / 10.0), "{reported}");
+    }
+}
+
 #[test]
 fn models_without_published_prices_are_unpriced() {
     for model in [
+        "gemini-3-pro-image",
+        "gemini-pro-orchestrator",
         "claude-mythos-preview",
         "claude-3-7-sonnet",
         "claude-3-haiku",

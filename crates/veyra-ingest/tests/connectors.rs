@@ -19,7 +19,9 @@ use veyra_domain::time::UtcMillis;
 use veyra_ingest::{DEFAULT_CHUNK_BYTES, IngestContext, ScanReport, discover, scan_all};
 use veyra_registry::Registry;
 use veyra_store::Store;
-use veyra_testkit::{TempDir, codex_home, copilot_home, gemini_tmp, opencode_database};
+use veyra_testkit::{
+    TempDir, antigravity_conversations, codex_home, copilot_home, gemini_tmp, opencode_database,
+};
 
 /// A temporary home holding one connector's fixtures, plus a database.
 struct Fixture {
@@ -351,6 +353,92 @@ mod opencode {
 
         fixture.scan();
         assert_eq!(fixture.totals().events, 8, "the new message was read");
+    }
+}
+
+mod antigravity {
+    use std::collections::BTreeSet;
+
+    use veyra_analytics::dimension::Dimension;
+
+    use super::{Fixture, antigravity_conversations};
+
+    fn fixture() -> Fixture {
+        Fixture::prepared(|dir| {
+            let home = dir.path().join("home");
+            antigravity_conversations(&home.join(".gemini"));
+            home
+        })
+    }
+
+    /// Two requests in the terminal, two in the app, and the one a copy of that conversation
+    /// added; the copied requests count once and the failed one not at all.
+    fn assert_totals(fixture: &Fixture) {
+        let totals = fixture.totals();
+        assert_eq!(totals.events, 5);
+        assert_eq!(
+            totals.tokens.input_uncached,
+            Some(1_000 + 200 + 400 + 50 + 70)
+        );
+        assert_eq!(totals.tokens.cache_read, Some(5_000 + 300 + 350));
+        assert_eq!(totals.tokens.output_total, Some(300 + 80 + 40 + 20 + 25));
+        assert_eq!(totals.tokens.reasoning, Some(200 + 30 + 5));
+    }
+
+    /// Every file below the fixture's home.
+    fn files(fixture: &Fixture) -> BTreeSet<String> {
+        ["antigravity", "antigravity-cli"]
+            .iter()
+            .flat_map(|app| {
+                let folder = fixture.home.join(".gemini").join(app).join("conversations");
+                std::fs::read_dir(folder).unwrap()
+            })
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn ingests_each_request_once_and_leaves_the_folders_as_they_were() {
+        let fixture = fixture();
+        let before = files(&fixture);
+        let report = fixture.scan();
+        assert_eq!((report.files_read, report.issues), (3, 0), "{report:?}");
+        assert_totals(&fixture);
+        assert_eq!(fixture.projects(), ["/home/dev/api", "/home/dev/my shop"]);
+
+        let again = fixture.scan();
+        assert_eq!((again.files_read, again.inserted), (0, 0), "unchanged");
+        assert_totals(&fixture);
+        assert_eq!(files(&fixture), before);
+        fixture.assert_no_content_stored();
+    }
+
+    #[test]
+    fn names_the_vendor_model_and_app() {
+        let fixture = fixture();
+        fixture.scan();
+        let mut groups: Vec<(Vec<Option<String>>, u64)> = fixture
+            .grouped(vec![
+                Dimension::Provider,
+                Dimension::Model,
+                Dimension::Interface,
+            ])
+            .into_iter()
+            .map(|(key, sums)| (key, sums.events))
+            .collect();
+        groups.sort();
+        let row = |provider: &str, model: Option<&str>, interface: &str, events| {
+            let key = [Some(provider), model, Some(interface)];
+            (key.map(|part| part.map(str::to_owned)).to_vec(), events)
+        };
+        assert_eq!(
+            groups,
+            [
+                row("anthropic", Some("claude-sonnet-4-6"), "cli", 1),
+                row("google", None, "desktop", 3),
+                row("google", Some("gemini-3.1-pro-preview"), "cli", 1),
+            ]
+        );
     }
 }
 

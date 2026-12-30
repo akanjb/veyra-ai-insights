@@ -334,7 +334,7 @@ The watcher is treated as a *hint*. Correctness comes from reconciliation, which
 
 - **Read-only, non-blocking access.** On Windows, files are opened read-only with `FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`, so Veyra never blocks the owning tool from writing, rotating or deleting.
 - **Streaming with limits.** Files are read with bounded buffers. Lines over 8 MB are skipped and recorded. Decompressed sizes are capped for `.zst`, to defend against decompression bombs.
-- **Live SQLite sources** (OpenCode, later Cursor). Open a `?mode=ro` connection and copy a snapshot with the **online backup API** into a temporary file. Read the snapshot, then delete it. `immutable=1` is never used on a live database, because it can return inconsistent reads during WAL writes.
+- **Live SQLite sources** (OpenCode, Antigravity, later Cursor). Open a `?mode=ro` connection and copy a snapshot with the **online backup API** into a temporary file. Read the snapshot, then delete it. `immutable=1` is never used on a live database, because it can return inconsistent reads during WAL writes. A database that no application has open is the exception, and is read again if it changed meanwhile (ADR-015).
 - **Cumulative counters** (Codex `total_token_usage`). The connector emits deltas between successive snapshots within a session, with reset detection. The final state is reconciled against the session's last cumulative value.
 
 ### 6.3 Concurrency and resources
@@ -358,6 +358,7 @@ The watcher is treated as a *hint*. Correctness comes from reconciliation, which
 | Codex rollout | `codex:` + session id + cumulative sequence index |
 | Gemini CLI | `gemini_cli:` + session id + message id (latest line wins) |
 | OpenCode | `opencode:` + message id |
+| Antigravity | `antigravity:` + response id (fallback conversation + request number); a copied conversation repeats the ids and collapses naturally |
 | Remote APIs (bucketed) | `remote:<connector>:<account>:<bucket_start>:<model>:<dims>` — these are aggregate events marked with `granularity=bucket`, and they never mix with request-level events from the same traffic unless the user selects that source as primary for the app |
 
 **Cross-source policy.** For each application, one source is *primary* (for example Claude Code JSONL). Secondary sources enrich it (cost reported, quota) but never add tokens unless they share the dedup key.

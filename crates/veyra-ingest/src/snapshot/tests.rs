@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use rusqlite::Connection;
 use veyra_domain::connector::DatabaseQuery;
-use veyra_testkit::{OWNER_BUSY_TIMEOUT, TempDir};
+use veyra_testkit::{OWNER_BUSY_TIMEOUT, Proto, TempDir};
 
 use super::database_rows;
 
@@ -105,4 +105,66 @@ fn deletes_only_snapshots_left_by_an_earlier_process() {
     super::remove_leftovers(scratch.path());
     assert!(!scratch.path().join("veyra-snapshot-1-0").exists());
     assert!(scratch.path().join("something-else").exists());
+}
+
+fn names(dir: &TempDir) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Reading a database in WAL mode the usual way leaves a log and an index beside it.
+#[test]
+fn a_database_that_is_not_in_use_is_read_without_leaving_files_beside_it() {
+    let dir = TempDir::new("snapshot rest %41 #1");
+    let scratch = TempDir::new("snapshot-rest-scratch");
+    let path = live_database(&dir);
+    assert_eq!(names(&dir), ["app.db"], "closed by its application");
+
+    let rows = database_rows(&path, &[MESSAGES], scratch.path()).unwrap();
+
+    assert_eq!(rows, b"{\"id\":\"m1\",\"input\":5}\n");
+    assert_eq!(names(&dir), ["app.db"]);
+}
+
+#[test]
+fn changes_that_wait_in_the_log_of_an_open_database_are_read() {
+    let dir = TempDir::new("snapshot-open");
+    let scratch = TempDir::new("snapshot-open-scratch");
+    let path = live_database(&dir);
+    let owner = Connection::open(&path).unwrap();
+    owner
+        .execute("INSERT INTO message VALUES ('m2', '{}', NULL)", [])
+        .unwrap();
+    assert!(super::at_rest(&path).is_none());
+
+    let rows = database_rows(&path, &[MESSAGES], scratch.path()).unwrap();
+
+    assert!(String::from_utf8(rows).unwrap().contains("\"m2\""));
+}
+
+#[test]
+fn queries_read_single_fields_of_protobuf_columns() {
+    let dir = TempDir::new("snapshot-proto");
+    let scratch = TempDir::new("snapshot-proto-scratch");
+    let path = dir.path().join("app.db");
+    let message = Proto::new()
+        .message(1, &Proto::new().int(2, 7).text(3, "name"))
+        .bytes();
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch("CREATE TABLE call (data BLOB)").unwrap();
+    db.execute("INSERT INTO call VALUES (?1)", [message])
+        .unwrap();
+    drop(db);
+    let query = DatabaseQuery {
+        tables: &["call"],
+        sql: "SELECT data, proto_int(data, '1.2') AS n, proto_text(data, '1.3') AS t FROM call",
+    };
+
+    let rows = database_rows(&path, &[query], scratch.path()).unwrap();
+
+    assert_eq!(rows, b"{\"n\":7,\"t\":\"name\"}\n");
 }

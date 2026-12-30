@@ -37,7 +37,7 @@ export function Welcome({
             Sources &amp; Health.
           </p>
         ) : (
-          sources.map((s) => <SourceCard key={s.id} source={s} />)
+          sources.map((s) => <SourceCard key={s.id} source={s} sources={sources} />)
         )}
       </div>
       <div>

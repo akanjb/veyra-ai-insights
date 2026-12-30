@@ -1099,7 +1099,13 @@ mod tests {
         // Every other tool of this build is reported as not found.
         assert_eq!(
             list.not_found,
-            ["Codex", "Gemini CLI", "OpenCode", "GitHub Copilot CLI"]
+            [
+                "Codex",
+                "Gemini CLI",
+                "OpenCode",
+                "GitHub Copilot CLI",
+                "Antigravity"
+            ]
         );
         let listed = list.sources;
         assert_eq!(listed.len(), 1);

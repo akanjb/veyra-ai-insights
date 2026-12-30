@@ -4,6 +4,7 @@
 //! raw usage records. Connectors never read files, open databases or use the network;
 //! the ingest pipeline does that and hands them complete lines (ADR-023).
 
+pub mod antigravity;
 pub mod capture;
 pub mod claude_code;
 pub mod codex;
@@ -32,5 +33,6 @@ pub fn for_env(env: &DiscoveryEnv) -> Vec<Box<dyn SourceConnector>> {
         Box::new(gemini_cli::GeminiCli::new()),
         Box::new(opencode::OpenCode::new(env)),
         Box::new(copilot_cli::CopilotCli::new()),
+        Box::new(antigravity::Antigravity::new()),
     ]
 }

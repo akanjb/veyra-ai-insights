@@ -6,8 +6,12 @@
 //! deleted straight afterwards because it holds everything the application stores,
 //! including content Veyra never reads.
 
+mod proto;
+
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
 
 use rusqlite::backup::{Backup, StepResult};
 use rusqlite::types::ValueRef;
@@ -22,7 +26,8 @@ use crate::fs::create_private_dir;
 const PREFIX: &str = "veyra-snapshot-";
 
 /// Every row of every applicable query, one JSON object line per row (column name to
-/// value; binary columns are left out).
+/// value; binary columns are left out). Queries read single fields of a protobuf column
+/// with the functions of [`proto`].
 ///
 /// # Errors
 /// Returns [`IngestError::Snapshot`] when the database cannot be opened, copied or
@@ -40,6 +45,7 @@ pub fn database_rows(
         .and_then(|()| SnapshotDir::create(scratch))
         .map_err(IngestError::io(scratch))?;
     let snapshot = copy(path, &dir.path().join("snapshot.db")).map_err(failed)?;
+    proto::register(&snapshot).map_err(failed)?;
     let mut out = Vec::new();
     for query in queries {
         if has_tables(&snapshot, query.tables).map_err(failed)? {
@@ -49,22 +55,79 @@ pub fn database_rows(
     Ok(out)
 }
 
-/// Copies the live database at `from` into a new database at `to`, in one backup step.
+/// Copies the database at `from` into a new database at `to`.
 fn copy(from: &Path, to: &Path) -> rusqlite::Result<Connection> {
-    let source = Connection::open_with_flags(
-        from,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
     let mut snapshot = Connection::open(to)?;
-    let step = Backup::new(&source, &mut snapshot)?.step(-1)?;
-    match step {
-        StepResult::Done => Ok(snapshot),
+    let read_only = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    // SQLite creates a write-ahead log beside a database in WAL mode even to read it, and a
+    // reader cannot delete it again. A database that is not in use is therefore opened as
+    // one that cannot change, which leaves the application's folder as it was.
+    if let (Some(before), Some(uri)) = (at_rest(from), immutable_uri(from)) {
+        let copied = Connection::open_with_flags(uri, read_only | OpenFlags::SQLITE_OPEN_URI)
+            .and_then(|source| back_up(&source, &mut snapshot));
+        // Whatever was read while the application opened the database is read again.
+        if at_rest(from) == Some(before) {
+            return copied.map(|()| snapshot);
+        }
+    }
+    back_up(
+        &Connection::open_with_flags(from, read_only)?,
+        &mut snapshot,
+    )?;
+    Ok(snapshot)
+}
+
+/// Copies `source` in one backup step.
+fn back_up(source: &Connection, snapshot: &mut Connection) -> rusqlite::Result<()> {
+    match Backup::new(source, snapshot)?.step(-1)? {
+        StepResult::Done => Ok(()),
         // The source stayed busy or locked; the next scan retries.
         _ => Err(rusqlite::Error::SqliteFailure(
             rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
             Some("the database was busy".to_owned()),
         )),
     }
+}
+
+/// The size and time of a database that no application has open for writing; `None` when
+/// changes wait in a log or journal beside it.
+fn at_rest(database: &Path) -> Option<(u64, SystemTime)> {
+    let beside = |suffix: &str| {
+        let mut path = database.as_os_str().to_owned();
+        path.push(suffix);
+        // A file that cannot be looked at counts as present.
+        std::fs::symlink_metadata(path).map_or_else(
+            |error| error.kind() != std::io::ErrorKind::NotFound,
+            |_| true,
+        )
+    };
+    if beside("-wal") || beside("-journal") {
+        return None;
+    }
+    let metadata = std::fs::metadata(database).ok()?;
+    Some((metadata.len(), metadata.modified().ok()?))
+}
+
+/// The SQLite address of a database that cannot change; `None` for a path that is not text.
+fn immutable_uri(path: &Path) -> Option<String> {
+    let mut uri = String::from("file:");
+    let path = path.to_str()?;
+    let path = if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.to_owned()
+    };
+    // `C:/data` becomes `///C:/data`, and `//server/share` becomes `////server/share`.
+    uri.push_str(if path.starts_with('/') { "//" } else { "///" });
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || b"/:._-~".contains(&byte) {
+            uri.push(char::from(byte));
+        } else {
+            let _ = write!(uri, "%{byte:02X}");
+        }
+    }
+    uri.push_str("?immutable=1");
+    Some(uri)
 }
 
 /// Whether every table exists (each version of an application has its own set).

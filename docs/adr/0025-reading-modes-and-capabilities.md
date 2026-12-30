@@ -1,6 +1,6 @@
 # 0025. Reading modes, side files and capability matrices for connectors
 
-- **Status:** Accepted, amended on 2026-12-29 (parser state)
+- **Status:** Accepted, amended on 2026-12-29 (parser state) and 2026-12-30 (protobuf fields)
 - **Date:** 2026-11-10
 
 ## Context
@@ -19,7 +19,7 @@ Each tool's format was established from its source code or published schema, bec
 1. **Connectors declare how each file is read** (`Reading`), replacing the per-connector format:
    - `AppendLines`: incremental, as in ADR-023 (Claude Code, Codex). A parser whose records depend on earlier lines returns what it must remember, and gets it back with the lines that follow. This state is stored with the read position in the same transaction. It holds identifiers, tool names, counts and the project folder, never content.
    - `WholeFile(Compression)`: re-read in full when the file's size or modification time changes. Used for compressed files, documents that are rewritten, and logs that append a record again to replace it. Zstd archives are decoded in memory with the pure-Rust `ruzstd` decoder. Files are capped at 256 MiB after decompression, so a corrupt or hostile archive cannot exhaust memory.
-   - `Database(queries)`: the read-only snapshot of ADR-015. The pipeline copies the database in one backup step into a private temporary file, runs the connector's queries and deletes the copy. Each result row is passed to the parser as one JSON line, so connectors remain pure parsers. Queries name the tables they need and are skipped when a table is missing, since each application version has a different set. The database is re-read when its file, or a non-empty write-ahead log, changes.
+   - `Database(queries)`: the read-only snapshot of ADR-015. The pipeline copies the database in one backup step into a private temporary file, runs the connector's queries and deletes the copy. Each result row is passed to the parser as one JSON line, so connectors remain pure parsers. Queries name the tables they need and are skipped when a table is missing, since each application version has a different set. The database is re-read when its file, or a non-empty write-ahead log, changes. Queries take single fields out of JSON columns with `json_extract`, and out of protobuf columns (Antigravity) with `proto_int(column, '1.4.2')` and `proto_text(column, '1.19')`, which Veyra adds to the snapshot's connection. They walk the message inside the snapshot, so the content beside a field never reaches a parser. Text above 4 KiB is not returned.
 
 2. **Side files.** A connector may name small files it needs as context, such as Gemini's `.project_root`. The pipeline reads each through the same root-scoped, deny-listed access, at most 4 KiB.
 
@@ -37,6 +37,7 @@ Each tool's format was established from its source code or published schema, bec
 - **Reading OpenCode's live database directly.** Rejected: ADR-015 requires a snapshot so that Veyra never holds a transaction on another application's database.
 - **Copying the database into memory** instead of a temporary file. Rejected: memory would grow with OpenCode's entire event log and attachments.
 - **Deferring Copilot CLI** until it records requests. Rejected: its session totals are exact as Copilot counts them, and the limits can be stated plainly.
+- **Handing whole protobuf messages to the connector**, or decoding them with a protobuf library. Rejected: the messages hold prompts and replies, there is no published schema to generate code from, and the few fields needed take a hundred lines.
 - **The `zstd` crate** (bindings to the C library). Rejected in favour of `ruzstd`, which needs no C toolchain on any platform.
 
 ## Consequences

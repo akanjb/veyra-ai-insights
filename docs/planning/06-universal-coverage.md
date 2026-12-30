@@ -40,7 +40,8 @@ This document builds on the source-coverage matrix ([00-research.md §0.3](00-re
 | Any | Tools emitting OTel GenAI spans (Copilot in VS Code, agent frameworks) | OTLP receiver | Exact where emitted | Integration (M7) |
 | Any | OpenRouter | Capture proxy; also its activity API | Exact | **Capture proxy shipped** (ADR-039) |
 | Any | Ollama, LM Studio, Groq, DeepSeek, Mistral, Together and any OpenAI-compatible endpoint | Capture proxy (one route entry each) | Exact | Integration |
-| — | Windsurf, Antigravity, Zed, Cursor (exact), live chat-app quotas | No local data and no official per-user channel | — | **Not reliably capturable**: shown as Unsupported with the reason |
+| Google | Antigravity (desktop app, terminal, editor) | Local SQLite | Partial (unofficial format, not yet checked on real conversations) | **Automatic, shipped** |
+| — | Windsurf, Zed, Cursor (exact), live chat-app quotas | No local data and no official per-user channel | — | **Not reliably capturable**: shown as Unsupported with the reason |
 
 ## 3. Architecture
 
