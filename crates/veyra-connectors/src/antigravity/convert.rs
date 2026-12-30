@@ -29,6 +29,20 @@ const MAX_NAME_BYTES: usize = 200;
 /// The name of the router that picks a model, which does not say which model replied.
 const ROUTER: &str = "gemini-default";
 
+/// How long a model thinks, as Antigravity adds it to a model id (`gemini-4-neon-xhigh`).
+const EFFORTS: [&str; 7] = [
+    "-minimal",
+    "-low",
+    "-medium",
+    "-high",
+    "-xhigh",
+    "-max",
+    "-thinking",
+];
+
+/// The model families whose display names can be without a number, such as `Gemini Helium`.
+const FAMILIES: [&str; 3] = ["Gemini ", "Claude ", "Nano Banana "];
+
 /// One query row; `kind` says which.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
@@ -96,9 +110,16 @@ impl Row {
                 .as_deref()
                 .and_then(name)
                 .filter(|model| !model.eq_ignore_ascii_case(ROUTER))
-                .map(str::to_owned)
+                .map(|model| without_effort(model).to_owned())
         })
     }
+}
+
+fn without_effort(model: &str) -> &str {
+    EFFORTS
+        .iter()
+        .find_map(|effort| model.strip_suffix(effort))
+        .unwrap_or(model)
 }
 
 /// A trimmed id or name; `None` when it is empty or cannot be one, such as a sentence.
@@ -111,8 +132,8 @@ fn name(text: &str) -> Option<&str> {
 }
 
 /// The model id in a display name: `Gemini 3.1 Pro (High)`, whose last part is how long the
-/// model thinks, is `gemini-3.1-pro`. `None` for a text in another form, or without the number
-/// every model name has, so that a sentence is not taken for one.
+/// model thinks, is `gemini-3.1-pro`. `None` for a text in another form, or with neither a
+/// known family nor a number, so that a sentence is not taken for one.
 fn model_of_label(label: &str) -> Option<String> {
     let label = label.trim();
     let model = match label.split_once('(') {
@@ -122,7 +143,8 @@ fn model_of_label(label: &str) -> Option<String> {
     };
     let words = model.split(' ').count();
     let plain = (2..=6).contains(&words)
-        && model.bytes().any(|b| b.is_ascii_digit())
+        && (FAMILIES.iter().any(|family| model.starts_with(family))
+            || model.bytes().any(|b| b.is_ascii_digit()))
         && model
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b" .-".contains(&b));

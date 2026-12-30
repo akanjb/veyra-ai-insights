@@ -9,6 +9,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
   - Tokens per request, split into new input, cache reads and writes, output and thinking, with the model, the time, the conversation and the project folder. Prompts, replies and tool content never leave the snapshot.
   - Google does not publish the format, and it has not been checked against a real conversation yet, so every count is marked Partial and stays out of exact-only totals.
   - Each Antigravity app has a card of its own on the Sources page, which says that the requests are counted for all of them together.
+  - Every model of its selector is recognised by the name Antigravity shows, such as "Gemini Helium (High)". Gemini 3.7 Flash and 3.5 Flash are new in the price list. The Orchestrator preset and the Nano Banana image models are named but have no price.
   - Requests of a copied conversation count once. Conversations kept in the older `.pb` files, retried requests and history compression are not counted.
 - **Number format.** A setting writes numbers the international way (16,000,000 and 16M), the Indian way (1,60,00,000 and 1.6Cr), or as the region of the computer says, which stays the default.
 - **New and re-read tokens.** Below the total, the Tokens tile says how many tokens are new and how many are the earlier conversation, sent again with every request and read from the provider's cache at a lower price.

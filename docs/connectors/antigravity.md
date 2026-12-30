@@ -63,8 +63,22 @@ Field numbers from the outermost message inwards.
 | Copies | A copied conversation repeats the response ids of the original, so each counts once, in the conversation that was not started from another |
 | Tokens | Input excludes the cache. Output includes thinking; without `1.4.3` it is thinking plus reply |
 | Time | The request's own, else that of its step (by response id, then by number), else when the conversation began. Times before 2025 or after 2100 are ignored. A request without any time is reported as a problem |
-| Model | The display name without the thinking level: `Gemini 3.1 Pro (High)` is `gemini-3.1-pro`. Without one, the id as stored. Ids such as `gemini-pro-default` are routes that Google points to other models over time, so they are not guessed: such requests have no price, and are an unknown model in totals and named by the id in their session |
+| Model | The display name without the thinking level: `Gemini 3.1 Pro (High)` is `gemini-3.1-pro`. Without one, the id as stored, also without the thinking level: `gemini-4-neon-xhigh` is `gemini-4-neon`. Ids such as `gemini-pro-default` are routes that Google points to other models over time, so they are not guessed: such requests have no price, and are an unknown model in totals and named by the id in their session |
 | Cost | Veyra prices the tokens itself; a Google plan is not billed per token |
+
+## Models
+
+The models of [Antigravity's selector](https://antigravity.google/docs/models), read on 2026-12-30, as Veyra shows them:
+
+| Model | Price |
+|---|---|
+| Gemini Neon, Carbon, Helium, Hydrogen, 4 Argon | Yes |
+| Gemini 3.8, 3.7, 3.6 and 3.5 Flash; Gemini 3.1 Pro | Yes |
+| Claude Sonnet 5.5, Claude Opus 5.5 | Yes |
+| Orchestrator, a preset that divides the work between two models | No: when a request names only the preset, nothing says which model replied |
+| Nano Banana Pro (images) | No: images cost more per token than text, and the counts do not separate them. Whether Antigravity records these requests at all is not known |
+
+A model that Google adds later is shown as an unknown model until it is added to [`registry/models.toml`](../../registry/models.toml); stored usage is then named and priced by itself.
 
 ## Where the format comes from
 

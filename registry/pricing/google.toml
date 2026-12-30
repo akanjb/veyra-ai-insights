@@ -79,6 +79,34 @@ history_assumed = false
 rates = { input = 1.50, output = 7.50, cache_read = 0.15 }
 modifiers = { batch = { factor = 0.5 }, flex = { factor = 0.5 }, priority = { factor = 1.8 } }
 
+# --- Flash models that only Google Cloud's page still lists ----------------------------
+# The Gemini API answers them with Gemini 3.8 Flash and 3.6 Flash, from a date Google does
+# not name. The page's prices for the global endpoint, Standard tier.
+
+[[rule]]
+id = "google/gemini-3.7-flash/until-2027-01"
+models = ["gemini-3.7-flash"]
+until = "2027-01-01"
+source_url = "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing"
+verified_at = "2026-12-30"
+rates = { input = 0.75, output = 3.75, cache_read = 0.075 }
+
+[[rule]]
+id = "google/gemini-3.7-flash/from-2027-01"
+models = ["gemini-3.7-flash"]
+from = "2027-01-01"
+history_assumed = false
+source_url = "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing"
+verified_at = "2026-12-30"
+rates = { input = 1.50, output = 7.50, cache_read = 0.15 }
+
+[[rule]]
+id = "google/gemini-3.5-flash"
+models = ["gemini-3.5-flash"]
+source_url = "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing"
+verified_at = "2026-12-30"
+rates = { input = 1.50, output = 9.00, cache_read = 0.15 }
+
 # --- Current Flash-Lite and preview models ---------------------------------------------
 
 # The page displays Flex cache $0.02 and Priority cache $0.05 for 3.5 Flash-Lite, while

@@ -202,6 +202,27 @@ fn the_model_comes_from_its_display_name_first() {
         model("\"Claude Opus 4.6 (Thinking)\"", default),
         (Some("claude-opus-4.6".to_owned()), None)
     );
+    for (label, id) in [
+        ("Gemini Neon (Extra)", "gemini-neon"),
+        ("Gemini Helium (High)", "gemini-helium"),
+        ("Gemini 3.7 Flash", "gemini-3.7-flash"),
+        ("Nano Banana Pro", "nano-banana-pro"),
+        ("GPT-OSS 120B (Medium)", "gpt-oss-120b"),
+    ] {
+        let found = model(&format!("\"{label}\""), default).0;
+        assert_eq!(found.as_deref(), Some(id), "{label}");
+    }
+    // An id can end in how long the model thinks.
+    for (stored, id) in [
+        ("gemini-4-neon-xhigh", "gemini-4-neon"),
+        ("gemini-helium-high", "gemini-helium"),
+        ("claude-opus-5-5-medium", "claude-opus-5-5"),
+        ("claude-opus-4-6-thinking", "claude-opus-4-6"),
+        ("gemini-pro-orchestrator", "gemini-pro-orchestrator"),
+    ] {
+        let found = model("\"Orchestrator (Neon)\"", &format!("\"{stored}\"")).0;
+        assert_eq!(found.as_deref(), Some(id), "{stored}");
+    }
     // Without a usable name, the id as it is; the router's name says nothing.
     for unusable in [
         "null",

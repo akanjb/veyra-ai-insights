@@ -292,17 +292,26 @@ id = "chat-latest"
 provider = "openai"
 name = "ChatGPT (chat-latest)"
 
+# An open model, which has no price of its own. Antigravity offered it.
+[[model]]
+id = "gpt-oss-120b"
+provider = "openai"
+name = "GPT-OSS 120B"
+
 # --- Google ----------------------------------------------------------------------------
 
+# The aliases of the Gemini 4 models are the names Antigravity shows, without the "4".
 [[model]]
 id = "gemini-4-carbon"
 provider = "google"
 name = "Gemini Carbon"
+aliases = ["gemini-carbon"]
 
 [[model]]
 id = "gemini-4-neon"
 provider = "google"
 name = "Gemini Neon"
+aliases = ["gemini-neon"]
 
 [[model]]
 id = "gemini-helium"
@@ -313,11 +322,13 @@ name = "Gemini Helium"
 id = "gemini-4-hydrogen"
 provider = "google"
 name = "Gemini Hydrogen"
+aliases = ["gemini-hydrogen"]
 
 [[model]]
 id = "gemini-4-argon"
 provider = "google"
 name = "Gemini 4 Argon"
+aliases = ["gemini-argon"]
 
 [[model]]
 id = "gemini-3.8-flash"
@@ -325,9 +336,19 @@ provider = "google"
 name = "Gemini 3.8 Flash"
 
 [[model]]
+id = "gemini-3.7-flash"
+provider = "google"
+name = "Gemini 3.7 Flash"
+
+[[model]]
 id = "gemini-3.6-flash"
 provider = "google"
 name = "Gemini 3.6 Flash"
+
+[[model]]
+id = "gemini-3.5-flash"
+provider = "google"
+name = "Gemini 3.5 Flash"
 
 [[model]]
 id = "gemini-3.5-flash-lite"
@@ -366,3 +387,30 @@ name = "Gemini 2.5 Flash"
 id = "gemini-2.5-flash-lite"
 provider = "google"
 name = "Gemini 2.5 Flash-Lite"
+
+# Antigravity's preset that divides the work between two models. Its requests do not say
+# which of them replied, so it has no price.
+[[model]]
+id = "gemini-pro-orchestrator"
+provider = "google"
+name = "Gemini Orchestrator"
+
+# Image models. An image costs ten to twenty times as much per token as text, and usage records
+# do not say which output was an image, so they have no price.
+[[model]]
+id = "gemini-3-pro-image"
+provider = "google"
+name = "Nano Banana Pro"
+aliases = ["nano-banana-pro"]
+
+[[model]]
+id = "gemini-3.1-flash-image"
+provider = "google"
+name = "Nano Banana 2"
+aliases = ["nano-banana-2"]
+
+[[model]]
+id = "gemini-3.1-flash-lite-image"
+provider = "google"
+name = "Nano Banana 2 Lite"
+aliases = ["nano-banana-2-lite"]
