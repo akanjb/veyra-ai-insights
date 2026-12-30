@@ -32,7 +32,9 @@ for (const theme of THEMES) {
     await expect(page.getByText("Lines that are not valid JSON")).toBeVisible();
     // What the source can report, and the supported tools not found on this device.
     await expect(page.getByText("Counted within output; not reported separately")).toBeVisible();
-    await expect(page.getByText("Codex, Gemini CLI, OpenCode, GitHub Copilot CLI")).toBeVisible();
+    await expect(
+      page.getByText("Codex, Gemini CLI, OpenCode, GitHub Copilot CLI, Antigravity"),
+    ).toBeVisible();
     await expectAccessible(page);
   });
 }

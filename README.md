@@ -43,6 +43,7 @@ Veyra is a local-first desktop application that consolidates AI usage from model
 >   - An opt-in local OpenTelemetry receiver for Claude Code.
 >   - An opt-in local capture proxy that records exact usage of the OpenAI, Anthropic, Gemini and OpenRouter APIs.
 >   - Both are off by default and listen only on 127.0.0.1.
+> - **Google Antigravity:** usage from its local conversation databases, marked Partial until the unofficial format is checked on real conversations.
 > - **Chat apps:** importing ChatGPT's official data export, with estimated tokens.
 > - **Next:**
 >   - Claude.ai and Gemini app exports.
@@ -116,6 +117,7 @@ Veyra answers the questions no single tool can:
 | Incremental collection from local tool data: consent first, checkpoints, file watcher, periodic and manual scans | **Available** |
 | Connector: Claude Code (CLI, desktop Code tab, IDE extensions) | **Available** |
 | Connectors: Codex (CLI, IDE, desktop app), Gemini CLI, OpenCode, GitHub Copilot CLI (per session) | **Available** |
+| Connector: Google Antigravity (desktop app, terminal, editor), marked Partial until checked on real conversations | **Available** |
 | Dashboard shell: light and dark themes, URL-held filters, command palette, keyboard shortcuts, live refresh | **Available** |
 | Pages: Overview with highlights, new and re-read tokens and the daily average, Sessions (explorer and timeline), Sources & Health with first-run consent | **Available** |
 | Pages: Usage, Cost, Cache, Models & Providers, Projects with detail, Activity | **Available** |
@@ -177,6 +179,7 @@ The tiers below come from the research in [`docs/planning/00-research.md`](docs/
 | Gemini CLI | CLI | Local chat recordings (JSONL, or JSON before v0.39) | Exact (conversation requests only) | MVP · **Available** ([details](docs/connectors/gemini-cli.md)) |
 | OpenCode | CLI | Local SQLite, read through a snapshot | Exact | MVP · **Available** ([details](docs/connectors/opencode.md)) |
 | GitHub Copilot CLI | CLI | Local session events: totals per session and model | Provider-reported, per session | MVP · **Available** ([details](docs/connectors/copilot-cli.md)) |
+| Google Antigravity (desktop app, terminal, editor) | Desktop / CLI / IDE | Local SQLite per conversation, read through a snapshot | Partial: the format is unofficial and not yet checked on real conversations | **Available, unverified** ([details](docs/connectors/antigravity.md)) |
 | Claude Code | Official OpenTelemetry (opt-in) | OTLP/HTTP JSON to a local receiver on 127.0.0.1:4318 | Exact | **Available** |
 | Codex / Gemini CLI / Copilot (VS Code) | Official OpenTelemetry (opt-in) | OTLP to the same receiver | Exact | Next |
 | OpenAI, Anthropic and Gemini APIs; OpenRouter | API | Opt-in local capture proxy on 127.0.0.1:4320 ([details](docs/connectors/api-capture.md)) | Exact | **Available** |
@@ -185,7 +188,7 @@ The tiers below come from the research in [`docs/planning/00-research.md`](docs/
 | ChatGPT, Claude.ai, Gemini app (web, desktop, mobile) | Chat app | The official data export, imported by the user | Estimated | **Available** (ChatGPT); Claude.ai and Gemini next |
 | OpenRouter, OpenAI, Anthropic, xAI admin APIs | API | User-supplied keys, OS keyring | Provider-reported | Next |
 | Cursor | IDE | Local database (estimates); Enterprise Admin API | Estimated / Provider-reported | Later |
-| Windsurf, Antigravity, Zed | — | No usable local usage data | Unsupported | — |
+| Windsurf, Zed | — | No usable local usage data | Unsupported | — |
 
 ## How it works
 
@@ -419,6 +422,7 @@ flowchart LR
   GM[Gemini CLI] --> W
   CP[Copilot CLI] --> W
   OC[OpenCode] --> D
+  AG[Antigravity] --> D
   A --> P[Connector parser<br/>pure, no I/O]
   W --> P
   D -->|one JSON line per row| P
@@ -783,7 +787,7 @@ veyra/
 │   ├── veyra-analytics/         # metric registry, query specs, time-zone-aware engine
 │   ├── veyra-store/             # SQLite: migrations, idempotent writes, rollups, sources, checkpoints
 │   ├── veyra-connectors/        # pure source parsers: Claude Code, Codex, Gemini CLI, OpenCode, Copilot CLI,
-│   │                            #   API response formats for the capture proxy
+│   │                            #   Antigravity, API response formats for the capture proxy
 │   ├── veyra-ingest/            # discovery, scoped reads, whole files, SQLite snapshots, pipeline, worker,
 │   │                            #   OpenTelemetry receiver, capture proxy
 │   ├── veyra-app/               # application layer: Api, page views, DTOs, display names, catalogues
@@ -960,7 +964,7 @@ The detailed, dependency-ordered plan with acceptance criteria is in [`docs/plan
 | [Feasibility and risks](docs/planning/04-feasibility-risks.md) | Feasibility, risk register, hidden costs, prioritisation |
 | [Roadmap](docs/planning/05-roadmap.md) | Milestones, tasks, acceptance criteria |
 | [Universal coverage](docs/planning/06-universal-coverage.md) | What can and cannot be tracked per provider and surface, and the collectors that cover each |
-| Connectors: [Claude Code](docs/connectors/claude-code.md), [Codex](docs/connectors/codex.md), [Gemini CLI](docs/connectors/gemini-cli.md), [OpenCode](docs/connectors/opencode.md), [GitHub Copilot CLI](docs/connectors/copilot-cli.md), [API capture proxy](docs/connectors/api-capture.md), [ChatGPT export](docs/connectors/chatgpt-export.md) | Per-source paths, fields used, mapping rules, precedence and known gaps |
+| Connectors: [Claude Code](docs/connectors/claude-code.md), [Codex](docs/connectors/codex.md), [Gemini CLI](docs/connectors/gemini-cli.md), [OpenCode](docs/connectors/opencode.md), [GitHub Copilot CLI](docs/connectors/copilot-cli.md), [Antigravity](docs/connectors/antigravity.md), [API capture proxy](docs/connectors/api-capture.md), [ChatGPT export](docs/connectors/chatgpt-export.md) | Per-source paths, fields used, mapping rules, precedence and known gaps |
 | [Decision records](docs/adr/README.md) | ADR 0001–0040 |
 
 ## Author

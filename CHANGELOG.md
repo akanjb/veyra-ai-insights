@@ -5,6 +5,11 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 ## [Unreleased]
 
 ### Added
+- **Google Antigravity.** Veyra reads the usage of the desktop app, the terminal and the editor from their local conversation databases, once the source is turned on. The Sources page no longer lists it as unsupported.
+  - Tokens per request, split into new input, cache reads and writes, output and thinking, with the model, the time, the conversation and the project folder. Prompts, replies and tool content never leave the snapshot.
+  - Google does not publish the format, and it has not been checked against a real conversation yet, so every count is marked Partial and stays out of exact-only totals.
+  - Each Antigravity app has a card of its own on the Sources page, which says that the requests are counted for all of them together.
+  - Requests of a copied conversation count once. Conversations kept in the older `.pb` files, retried requests and history compression are not counted.
 - **Number format.** A setting writes numbers the international way (16,000,000 and 16M), the Indian way (1,60,00,000 and 1.6Cr), or as the region of the computer says, which stays the default.
 - **New and re-read tokens.** Below the total, the Tokens tile says how many tokens are new and how many are the earlier conversation, sent again with every request and read from the provider's cache at a lower price.
 - **Average line.** The daily chart of the Overview and of a project shows the average per day, with a switch to turn the line off. Days without usage count, days still to come do not.
@@ -136,6 +141,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
   - Architecture decision records 0001–0020.
 
 ### Fixed
+- **No files left beside other tools' databases.** Reading a database that its application had closed left an empty log and an index file next to it. Such a database is now opened as one that cannot change, and read again if the application opens it meanwhile.
 - **OpenCode sessions.** The messages that a fork copies in OpenCode 1.x are no longer counted a second time. A database that `OPENCODE_DB` gives a name of its own is read. Tool calls of models that number their calls anew in every session, such as Kimi, are all counted instead of only the first session's.
 - **Past long-context prices.** Requests above 200,000 prompt tokens cost what Anthropic charged for them at the time: Sonnet 4 and 4.5, and Opus 4.6 and Sonnet 4.6 until 13 March 2026. They were priced at the standard rate, which was too low.
 - **Models used through cloud platforms.** The names Amazon Bedrock and Google Vertex AI give Claude models, and dated snapshots that are not listed one by one, are recognised and priced.

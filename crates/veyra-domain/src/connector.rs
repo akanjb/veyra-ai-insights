@@ -34,7 +34,9 @@ pub struct DatabaseQuery {
     /// Tables the query reads. The query is skipped when any is missing, because each
     /// version of the source application has a different set of tables.
     pub tables: &'static [&'static str],
-    /// Selects only metadata columns and JSON fields, never whole content columns.
+    /// Selects only metadata columns and single JSON or protobuf fields, never whole content
+    /// columns. `json_extract(column, '$.a.b')` reads the first, `proto_int(column, '1.4.2')`
+    /// and `proto_text(column, '1.19')` the second, by their field numbers.
     pub sql: &'static str,
 }
 

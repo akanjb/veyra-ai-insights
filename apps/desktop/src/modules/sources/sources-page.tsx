@@ -9,7 +9,7 @@ import { SourceCard } from "./source-card";
 
 /** Tools Veyra cannot read, and why (docs/planning/00-research.md). */
 const UNSUPPORTED = {
-  name: "Windsurf, Antigravity, Zed",
+  name: "Windsurf, Zed",
   status: "Unsupported",
   reason: "No usable local usage data; only enterprise analytics APIs exist.",
 };
@@ -40,7 +40,9 @@ export function SourcesPage() {
           </EmptyState>
         </Card>
       ) : (
-        sources.data.sources.map((s) => <SourceCard key={s.id} source={s} />)
+        sources.data.sources.map((s) => (
+          <SourceCard key={s.id} source={s} sources={sources.data.sources} />
+        ))
       )}
       <ReceiverCard />
       <ProxyCard />

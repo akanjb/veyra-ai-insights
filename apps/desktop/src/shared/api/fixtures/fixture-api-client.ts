@@ -59,7 +59,7 @@ const APP_INFO: AppInfo = {
 };
 
 /** The other tools of this build, none of which the fixture device has. */
-const NOT_FOUND = ["Codex", "Gemini CLI", "OpenCode", "GitHub Copilot CLI"];
+const NOT_FOUND = ["Codex", "Gemini CLI", "OpenCode", "GitHub Copilot CLI", "Antigravity"];
 
 export interface FixtureOptions {
   /** Start like a first run: the source is detected but not yet enabled. */

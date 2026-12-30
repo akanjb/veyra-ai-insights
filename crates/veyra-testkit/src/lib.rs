@@ -3,9 +3,13 @@
 //!
 //! Helpers panic on I/O failure: in a test, a failed setup must abort the test.
 
+mod antigravity;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
+
+pub use antigravity::{Proto, antigravity_conversations};
 
 /// The busy timeout the concurrent-writer tests give the owning application: a fiftieth
 /// of the 5 seconds OpenCode uses. While a commit is in progress, any SQLite reader (the

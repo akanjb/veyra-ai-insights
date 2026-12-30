@@ -82,7 +82,7 @@ Legend:
 | Continue | IDE | `~/.continue/dev_data/<ver>/*.jsonl` | JSONL | Location only | P | No | T3 |
 | OpenClaw | CLI | `~/.openclaw/agents/<id>/agent/openclaw-agent.sqlite` | SQLite | Location documented | P (**UNVERIFIED**) | No | T3 |
 | Windsurf / Devin Desktop | IDE | Cloud analytics (Enterprise) | — | Yes | U locally | Enterprise | X |
-| Antigravity | IDE | Transcripts without token usage | — | No | U | — | X |
+| Antigravity | Desktop / CLI / IDE | `~/.gemini/antigravity*/conversations/*.db` (updated 2026-12-30; **UNVERIFIED** on real files) | SQLite with protobuf | No | P | No | T2 |
 | Zed | IDE | Thread DB; token persistence **UNVERIFIED** | — | No | U | — | X |
 | Gemini Code Assist | IDE | GCP Cloud Monitoring (org) | — | Yes | Org only | GCP role | X |
 | Ollama / LM Studio / OpenAI-compatible endpoints | Local runtime / API | No usage history on disk; the response `usage` fields are exact | — | Yes | E via **opt-in local capture proxy** | No | T2 |

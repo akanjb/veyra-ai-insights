@@ -10,7 +10,8 @@
 | Claude Desktop Chat/Cowork | **Partial / to verify** | Audit log documented for the 3P build only |
 | Cursor, local | **Estimated only** | Counts mostly zero; the UI must label it as an estimate and exclude it from exact totals |
 | Cursor exact | **Requires official API** | Enterprise Admin API with a user-supplied key |
-| Windsurf, Antigravity, Zed, ChatGPT desktop | **Not reliably implementable** | No local token data; shown as Unsupported with reasons |
+| Antigravity | **Partial / to verify** | Token counts per request in local conversation databases, found after this plan was written; the format is unofficial ([connector](../connectors/antigravity.md)) |
+| Windsurf, Zed, ChatGPT desktop | **Not reliably implementable** | No local token data; shown as Unsupported with reasons |
 | Ollama / LM Studio / OpenAI-compatible / DeepSeek / Groq / Mistral / Together | **Requires opt-in local hook** | Local capture proxy that the user points their client at; exact `usage` from responses |
 | OpenTelemetry for Claude Code / Codex / Gemini CLI / Copilot VS Code | **Requires opt-in local hook** | User enables telemetry; Veyra runs an OTLP receiver on localhost |
 | Claude subscription quota | **Requires opt-in local hook** | Statusline command forwards documented JSON; Pro/Max only |

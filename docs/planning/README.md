@@ -25,7 +25,7 @@ Veyra is a local-first, zero-cost desktop application that consolidates AI usage
 3. **Four sources have exact, local, credential-free token data today:** Claude Code (which also covers the Claude Desktop "Code" tab), Codex CLI, Gemini CLI and OpenCode. These form the MVP. Copilot CLI joins after validation on real files. Official opt-in OpenTelemetry export from Claude Code, Codex, Gemini CLI and Copilot is the schema-stable route, and it arrives as a later milestone.
 4. **Some popular tools cannot be tracked accurately, and Veyra will say so.**
    - **Cursor:** local data is estimated at best. Exact figures need its Enterprise Admin API.
-   - **No usable token data:** Windsurf, Antigravity, Zed and the ChatGPT desktop app expose none locally.
+   - **No usable token data:** Windsurf, Zed and the ChatGPT desktop app expose none locally. (Antigravity was listed here too; its local databases were found to hold token counts later, see [its connector](../connectors/antigravity.md).)
 5. **Retention is the main operational risk.** Claude Code and Gemini CLI delete transcripts after 30 days by default. Veyra must ingest continuously into its own durable store.
 6. **Cost has three separate kinds that are never summed:** actual charges, API-equivalent estimates and subscription spend. The type system enforces the separation. Every estimate is priced from a version-controlled catalogue that records effective dates, source URLs and verification dates, so historical events use historical prices.
 7. **None of the reference projects is a sound foundation to fork.** All four are MIT licensed but are solo-maintained, and three of them are effectively monoliths. We take ideas only (clean-room) and fix their documented correctness gaps:

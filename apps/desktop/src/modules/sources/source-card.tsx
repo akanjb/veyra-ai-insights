@@ -8,6 +8,7 @@ import { Button, Stat, Switch, Tip } from "@/shared/ui";
 import { CapabilityMatrix } from "./capabilities";
 import { HealthDot, health } from "./health";
 import { issueLabel } from "./issues";
+import { sourceLabels } from "./labels";
 
 function Heading({ source }: { source: SourceSummary }) {
   const state = health(source);
@@ -35,7 +36,7 @@ function Heading({ source }: { source: SourceSummary }) {
 }
 
 /** Consent (the switch) and a manual rescan. */
-function Controls({ source }: { source: SourceSummary }) {
+function Controls({ source, label }: { source: SourceSummary; label: string }) {
   const toggle = useCommandMutation("set_source_enabled");
   const rescan = useCommandMutation("request_rescan");
   return (
@@ -54,7 +55,7 @@ function Controls({ source }: { source: SourceSummary }) {
         <Switch
           checked={source.enabled}
           disabled={toggle.isPending}
-          label={`Read ${source.displayName} usage`}
+          label={label}
           onCheckedChange={(enabled) => {
             toggle.mutate({ sourceId: source.id, enabled });
           }}
@@ -65,11 +66,11 @@ function Controls({ source }: { source: SourceSummary }) {
   );
 }
 
-function Figures({ source }: { source: SourceSummary }) {
+function Figures({ source, requests }: { source: SourceSummary; requests: string }) {
   const removed = source.filesMissing > 0 ? ` (+${fmt.integer(source.filesMissing)} removed)` : "";
   return (
     <dl className="mt-4 grid grid-cols-2 gap-4 border-t border-border pt-4 sm:grid-cols-4">
-      <Stat label="Requests stored" value={fmt.integer(source.events)} />
+      <Stat label={requests} value={fmt.integer(source.events)} />
       <Stat label="Log files" value={`${fmt.integer(source.filesActive)}${removed}`} />
       <Stat
         label="Last read"
@@ -117,8 +118,15 @@ function Problems({ source }: { source: SourceSummary }) {
   );
 }
 
-/** A connector's consent toggle, folder, freshness and diagnostics. */
-export function SourceCard({ source }: { source: SourceSummary }) {
+/** A connector's consent toggle, folder, freshness and diagnostics, among all `sources`. */
+export function SourceCard({
+  source,
+  sources,
+}: {
+  source: SourceSummary;
+  sources: readonly SourceSummary[];
+}) {
+  const labels = sourceLabels(source, sources);
   return (
     <section
       aria-label={source.displayName}
@@ -126,9 +134,9 @@ export function SourceCard({ source }: { source: SourceSummary }) {
     >
       <div className="flex flex-wrap items-start gap-3">
         <Heading source={source} />
-        <Controls source={source} />
+        <Controls source={source} label={labels.read} />
       </div>
-      {source.enabled ? <Figures source={source} /> : null}
+      {source.enabled ? <Figures source={source} requests={labels.requests} /> : null}
       <CapabilityMatrix capabilities={source.capabilities} />
       <Problems source={source} />
     </section>
