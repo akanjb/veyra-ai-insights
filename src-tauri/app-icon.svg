@@ -1,5 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <rect width="1024" height="1024" rx="224" fill="#1b1f3b"/>
-  <path d="M262 300 L512 760 L762 300" fill="none" stroke="#e8eaff" stroke-width="96" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="512" cy="300" r="56" fill="#7c8cff"/>
+  <defs>
+    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="380" y2="1024"><stop offset="0" stop-color="#1a1d33" stop-opacity="1"/><stop offset="1" stop-color="#07080f" stop-opacity="1"/></linearGradient>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1024"><stop offset="0" stop-color="#fff" stop-opacity="0.22"/><stop offset="0.4" stop-color="#fff" stop-opacity="0.05"/><stop offset="1" stop-color="#fff" stop-opacity="0.02"/></linearGradient>
+    <linearGradient id="l" gradientUnits="userSpaceOnUse" x1="250" y1="230" x2="560" y2="800"><stop offset="0" stop-color="#a78bfa" stop-opacity="1"/><stop offset="1" stop-color="#3b36c9" stop-opacity="1"/></linearGradient>
+   <linearGradient id="r" gradientUnits="userSpaceOnUse" x1="790" y1="230" x2="470" y2="800"><stop offset="0" stop-color="#5eead4" stop-opacity="1"/><stop offset="0.45" stop-color="#38bdf8" stop-opacity="1"/><stop offset="1" stop-color="#5b5ff0" stop-opacity="1"/></linearGradient>
+   <filter id="s" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feDropShadow dx="-22" dy="4" stdDeviation="24" flood-color="#05061a" flood-opacity="0.55"/></filter>
+   <radialGradient id="halo"><stop offset="0" stop-color="#5b5ff0" stop-opacity="0.45"/><stop offset="1" stop-color="#5b5ff0" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="232" fill="url(#bg)"/>
+  <ellipse cx="512" cy="760" rx="420" ry="300" fill="url(#halo)"/>
+   <path d="M284 310 L512 724" stroke="url(#l)" stroke-width="190" stroke-linecap="round" fill="none"/>
+   <path d="M512 724 L740 310" stroke="url(#r)" stroke-width="190" stroke-linecap="round" fill="none" filter="url(#s)"/>
+  <rect x="3" y="3" width="1018" height="1018" rx="229" fill="none" stroke="url(#rim)" stroke-width="6"/>
 </svg>
