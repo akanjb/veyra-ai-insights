@@ -71,6 +71,22 @@
     background-color: var(--accent-hover);
   }
 
+  /* A light runs over the placeholders while something loads. */
+  .shimmer {
+    background: linear-gradient(100deg, var(--gray-4) 35%, var(--gray-3) 50%, var(--gray-4) 65%) 0
+      0 / 300% 100%;
+    animation: shimmer 1.3s linear infinite;
+  }
+
+  @keyframes shimmer {
+    from {
+      background-position: 100% 0;
+    }
+    to {
+      background-position: 0 0;
+    }
+  }
+
   /* While the opening screen shows, its own logo stands in for the sidebar's. */
   [data-opening] [data-brand-mark] {
     visibility: hidden;
@@ -81,6 +97,8 @@
     *::before,
     *::after {
       animation-duration: 0.01ms !important;
+      animation-delay: 0s !important;
+      animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
     }
   }

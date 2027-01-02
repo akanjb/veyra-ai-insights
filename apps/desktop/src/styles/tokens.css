@@ -205,6 +205,9 @@
   --text-2xl: 32px;
   --text-3xl: 40px;
 
+  /* Every size and gap is a multiple of this; fixed, so that the text size does not scale it. */
+  --spacing: 4px;
+
   --radius-item: 7px;
   --radius-control: 9px;
   --radius-card: 16px;

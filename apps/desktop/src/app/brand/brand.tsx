@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 
+import { cn } from "@/shared/ui";
+
 import { LogoMark, type LogoHandle } from "./logo-mark";
 import { SIDEBAR_TIMELINE, poseAt } from "./logo-motion";
 import { play, prefersStill } from "./play";
@@ -12,7 +14,12 @@ export function Brand({ collapsed, animated = false }: { collapsed: boolean; ani
     return play(SIDEBAR_TIMELINE, (t) => logo.current?.draw(poseAt(t)));
   }, [animated]);
   return (
-    <div className="flex h-14 shrink-0 items-center gap-2.5 px-2.5">
+    <div
+      className={cn(
+        "flex shrink-0 items-center gap-2.5 pt-3.5 pb-2",
+        collapsed ? "justify-center" : "px-3.5",
+      )}
+    >
       {/* The opening screen flies its logo here. */}
       <span data-brand-mark className="size-9 shrink-0">
         <LogoMark ref={logo} className="size-full" />

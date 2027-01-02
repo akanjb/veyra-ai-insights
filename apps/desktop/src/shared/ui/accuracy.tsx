@@ -113,7 +113,7 @@ const PARTS: { key: keyof Omit<Composition, "weakest" | "pricingCoverage">; labe
 /** Accuracy composition of the scope, e.g. "Exact 96% · Est 4%", and pricing coverage. */
 export function CoverageMeter({ composition }: { composition: Composition | undefined }) {
   if (composition === undefined || composition.weakest === null) {
-    return <span className="text-xs text-subtle">No data in this period</span>;
+    return <span>No data in this period</span>;
   }
   const parts = PARTS.filter((p) => composition[p.key] > 0);
   const text = parts.map((p) => `${fmt.percent(composition[p.key])} ${p.label}`).join(" · ");
@@ -129,9 +129,8 @@ export function CoverageMeter({ composition }: { composition: Composition | unde
         </span>
       }
     >
-      <span tabIndex={0} className="inline-flex items-center gap-2 text-xs text-muted">
-        <AccuracyBadge kind={composition.weakest} />
-        <span data-numeric>{text}</span>
+      <span tabIndex={0} data-numeric>
+        {text}
       </span>
     </Tip>
   );

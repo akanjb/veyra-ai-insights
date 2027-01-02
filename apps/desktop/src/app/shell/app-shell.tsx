@@ -12,7 +12,6 @@ import { pageFor, type PageHeading } from "../navigation";
 import { SCOPED_ACTION_PREFIX, actions, type Action } from "./actions";
 import { CommandPalette, ShortcutHelp } from "./command-palette";
 import { Header } from "./header";
-import { QueryBar } from "./query-bar";
 import { Sidebar } from "./sidebar";
 import { useShortcuts } from "./use-shortcuts";
 import { useSidebar } from "./use-sidebar";
@@ -77,7 +76,7 @@ function SampleDataNotice() {
   );
 }
 
-/** The product frame: sidebar, header, query bar, page, palette and shortcuts. */
+/** The product frame: sidebar, header, page, palette and shortcuts. */
 export function AppShell() {
   const lastChange = useLiveRefresh();
   const sources = useCommand("list_sources", {}).data?.sources;
@@ -104,14 +103,14 @@ export function AppShell() {
         <div className="flex min-w-0 flex-1 flex-col">
           <SampleDataNotice />
           <Header
-            page={page}
+            page={firstRun ? { ...page, scoped: false } : page}
+            filters={filters}
             sources={sources ?? []}
             lastChange={lastChange}
             onOpenPalette={panels.openPalette}
           />
-          {page.scoped && !firstRun ? <QueryBar filters={filters} /> : null}
           {/* The only page scroller. */}
-          <ScrollPane as="main" id="main" tabIndex={-1} className="px-6 py-5">
+          <ScrollPane as="main" id="main" tabIndex={-1} className="px-5 pb-4">
             <ErrorBoundary key={pathname}>
               {firstRun ? <Welcome sources={sources ?? []} onSkip={skip} /> : <Outlet />}
             </ErrorBoundary>

@@ -19,11 +19,13 @@ const THEME_ICON = { light: Sun, system: Monitor, dark: Moon } as const;
 function NavList({ collapsed }: { collapsed: boolean }) {
   const sections = [...new Set(PAGES.map((p) => p.section))];
   return (
-    <nav aria-label="Pages" className="grid gap-4 px-2">
+    <nav aria-label="Pages" className="grid px-2.5">
       {sections.map((section) => (
-        <div key={section} className="grid gap-0.5">
-          {collapsed ? null : (
-            <p className="px-2 pb-1 text-[11px] font-medium tracking-wide text-subtle uppercase">
+        <div key={section} className="grid">
+          {collapsed ? (
+            <div aria-hidden className="mx-2.5 my-1.75 h-px bg-border" />
+          ) : (
+            <p className="px-2.5 pt-2.5 pb-0.75 text-[10px] font-semibold tracking-[0.09em] text-subtle uppercase">
               {section}
             </p>
           )}
@@ -33,9 +35,19 @@ function NavList({ collapsed }: { collapsed: boolean }) {
               <Link
                 to={page.to}
                 activeOptions={{ exact: page.to === "/", includeSearch: false }}
-                className="flex h-8 items-center gap-2.5 rounded-control px-2 text-sm text-muted hover:bg-gray-3 hover:text-text data-[status=active]:bg-accent-soft data-[status=active]:text-text"
+                className={cn(
+                  "group/page relative flex h-7.25 items-center gap-2.5 rounded-control text-sm font-medium text-muted transition-colors duration-150 hover:bg-gray-3 hover:text-text",
+                  "data-[status=active]:bg-gray-3 data-[status=active]:font-semibold data-[status=active]:text-text",
+                  // The marker of the current page, at the edge of the sidebar.
+                  "before:absolute before:inset-y-1.25 before:-left-2.5 before:hidden before:w-0.75 before:rounded-r-full before:bg-linear-to-b before:from-(--brand-1) before:via-(--brand-3) before:to-(--brand-4) data-[status=active]:before:block",
+                  collapsed ? "justify-center" : "px-2.5",
+                )}
               >
-                <Icon size={16} aria-hidden />
+                <Icon
+                  size={16}
+                  aria-hidden
+                  className="shrink-0 group-data-[status=active]/page:text-accent"
+                />
                 {collapsed ? <span className="sr-only">{page.title}</span> : page.title}
               </Link>
             );
@@ -71,7 +83,7 @@ function ThemeControl({ collapsed }: { collapsed: boolean }) {
         onClick={() => {
           setTheme(nextTheme(theme));
         }}
-        className="grid h-8 place-items-center rounded-control text-muted hover:bg-gray-3"
+        className="grid h-7.25 place-items-center rounded-control text-muted hover:bg-gray-3 hover:text-text"
       >
         <Icon size={16} aria-hidden />
       </button>
@@ -86,21 +98,24 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
   return (
     <aside
       className={cn(
-        "flex shrink-0 flex-col border-r border-border bg-surface transition-[width] duration-200",
-        collapsed ? "w-14" : "w-56",
+        "flex shrink-0 flex-col border-r border-border bg-sidebar transition-[width] duration-200",
+        collapsed ? "w-17" : "w-52",
       )}
     >
       <Brand collapsed={collapsed} animated={laterOpen} />
-      <ScrollPane className="py-2">
+      <ScrollPane className="pb-2">
         <NavList collapsed={collapsed} />
       </ScrollPane>
-      <div className="grid gap-2 border-t border-border p-2">
+      <div className="grid gap-1.5 border-t border-border p-2.5 pt-2">
         <ThemeControl collapsed={collapsed} />
         <button
           type="button"
           onClick={onToggle}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className="flex h-8 items-center gap-2 rounded-control px-2 text-xs text-subtle hover:bg-gray-3 hover:text-text"
+          className={cn(
+            "flex h-6.5 items-center gap-2.5 rounded-control text-xs text-subtle hover:bg-gray-3 hover:text-text",
+            collapsed ? "justify-center" : "px-2.5",
+          )}
         >
           {collapsed ? (
             <PanelLeftOpen size={16} aria-hidden />

@@ -8,6 +8,7 @@ export {
   RANGES,
   clearDimensions,
   filterState,
+  rankMeasure,
   rangeDates,
   rangeLabel,
   stepRange,
@@ -19,6 +20,7 @@ export {
   type DimensionKey,
   type FilterState,
   type Measure,
+  type PageMeasure,
   type RangePreset,
   type SearchParams,
 } from "./filters";

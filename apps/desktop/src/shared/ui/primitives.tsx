@@ -1,5 +1,5 @@
 /** Small owned building blocks styled with the design tokens. */
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { useLayoutEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { Switch as RadixSwitch, ToggleGroup, Tooltip } from "radix-ui";
 import { X } from "lucide-react";
 
@@ -13,8 +13,10 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 
 const VARIANTS = {
-  primary: "bg-accent text-on-accent hover:bg-accent-hover border-transparent",
-  secondary: "bg-surface text-text hover:bg-gray-3 border-border",
+  // The gradient reaches under the border, which would otherwise repeat it.
+  primary:
+    "bg-(image:--brand-fill) bg-origin-border text-white hover:brightness-110 border-transparent",
+  secondary: "bg-raised text-text hover:bg-gray-3 border-border",
   ghost: "bg-transparent text-muted hover:bg-gray-3 hover:text-text border-transparent",
 } as const;
 
@@ -24,8 +26,8 @@ export function Button({ variant = "secondary", size = "md", className, ...props
       type="button"
       className={cn(
         "inline-flex items-center justify-center gap-1.5 rounded-control border font-medium whitespace-nowrap",
-        "transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50",
-        size === "sm" ? "h-7 px-2 text-xs" : "h-8 px-3 text-sm",
+        "transition-[background-color,color,filter,scale] duration-150 active:scale-97 disabled:pointer-events-none disabled:opacity-50",
+        size === "sm" ? "h-7 px-2 text-xs" : "h-8 px-3 text-xs",
         VARIANTS[variant],
         className,
       )}
@@ -70,40 +72,77 @@ export function Switch({
       onCheckedChange={onCheckedChange}
       aria-label={label}
       disabled={disabled ?? false}
-      className="relative h-5 w-9 shrink-0 rounded-full border border-border-strong bg-gray-4 transition-colors data-[state=checked]:border-accent data-[state=checked]:bg-accent disabled:opacity-50"
+      className="h-4.5 w-8 shrink-0 rounded-full border border-border-strong bg-gray-4 transition-colors duration-200 data-[state=checked]:border-accent data-[state=checked]:bg-accent disabled:opacity-50"
     >
-      <RadixSwitch.Thumb className="block size-4 translate-x-0.5 rounded-full bg-surface shadow transition-transform duration-150 data-[state=checked]:translate-x-[17px]" />
+      <RadixSwitch.Thumb className="block size-3 translate-x-0.5 rounded-full bg-white shadow-sm ring-1 ring-black/10 transition-transform duration-200 data-[state=checked]:translate-x-4" />
     </RadixSwitch.Root>
   );
 }
 
+/** Keeps the thumb of a {@link Segmented} under the chosen option, whatever moves it. */
+function useThumb(value: string | null) {
+  const group = useRef<HTMLDivElement>(null);
+  const thumb = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const [root, mark] = [group.current, thumb.current];
+    if (root === null || mark === null) return undefined;
+    const place = () => {
+      const chosen = root.querySelector<HTMLElement>("[data-state=on]");
+      // Hidden until it is first placed, so that it slides only between options.
+      mark.hidden = chosen === null;
+      if (chosen === null) return;
+      mark.style.width = `${String(chosen.offsetWidth)}px`;
+      mark.style.height = `${String(chosen.offsetHeight)}px`;
+      mark.style.translate = `${String(chosen.offsetLeft)}px ${String(chosen.offsetTop)}px`;
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(root);
+    return () => {
+      observer.disconnect();
+    };
+  }, [value]);
+  return { group, thumb };
+}
+
+/** A choice between a few options side by side; `null` when none of them applies. */
 export function Segmented<T extends string>({
   value,
   options,
   onChange,
   label,
 }: {
-  value: T;
-  options: readonly { value: T; label: string }[];
+  value: T | null;
+  /** `hint` says in full what a short label stands for. */
+  options: readonly { value: T; label: string; hint?: string }[];
   onChange: (value: T) => void;
   label: string;
 }) {
+  const { group, thumb } = useThumb(value);
   return (
     <ToggleGroup.Root
+      ref={group}
       type="single"
-      value={value}
+      value={value ?? ""}
       aria-label={label}
       onValueChange={(next) => {
         const option = options.find((o) => o.value === next);
         if (option !== undefined) onChange(option.value);
       }}
-      className="inline-flex max-w-full flex-wrap rounded-control border border-border bg-sunken p-0.5"
+      className="relative inline-flex max-w-full flex-wrap rounded-control bg-sunken p-0.5"
     >
+      <span
+        ref={thumb}
+        hidden
+        aria-hidden
+        className="absolute top-0 left-0 rounded-item bg-raised shadow-[0_1px_4px_rgb(10_10_40/0.22)] transition-[translate,width] duration-280 ease-out"
+      />
       {options.map((o) => (
         <ToggleGroup.Item
           key={o.value}
           value={o.value}
-          className="h-6 rounded-[4px] px-2 text-xs text-muted transition-colors data-[state=on]:bg-surface data-[state=on]:text-text data-[state=on]:shadow-sm"
+          title={o.hint}
+          className="relative h-6 grow rounded-item px-2.5 text-xs font-semibold whitespace-nowrap text-muted transition-colors duration-200 hover:text-text data-[state=on]:text-text"
         >
           {o.label}
         </ToggleGroup.Item>
@@ -137,13 +176,7 @@ export function Chip({
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return (
-    <div
-      aria-hidden
-      data-loading
-      className={cn("animate-pulse rounded-control bg-gray-3", className)}
-    />
-  );
+  return <div aria-hidden data-loading className={cn("shimmer rounded-card", className)} />;
 }
 
 export function Kbd({ children }: { children: ReactNode }) {

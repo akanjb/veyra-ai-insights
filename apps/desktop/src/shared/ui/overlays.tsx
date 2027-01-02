@@ -8,7 +8,7 @@ import { cn } from "./primitives";
 const MENU_SURFACE =
   "z-50 min-w-44 rounded-control border border-border bg-raised p-1 text-sm shadow-overlay";
 const MENU_ITEM =
-  "flex h-8 cursor-default select-none items-center gap-2 rounded-[4px] px-2 outline-none data-[highlighted]:bg-gray-3 data-[disabled]:opacity-50";
+  "flex h-8 cursor-default select-none items-center gap-2 rounded-item px-2 outline-none data-[highlighted]:bg-gray-3 data-[disabled]:opacity-50";
 
 export function Menu({
   trigger,

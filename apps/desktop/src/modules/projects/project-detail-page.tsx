@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { useCommand, useCommandMutation } from "@/shared/api";
 import { RankTable, Ranking, useChartTheme } from "@/shared/charts";
-import { useFilters, withDay, type Measure } from "@/shared/filters";
+import { rankMeasure, useFilters, withDay, type Measure } from "@/shared/filters";
 import { MEASURE, fmt } from "@/shared/format";
 import { useRecordId } from "@/shared/links";
 import { rankItems } from "@/shared/rankings";
@@ -157,7 +157,7 @@ function ProjectDetails({ id }: { id: number }) {
   const detail = useCommand("get_project", {
     scope: filters.scope,
     id,
-    rankBy: filters.state.measure,
+    rankBy: rankMeasure(filters.state.measure),
   });
   const [renaming, setRenaming] = useState(false);
   if (detail.isPending) return <PageSkeleton label="Loading project" />;
@@ -176,6 +176,7 @@ function ProjectDetails({ id }: { id: number }) {
       />
     );
   const { state, setState } = filters;
+  const measure = rankMeasure(state.measure);
   return (
     <PageBody refreshing={detail.isPlaceholderData}>
       <Header
@@ -184,11 +185,11 @@ function ProjectDetails({ id }: { id: number }) {
           setRenaming(true);
         }}
       />
-      <KpiStrip summary={data} measure={state.measure} />
+      <KpiStrip summary={data} measure={measure} />
       {hasUsage(data) ? (
         <Usage
           detail={data}
-          measure={state.measure}
+          measure={measure}
           onSelectDate={(date) => {
             setState(withDay(state, date));
           }}

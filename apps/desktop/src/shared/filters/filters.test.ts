@@ -6,6 +6,7 @@ import {
   clearDimensions,
   filterState,
   rangeDates,
+  rankMeasure,
   stepRange,
   toScope,
   toSearch,
@@ -16,6 +17,23 @@ import {
 } from "./filters";
 
 const TODAY = "2026-11-08";
+
+describe("the measure of a page", () => {
+  it("keeps sessions in the address, and ranks by tokens meanwhile", () => {
+    const state = filterState(validateSearch({ m: "sessions" }));
+    expect(toSearch(state)).toEqual({ m: "sessions" });
+    expect(rankMeasure(state.measure)).toBe("tokens");
+    expect(rankMeasure("cost")).toBe("cost");
+  });
+});
+
+describe("the last year", () => {
+  it("covers 365 days up to today", () => {
+    const state = filterState({ range: "1y" });
+    expect(rangeDates(state, TODAY)).toEqual({ start: "2025-11-09", end: TODAY });
+    expect(rangeLabel(state)).toBe("Last 365 days");
+  });
+});
 
 describe("validateSearch", () => {
   it("drops unknown and invalid values to keep the URL canonical", () => {

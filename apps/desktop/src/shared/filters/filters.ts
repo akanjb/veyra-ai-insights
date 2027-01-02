@@ -8,11 +8,23 @@ import type { Comparison, Scope } from "@veyra/contracts";
 import { fmt } from "../format";
 import { addDays, daysInclusive, isIsoDate, monthStart, yearStart } from "./dates";
 
-export const RANGES = ["today", "7d", "30d", "90d", "mtd", "ytd", "custom"] as const;
+export const RANGES = ["today", "7d", "30d", "90d", "1y", "mtd", "ytd", "custom"] as const;
 export type RangePreset = (typeof RANGES)[number];
 
 export const MEASURES = ["tokens", "cost", "requests"] as const;
 export type Measure = (typeof MEASURES)[number];
+
+/**
+ * What a page can show over time: also sessions, which one model, project or application
+ * does not have to itself, so nothing is ranked by them.
+ */
+export const PAGE_MEASURES = [...MEASURES, "sessions"] as const;
+export type PageMeasure = (typeof PAGE_MEASURES)[number];
+
+/** The measure rankings use on a page that shows `measure`. */
+export function rankMeasure(measure: PageMeasure): Measure {
+  return measure === "sessions" ? "tokens" : measure;
+}
 
 /** Filterable dimensions, in display order, with their URL parameter names. */
 export const DIMENSIONS = [
@@ -62,7 +74,7 @@ export interface FilterState {
   from: string | null;
   to: string | null;
   compare: boolean;
-  measure: Measure;
+  measure: PageMeasure;
   dimensions: Record<DimensionKey, string[]>;
 }
 
@@ -102,7 +114,7 @@ export function validateSearch(raw: Record<string, unknown>): SearchParams {
     search.range = range;
   }
   if (raw["cmp"] === "none") search.cmp = "none";
-  const measure = oneOf(MEASURES, raw["m"]);
+  const measure = oneOf(PAGE_MEASURES, raw["m"]);
   if (measure !== undefined && measure !== "tokens") search.m = measure;
   for (const { param } of DIMENSIONS) {
     const values = list(raw[param]);
@@ -122,7 +134,7 @@ export function filterState(search: SearchParams): FilterState {
     from: custom ? (search.from ?? null) : null,
     to: custom ? (search.to ?? null) : null,
     compare: search.cmp !== "none",
-    measure: oneOf(MEASURES, search.m) ?? "tokens",
+    measure: oneOf(PAGE_MEASURES, search.m) ?? "tokens",
     dimensions,
   };
 }
@@ -151,6 +163,8 @@ export function rangeDates(state: FilterState, today: string): { start: string; 
       return { start: addDays(today, -29), end: today };
     case "90d":
       return { start: addDays(today, -89), end: today };
+    case "1y":
+      return { start: addDays(today, -364), end: today };
     case "mtd":
       return { start: monthStart(today), end: today };
     case "ytd":
@@ -190,6 +204,8 @@ export function rangeLabel(state: FilterState, locale?: string): string {
       return "Last 30 days";
     case "90d":
       return "Last 90 days";
+    case "1y":
+      return "Last 365 days";
     case "mtd":
       return "Month to date";
     case "ytd":

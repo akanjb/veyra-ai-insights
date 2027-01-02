@@ -1,5 +1,5 @@
 import { useCommand } from "@/shared/api";
-import { toggleValue, useFilters, withDay } from "@/shared/filters";
+import { rankMeasure, toggleValue, useFilters, withDay } from "@/shared/filters";
 import { KpiStrip, ModelMixCard, TrendCard, hasUsage } from "@/shared/summary";
 import { CalendarCard, HoursCard, TimeCardGrid } from "@/shared/time-cards";
 import { CardGrid, ErrorState, NoUsageCard, PageBody, PageSkeleton } from "@/shared/ui";
@@ -12,7 +12,7 @@ export function OverviewPage() {
   const filters = useFilters();
   const overview = useCommand("get_overview", {
     scope: filters.scope,
-    rankBy: filters.state.measure,
+    rankBy: rankMeasure(filters.state.measure),
   });
   if (overview.isPending) return <PageSkeleton label="Loading overview" />;
   if (overview.isError)
@@ -20,27 +20,28 @@ export function OverviewPage() {
 
   const data = overview.data;
   const { state, setState } = filters;
+  const measure = rankMeasure(state.measure);
   const selectDay = (date: string) => {
     setState(withDay(state, date));
   };
   return (
     <PageBody refreshing={overview.isPlaceholderData}>
-      <KpiStrip summary={data} measure={state.measure} />
+      <KpiStrip summary={data} measure={measure} />
       <HighlightsCard highlights={data.highlights} />
       {hasUsage(data) ? (
         <>
-          <TrendCard summary={data} measure={state.measure} onSelectDate={selectDay} />
+          <TrendCard summary={data} measure={measure} onSelectDate={selectDay} />
           <CardGrid>
             <ModelMixCard
               summary={data}
-              measure={state.measure}
+              measure={measure}
               onSelect={(m) => {
                 setState(toggleValue(state, "models", m));
               }}
             />
             <ProjectsCard
               overview={data}
-              measure={state.measure}
+              measure={measure}
               onSelect={(p) => {
                 setState(toggleValue(state, "projects", p));
               }}
