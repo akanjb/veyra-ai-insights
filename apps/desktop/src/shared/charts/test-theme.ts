@@ -24,5 +24,6 @@ export const TEST_THEME: ChartTheme = {
     "#8550e6",
     "#b33f3f",
   ],
+  other: "#777777",
   seq: [],
 };

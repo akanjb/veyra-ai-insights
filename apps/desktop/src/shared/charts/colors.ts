@@ -83,7 +83,7 @@ export function modelColors(theme: ChartTheme, models: readonly ModelRef[]): Map
 
 /** Neutral colour for "Other" and unknown groups. */
 export function otherColor(theme: ChartTheme): string {
-  return theme.subtle;
+  return theme.other;
 }
 
 /** Relative luminance (WCAG) of a `#rrggbb` colour. */

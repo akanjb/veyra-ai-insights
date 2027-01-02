@@ -17,6 +17,8 @@ export interface ChartTheme {
   danger: string;
   font: string;
   data: string[];
+  /** "Other" and unknown groups. */
+  other: string;
   seq: string[];
 }
 
@@ -24,9 +26,9 @@ function read(): ChartTheme {
   const style = getComputedStyle(document.documentElement);
   const v = (name: string) => style.getPropertyValue(`--${name}`).trim();
   return {
-    text: v("text") || v("gray-12"),
-    muted: v("text-muted") || v("gray-11"),
-    subtle: v("text-subtle") || v("gray-10"),
+    text: v("text"),
+    muted: v("text-muted"),
+    subtle: v("text-subtle"),
     border: v("border"),
     surface: v("surface"),
     raised: v("surface-raised"),
@@ -35,6 +37,7 @@ function read(): ChartTheme {
     danger: v("danger"),
     font: v("font-sans") || "system-ui",
     data: Array.from({ length: 10 }, (_, i) => v(`data-${String(i + 1)}`)),
+    other: v("data-other"),
     seq: Array.from({ length: 7 }, (_, i) => v(`seq-${String(i)}`)),
   };
 }

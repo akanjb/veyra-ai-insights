@@ -1,9 +1,10 @@
 // @ts-check
 /**
  * Validates the categorical data palette in `apps/desktop/src/styles/tokens.css`
- * (docs/planning/03-ux.md §5.1), for the light and dark themes:
+ * (docs/planning/03-ux.md §5.1), for the light and dark themes and for the chart card in
+ * the logo's style:
  *
- * - every data colour has at least 3:1 contrast against the card surface (WCAG 1.4.11);
+ * - every data colour has at least 3:1 contrast against its surface (WCAG 1.4.11);
  * - every pair is clearly distinct for normal vision (CIEDE2000 ΔE ≥ 10);
  * - the six most-used slots stay distinguishable under simulated protanopia,
  *   deuteranopia and tritanopia (Machado et al. 2009, full severity; ΔE ≥ 5).
@@ -131,18 +132,23 @@ export function simulate([r, g, b], kind) {
 }
 
 /**
- * Extracts `--name: #hex` declarations from the block that follows `selector`.
+ * Extracts the `--name: #hex` declarations of every rule that lists `selector`.
  * @param {string} css @param {string} selector
  */
 export function variables(css, selector) {
-  const start = css.indexOf(`${selector} {`);
-  if (start < 0) throw new Error(`no ${selector} block`);
-  const block = css.slice(start, css.indexOf("}", start));
   /** @type {Record<string, string>} */
   const vars = {};
-  for (const m of block.matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)) {
-    if (m[1] !== undefined && m[2] !== undefined) vars[m[1]] = m[2];
+  let found = false;
+  for (const [, selectors = "", block = ""] of css
+    .replaceAll(/\/\*[\s\S]*?\*\//g, "")
+    .matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!selectors.split(",").some((s) => s.trim() === selector)) continue;
+    found = true;
+    for (const m of block.matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)) {
+      if (m[1] !== undefined && m[2] !== undefined) vars[m[1]] = m[2];
+    }
   }
+  if (!found) throw new Error(`no ${selector} block`);
   return vars;
 }
 
@@ -160,6 +166,8 @@ export function checkTheme(vars, theme) {
   }
   if (slots.length !== 10)
     failures.push(`${theme}: expected 10 data slots, found ${String(slots.length)}`);
+  const other = vars["data-other"];
+  if (other !== undefined) slots.push({ name: "data-other", rgb: parseHex(other) });
   for (const slot of slots) {
     const ratio = contrast(slot.rgb, parseHex(surface));
     if (ratio < MIN_CONTRAST)
@@ -194,6 +202,7 @@ export function checkPalette(css) {
   return [
     ...checkTheme(variables(css, ":root"), "light"),
     ...checkTheme(variables(css, ':root[data-theme="dark"]'), "dark"),
+    ...checkTheme(variables(css, '[data-chart-card="logo"]'), "chart card"),
   ];
 }
 

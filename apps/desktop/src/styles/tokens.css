@@ -10,126 +10,169 @@
 :root {
   color-scheme: light;
 
-  /* Chrome: cool-gray neutral ramp. */
-  --gray-1: #fbfcfd;
-  --gray-2: #f6f7f9;
-  --gray-3: #eef0f3;
-  --gray-4: #e6e8ec;
-  --gray-5: #dfe2e7;
-  --gray-6: #d5d9df;
-  --gray-7: #c4c9d1;
-  --gray-8: #a9b0bb;
-  --gray-9: #7d8592;
-  --gray-10: #6b7380;
-  --gray-11: #4b5260;
-  --gray-12: #1a1d24;
+  /* Chrome: neutrals with a trace of the logo's violet. */
+  --gray-3: #f2f1f8;
+  --gray-4: #eeedf5;
+  --gray-6: #cfcfdd;
+  --gray-9: #8d90a6;
 
-  --bg: #f4f5f8;
+  --bg: #f6f6f9;
+  --sidebar: #fcfcfd;
   --surface: #ffffff;
   --surface-raised: #ffffff;
-  --surface-sunken: var(--gray-2);
-  --border: #e3e6eb;
-  --border-strong: #cfd4dc;
-  --text: var(--gray-12);
-  --text-muted: var(--gray-11);
-  --text-subtle: var(--gray-10);
+  --surface-sunken: var(--gray-4);
+  --border: #e9e9f0;
+  --border-strong: #cfcfdd;
+  --text: #14142b;
+  --text-muted: #54546e;
+  --text-subtle: #696982;
 
-  /* One accent: focus, selection and primary actions only. */
-  --accent: #3b4fd8;
-  --accent-hover: #3243bd;
-  --accent-soft: #e9ecfc;
+  /* One accent, the logo's violet: focus, selection and primary actions only. */
+  --accent: #5b3bd8;
+  --accent-hover: #4a2bb5;
+  --accent-soft: #ece8fc;
   --accent-text: #ffffff;
 
   /* Semantic states: never "more" or "less". */
   --success: #2b8a3e;
   --warning: #b35c00;
   --danger: #c92a2a;
-  --info: var(--accent);
 
   /* Data: 10 categorical slots, validated by tooling/palette/check-palette.js.
-     Slots 1–3 are the Anthropic, OpenAI and Google identity hues. */
-  --data-1: #d0602a;
-  --data-2: #0e8f7e;
-  --data-3: #3567d6;
-  --data-4: #b5179e;
-  --data-5: #8f5b00;
-  --data-6: #5d6b80;
-  --data-7: #0a84a3;
-  --data-8: #448a26;
-  --data-9: #8550e6;
-  --data-10: #b33f3f;
+     Slots 1–3, the logo's violet, teal and blue, are the Anthropic, OpenAI and Google
+     identity hues. */
+  --data-1: #5b3bd8;
+  --data-2: #0ea58c;
+  --data-3: #2f86e0;
+  --data-4: #1c3b59;
+  --data-5: #b15dae;
+  --data-6: #13778b;
+  --data-7: #c63f63;
+  --data-8: #174a3c;
+  --data-9: #421b50;
+  --data-10: #6e6c84;
+  /* "Other" and unknown groups. */
+  --data-other: #8d90a6;
 
-  /* Sequential ramp (calendar, heatmaps): lightest to strongest. */
-  --seq-0: #eef0f5;
-  --seq-1: #d6ddfb;
-  --seq-2: #b1bff6;
-  --seq-3: #8a9ef0;
-  --seq-4: #627ce6;
-  --seq-5: #3f59d4;
-  --seq-6: #2a3ea6;
+  /* Sequential ramp (calendar, heatmaps, treemap): nothing, then lightest to strongest. */
+  --seq-0: #eeedf5;
+  --seq-1: #ddd5fb;
+  --seq-2: #cabdf7;
+  --seq-3: #b6a5f3;
+  --seq-4: #8a70e6;
+  --seq-5: #6a4ad0;
+  --seq-6: #4a2bb5;
 
-  --shadow-overlay: 0 12px 32px -8px rgb(16 20 28 / 0.18), 0 2px 6px rgb(16 20 28 / 0.08);
+  --shadow-card: 0 1px 2px rgb(20 20 60 / 0.04), 0 8px 24px -18px rgb(20 20 60 / 0.25);
+  --shadow-overlay: 0 12px 32px -8px rgb(20 20 60 / 0.18), 0 2px 6px rgb(20 20 60 / 0.08);
+
+  /* The logo's gradient: along a line, and as the fill of the one primary action. */
+  --brand-1: #a78bfa;
+  --brand-2: #5b7cf0;
+  --brand-3: #38bdf8;
+  --brand-4: #3fd9c0;
+  --brand-line: linear-gradient(90deg, var(--brand-1), var(--brand-3), var(--brand-4));
+  --brand-fill: linear-gradient(105deg, #6d4ae6, #3f6fe6 60%, #0d7d89);
+}
+
+/* The dark theme's colours for data and states also serve the chart card in the logo's style, which is
+   dark in both themes. */
+:root[data-theme="dark"],
+[data-chart-card="logo"] {
+  --data-1: #a283f6;
+  --data-2: #17a596;
+  --data-3: #2f72d6;
+  --data-4: #86caf4;
+  --data-5: #d699cc;
+  --data-6: #cfeae6;
+  --data-7: #e96d8c;
+  --data-8: #73deb1;
+  --data-9: #d1d1fa;
+  --data-10: #b04a9c;
+  --data-other: #6f7490;
+
+  --seq-0: #1e2036;
+  --seq-1: #352b66;
+  --seq-2: #43357f;
+  --seq-3: #54419c;
+  --seq-4: #7d62d6;
+  --seq-5: #967ceb;
+  --seq-6: #b39cff;
+
+  --accent: #a283f6;
+  --accent-hover: #b39cff;
+  --accent-soft: #2c2650;
+  --accent-text: #120e24;
+
+  --success: #51cf66;
+  --warning: #ffa94d;
+  --danger: #ff6b6b;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --gray-1: #0c0e12;
-  --gray-2: #111419;
-  --gray-3: #171b22;
-  --gray-4: #1c2129;
-  --gray-5: #222831;
-  --gray-6: #2a313b;
-  --gray-7: #353e4a;
-  --gray-8: #485260;
-  --gray-9: #6b7584;
-  --gray-10: #7a8494;
-  --gray-11: #a8b0bd;
-  --gray-12: #e8ebf0;
+  --gray-3: #1e2038;
+  --gray-4: #22243b;
+  --gray-6: #3a3d5c;
+  --gray-9: #6f7490;
 
-  --bg: #0b0d11;
-  --surface: #12151b;
-  --surface-raised: #171b22;
-  --surface-sunken: #0e1015;
-  --border: #232832;
-  --border-strong: #313846;
-  --text: var(--gray-12);
-  --text-muted: var(--gray-11);
-  --text-subtle: var(--gray-10);
+  --bg: #0b0c14;
+  --sidebar: #131523;
+  --surface: #14162a;
+  --surface-raised: #1a1c31;
+  --border: #24263d;
+  --border-strong: #3a3d5c;
+  --text: #f2f2fb;
+  --text-muted: #bdbdd6;
+  --text-subtle: #8e8eaa;
 
-  --accent: #7d8dff;
-  --accent-hover: #93a1ff;
-  --accent-soft: #1d2346;
-  --accent-text: #0b0d11;
-
-  --success: #51cf66;
-  --warning: #ffa94d;
-  --danger: #ff6b6b;
-
-  --data-1: #f0864f;
-  --data-2: #2bc4ad;
-  --data-3: #6f97ff;
-  --data-4: #e05cc8;
-  --data-5: #d9b44a;
-  --data-6: #94a3b8;
-  --data-7: #34c3e0;
-  --data-8: #7cc45a;
-  --data-9: #a98bfa;
-  --data-10: #ff7b7b;
-
-  --seq-0: #181c25;
-  --seq-1: #1f2747;
-  --seq-2: #2b386a;
-  --seq-3: #394b92;
-  --seq-4: #4e65bd;
-  --seq-5: #6e85e6;
-  --seq-6: #a3b3ff;
-
+  --shadow-card: 0 0 #0000;
   --shadow-overlay: 0 16px 40px -8px rgb(0 0 0 / 0.6), 0 2px 8px rgb(0 0 0 / 0.4);
+}
+
+/*
+ * The chart card (docs/planning/03-ux.md §5.2), the one focal point of a page. In the
+ * logo's style it is the logo's own deep surface, in both themes; in the white style it is
+ * a card of the light theme with a trace of the same glow.
+ */
+[data-chart-card] {
+  --chart-card-fill: radial-gradient(
+      560px 300px at 66% 118%,
+      rgb(91 95 240 / 0.09),
+      transparent 70%
+    )
+    var(--surface);
+  --chart-card-edge: var(--border);
+  --chart-card-shadow: var(--shadow-card);
+}
+
+[data-chart-card="logo"],
+:root[data-theme="dark"] [data-chart-card] {
+  color-scheme: dark;
+
+  --surface: #1a1d33;
+  --surface-raised: #2a2e52;
+  --border: rgb(255 255 255 / 0.1);
+  --border-strong: rgb(255 255 255 / 0.2);
+  --gray-3: rgb(255 255 255 / 0.08);
+  --gray-4: rgb(255 255 255 / 0.09);
+  --gray-6: rgb(255 255 255 / 0.2);
+  --text: #ffffff;
+  --text-muted: #c3c4e0;
+  --text-subtle: #9193b8;
+
+  --chart-card-fill:
+    radial-gradient(560px 300px at 66% 118%, rgb(91 95 240 / 0.42), transparent 70%),
+    linear-gradient(155deg, #1a1d33, #07080f);
+  --chart-card-edge: transparent;
+  --chart-card-shadow:
+    0 24px 48px -30px rgb(25 20 90 / 0.75), inset 0 1px 0 rgb(255 255 255 / 0.14);
 }
 
 @theme inline {
   --color-bg: var(--bg);
+  --color-sidebar: var(--sidebar);
   --color-surface: var(--surface);
   --color-raised: var(--surface-raised);
   --color-sunken: var(--surface-sunken);
@@ -162,10 +205,13 @@
   --text-2xl: 32px;
   --text-3xl: 40px;
 
-  --radius-control: 6px;
-  --radius-card: 10px;
-  --radius-sheet: 14px;
+  --radius-item: 7px;
+  --radius-control: 9px;
+  --radius-card: 16px;
+  --radius-feature: 20px;
+  --radius-sheet: 16px;
 
+  --shadow-card: var(--shadow-card);
   --shadow-overlay: var(--shadow-overlay);
 
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
