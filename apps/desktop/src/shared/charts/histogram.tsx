@@ -33,7 +33,7 @@ interface ItemParam {
   dataIndex?: number;
 }
 
-function histogramOption(
+export function histogramOption(
   theme: ChartTheme,
   bins: readonly HistogramBin[],
   counted: string,

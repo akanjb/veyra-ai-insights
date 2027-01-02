@@ -42,6 +42,7 @@ export function ShareCard({ models }: { models: Models }) {
           series={series}
           format={percent}
           label="Provider share per day"
+          shares
         />
       }
       table={

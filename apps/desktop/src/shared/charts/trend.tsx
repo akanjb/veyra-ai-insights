@@ -112,6 +112,7 @@ export function trendOption(
   overlayAxis: OverlayAxis,
   average: number | null,
   totals: TrendTotals | undefined,
+  shares = false,
 ): ChartOption {
   const area = dates.length > 31;
   const named = series.length + (overlay === undefined ? 0 : 1);
@@ -123,10 +124,10 @@ export function trendOption(
     yAxis:
       overlay !== undefined && overlayAxis === "own"
         ? [
-            valueAxis(theme, format),
+            valueAxis(theme, format, { shares }),
             { ...valueAxis(theme, format), position: "right", splitLine: { show: false } },
           ]
-        : valueAxis(theme, format),
+        : valueAxis(theme, format, { shares }),
     tooltip: {
       ...tooltipStyle(theme),
       trigger: "axis",
@@ -154,6 +155,7 @@ export function StackedTrend({
   overlayAxis = "shared",
   average = null,
   totals,
+  shares = false,
   onSelectDate,
 }: {
   dates: readonly string[];
@@ -164,6 +166,8 @@ export function StackedTrend({
   overlayAxis?: OverlayAxis;
   average?: number | null;
   totals?: TrendTotals;
+  /** The values are parts of 1, not counts. */
+  shares?: boolean;
   onSelectDate?: (date: string) => void;
 }) {
   const theme = useChartTheme();
@@ -177,6 +181,7 @@ export function StackedTrend({
     overlayAxis,
     average,
     totals,
+    shares,
   );
   return (
     <Chart

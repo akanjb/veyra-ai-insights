@@ -69,10 +69,19 @@ export function categoryAxis(theme: ChartTheme, labels: readonly string[]) {
   };
 }
 
-/** A value axis with gridlines and formatted labels. */
-export function valueAxis(theme: ChartTheme, format: (v: number) => string) {
+/**
+ * A value axis with gridlines and formatted labels. Every measure is counted in whole units
+ * (tokens, requests, nano-dollars, milliseconds), so its steps are whole too: rounded
+ * fractions would label two gridlines alike. Only `shares` (0–1) have steps below one.
+ */
+export function valueAxis(
+  theme: ChartTheme,
+  format: (v: number) => string,
+  { shares = false }: { shares?: boolean } = {},
+) {
   return {
     type: "value",
+    minInterval: shares ? 0 : 1,
     splitLine: { lineStyle: { color: theme.border } },
     axisLabel: { color: theme.subtle, formatter: (v: number) => format(v) },
   };

@@ -3,9 +3,11 @@ import * as echarts from "echarts/core";
 import { SVGRenderer } from "echarts/renderers";
 import { describe, expect, it } from "vitest";
 
+import { fmt } from "../format";
 import { dayLabel } from "./axes";
 import type { ChartOption } from "./chart";
 import { groupedOption } from "./grouped";
+import { histogramOption } from "./histogram";
 import { TEST_THEME as theme } from "./test-theme";
 import { trendOption } from "./trend";
 import { waterfallOption, type WaterfallBar } from "./waterfall";
@@ -37,6 +39,54 @@ describe("the average line of a daily trend", () => {
       expect(drawn(dates, 10)).toContain("Average");
       expect(drawn(dates, null)).not.toContain("Average");
     }
+  });
+});
+
+describe("a value axis", () => {
+  const repeated = (labels: string[]) => labels.filter((l, i) => labels.indexOf(l) !== i);
+
+  it.each([0, 1, 2, 3, 7, 4200])("labels each step of %i counted once", (count) => {
+    const bins = [
+      { lower: 0, upper: 1, count: 0, share: 0 },
+      { lower: 1, upper: 2, count, share: 1 },
+    ];
+    const size = (bound: number) => `size ${String(bound)}`;
+    const histogram = texts(histogramOption(theme, bins, "Sessions", size, ""), 600);
+    const trend = texts(
+      trendOption(
+        theme,
+        ["2026-11-01"],
+        [{ name: "App", color: "#0000ff", values: [count] }],
+        fmt.compact,
+        undefined,
+        "shared",
+        null,
+        undefined,
+      ),
+      600,
+    );
+    expect(histogram).toContain("0");
+    expect(repeated(histogram)).toEqual([]);
+    expect(repeated(trend)).toEqual([]);
+  });
+
+  it("keeps the steps below one for shares", () => {
+    const series = [{ name: "Anthropic", color: "#0000ff", values: [1] }];
+    const shares = texts(
+      trendOption(
+        theme,
+        ["2026-11-01"],
+        series,
+        fmt.percent,
+        undefined,
+        "shared",
+        null,
+        undefined,
+        true,
+      ),
+      600,
+    );
+    expect(shares).toContain("60%");
   });
 });
 
