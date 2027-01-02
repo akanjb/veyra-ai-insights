@@ -1,8 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun } from "lucide-react";
 
+import { useCommand } from "@/shared/api";
 import { ScrollPane, Segmented, Tip, cn } from "@/shared/ui";
 
+import { Brand } from "../brand";
 import { PAGES } from "../navigation";
 import { nextTheme, useResolvedTheme, useTheme, type ThemePreference } from "../theme";
 
@@ -13,20 +15,6 @@ const THEMES: readonly { value: ThemePreference; label: string }[] = [
 ];
 
 const THEME_ICON = { light: Sun, system: Monitor, dark: Moon } as const;
-
-function Brand({ collapsed }: { collapsed: boolean }) {
-  return (
-    <div className="flex h-14 items-center gap-2 px-4">
-      <span
-        aria-hidden
-        className="grid size-7 place-items-center rounded-control bg-accent text-sm font-bold text-on-accent"
-      >
-        V
-      </span>
-      {collapsed ? null : <span className="text-md font-semibold tracking-tight">Veyra</span>}
-    </div>
-  );
-}
 
 function NavList({ collapsed }: { collapsed: boolean }) {
   const sections = [...new Set(PAGES.map((p) => p.section))];
@@ -93,6 +81,8 @@ function ThemeControl({ collapsed }: { collapsed: boolean }) {
 
 /** Grouped navigation; collapses to an icon rail (shortcut "["). */
 export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+  // The first open after the computer was started has the large opening screen instead.
+  const laterOpen = useCommand("get_start_status", {}).data?.firstOpen === false;
   return (
     <aside
       className={cn(
@@ -100,7 +90,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
         collapsed ? "w-14" : "w-56",
       )}
     >
-      <Brand collapsed={collapsed} />
+      <Brand collapsed={collapsed} animated={laterOpen} />
       <ScrollPane className="py-2">
         <NavList collapsed={collapsed} />
       </ScrollPane>

@@ -4,12 +4,13 @@
  * start with an empty database.
  */
 import type { StartProblem, StartStatus } from "@veyra/contracts";
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { BackupList, CopyDiagnostics } from "@/modules/storage";
 import { useCommand, useCommandAction } from "@/shared/api";
 import { Button, Card, FormError, Modal } from "@/shared/ui";
 
+import { OpeningScreen, prefersStill } from "./brand";
 import { Screen } from "./screen";
 
 /** How often to look whether the database is open. */
@@ -141,8 +142,16 @@ export function StartGate({ children }: { children: ReactNode }) {
   const status = useCommand("get_start_status", {}, settled ? {} : { refetchMs: POLL_MS });
   const phase = status.data?.phase;
   if (!settled && phase !== undefined && phase !== "starting") setSettled(true);
+  const [greeted, setGreeted] = useState(prefersStill);
+  const endGreeting = useCallback(() => {
+    setGreeted(true);
+  }, []);
   if (status.data?.phase === "failed") return <Failed status={status.data} />;
-  // Without an answer the pages say best themselves what does not work.
-  if (phase === "ready" || status.isError) return children;
-  return <Opening />;
+  return (
+    <>
+      {/* Without an answer the pages say best themselves what does not work. */}
+      {phase === "ready" || status.isError ? children : <Opening />}
+      {status.data?.firstOpen === true && !greeted ? <OpeningScreen onEnd={endGreeting} /> : null}
+    </>
+  );
 }

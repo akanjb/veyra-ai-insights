@@ -33,6 +33,7 @@ async function createClient(): Promise<ApiClient | null> {
     const search = new URLSearchParams(window.location.search);
     return createFixtureApiClient({
       fresh: search.has("fresh"),
+      firstOpen: search.has("firstOpen"),
       startProblem: search.get("start") as StartProblem | null,
     });
   }

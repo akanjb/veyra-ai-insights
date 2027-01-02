@@ -71,6 +71,11 @@
     background-color: var(--accent-hover);
   }
 
+  /* While the opening screen shows, its own logo stands in for the sidebar's. */
+  [data-opening] [data-brand-mark] {
+    visibility: hidden;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
