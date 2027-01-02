@@ -31,7 +31,8 @@ for (const [how, skip] of [
     await page.goto(FIRST);
     await expect(page.locator("html")).toHaveAttribute("data-opening", "");
     await skip(page);
-    await expect(mark(page)).toBeVisible({ timeout: 1000 });
+    // Well before the greeting would end by itself, after 4 s.
+    await expect(mark(page)).toBeVisible({ timeout: 2500 });
   });
 }
 

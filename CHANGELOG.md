@@ -142,6 +142,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
   - Architecture decision records 0001–0020.
 
 ### Fixed
+- Models of one provider have different shades again in the light theme of the installed app; a build writes the white they are mixed with in a short form that was not understood.
 - **OpenCode sessions.** The messages that a fork copies in OpenCode 1.x are no longer counted a second time. A database that `OPENCODE_DB` gives a name of its own is read. Tool calls of models that number their calls anew in every session, such as Kimi, are all counted instead of only the first session's.
 - **Past long-context prices.** Requests above 200,000 prompt tokens cost what Anthropic charged for them at the time: Sonnet 4 and 4.5, and Opus 4.6 and Sonnet 4.6 until 13 March 2026. They were priced at the standard rate, which was too low.
 - **Models used through cloud platforms.** The names Amazon Bedrock and Google Vertex AI give Claude models, and dated snapshots that are not listed one by one, are recognised and priced.

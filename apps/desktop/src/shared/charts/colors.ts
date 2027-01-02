@@ -17,10 +17,12 @@ const CATEGORY_START = 3;
 const MAX_TINT = 0.75;
 const tintAt = (rank: number) => MAX_TINT * (1 - 0.65 ** rank);
 
+/** Red, green and blue (0–255) of `#rrggbb`. */
+const channels = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+
 /** `hex` mixed toward `toward` by `amount` (0–1). */
 export function tint(hex: string, amount: number, toward: string): string {
-  const parse = (h: string) => [1, 3, 5].map((i) => Number.parseInt(h.slice(i, i + 2), 16));
-  const [a, b] = [parse(hex), parse(toward)];
+  const [a, b] = [channels(hex), channels(toward)];
   if (a.some(Number.isNaN) || b.some(Number.isNaN)) return hex;
   return `#${a
     .map((c, i) =>
@@ -109,11 +111,11 @@ export function otherColor(theme: ChartTheme): string {
 
 /** Relative luminance (WCAG) of a `#rrggbb` colour. */
 function luminance(hex: string): number {
-  const channel = (i: number) => {
-    const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+  const [r = 0, g = 0, b = 0] = channels(hex).map((channel) => {
+    const c = channel / 255;
     return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
 const DARK_TEXT = "#0b0d11";

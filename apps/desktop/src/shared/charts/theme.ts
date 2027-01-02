@@ -39,8 +39,14 @@ function onSurface<T>(surface: ChartCardStyle | null, read: (style: CSSStyleDecl
   }
 }
 
+/** A token's value; colours as `#rrggbb`, which a build shortens where it can (`#fff`). */
+export function tokenValue(value: string): string {
+  const text = value.trim();
+  return /^#[\da-f]{3}$/i.test(text) ? text.replace(/[\da-f]/gi, "$&$&") : text;
+}
+
 function themeOf(style: CSSStyleDeclaration): ChartTheme {
-  const v = (name: string) => style.getPropertyValue(`--${name}`).trim();
+  const v = (name: string) => tokenValue(style.getPropertyValue(`--${name}`));
   return {
     text: v("text"),
     muted: v("text-muted"),

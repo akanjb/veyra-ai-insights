@@ -38,7 +38,9 @@ describe("the boxes of a treemap", () => {
       for (const [i, box] of treemapBoxes(shares, { ...area, width }).entries()) {
         const name = names[i] ?? "";
         const label = boxLabel(box, name, ["4.8M · 11%", "11%"], measure);
-        const fits = label.name !== null && measure(name, label.name.font) <= box.width - 20;
+        const fits =
+          label.lines.join("") === name &&
+          label.lines.every((line) => measure(line, label.font) <= label.width);
         expect(fits, `${name} at ${String(width)}`).toBe(true);
       }
     }
@@ -55,15 +57,43 @@ describe("the text of a box", () => {
   const values = ["4.8M · 11%", "11%"];
   it("gives way step by step: a smaller name, a shorter value, then none", () => {
     expect(boxLabel({ width: 200, height: 80 }, "docs-site", values, measure)).toEqual({
-      name: { font: { size: 12.5, weight: 600 }, width: 180 },
+      lines: ["docs-site"],
+      font: { size: 12.5, weight: 600 },
+      width: 180,
+      top: 6,
       value: "4.8M · 11%",
     });
     expect(boxLabel({ width: 78, height: 80 }, "docs-site", values, measure)).toEqual({
-      name: { font: { size: 11, weight: 600 }, width: 58 },
+      lines: ["docs-site"],
+      font: { size: 11, weight: 600 },
+      width: 58,
+      top: 6,
       value: "11%",
     });
     expect(boxLabel({ width: 200, height: 36 }, "docs-site", values, measure).value).toBeNull();
-    expect(boxLabel({ width: 40, height: 80 }, "docs-site", values, measure).name).toBeNull();
-    expect(boxLabel({ width: 200, height: 20 }, "docs-site", values, measure).name).toBeNull();
+    expect(boxLabel({ width: 40, height: 80 }, "site", values, measure).lines).toEqual([]);
+    expect(boxLabel({ width: 200, height: 22 }, "docs-site", values, measure).lines).toEqual([]);
+  });
+
+  it("sits in the middle of a low box", () => {
+    const label = boxLabel({ width: 200, height: 25 }, "docs-site", values, measure);
+    expect(label).toMatchObject({ lines: ["docs-site"], top: 4, value: null });
+  });
+
+  it("divides a long name after a mark, where there is room for two lines", () => {
+    const long = (height: number, name = "storefront-administration") =>
+      boxLabel({ width: 130, height }, name, values, measure);
+    expect(long(80)).toMatchObject({
+      lines: ["storefront-", "administration"],
+      value: "4.8M · 11%",
+    });
+    expect(long(42)).toMatchObject({
+      lines: ["storefront-", "administration"],
+      top: 4,
+      value: null,
+    });
+    expect(long(39).lines).toEqual(["storefront-administration"]);
+    expect(long(80, "storefrontadministration").lines).toHaveLength(1);
+    expect(long(80, "storefront administration").lines).toEqual(["storefront", "administration"]);
   });
 });

@@ -12,8 +12,8 @@ export interface Box {
 
 /** Of two ways to divide an area, side by side is for one this many times as wide as high. */
 const SIDE_BY_SIDE = 1.4;
-/** The least room for a name, or a name and a share, in pixels. */
-const ROOM = { width: 92, height: 29 } as const;
+/** The least room for a name, in pixels. */
+const ROOM = { width: 92, height: 23 } as const;
 
 /** Whether two parts go side by side: the way that leaves the smaller one room for its name. */
 function besideEachOther({ width, height }: Box, smaller: number): boolean {
@@ -65,8 +65,9 @@ export interface TextFont {
 /** The width of a text in pixels. */
 export type Measure = (text: string, font: TextFont) => number;
 
-/** Room between a box's edge and its text. */
+/** Room between a box's edge and its text; a low box has less above and below. */
 export const BOX_INSET = { x: 10, y: 6 } as const;
+const LOW_INSET = 3;
 const NAME_FONT: TextFont = { size: 12.5, weight: 600 };
 const SMALL_NAME_FONT: TextFont = { size: 11, weight: 600 };
 export const NAME_LINE = 17;
@@ -76,12 +77,25 @@ export const VALUE_LINE = 15;
 const MIN_NAME = 48;
 
 export interface BoxLabel {
-  /** `null` where the box has no room for it; the tooltip and the table have it. */
-  name: { font: TextFont; width: number } | null;
+  /** The lines of the name; none where the box has no room for it: the tooltip and the table have it. */
+  lines: readonly string[];
+  font: TextFont;
+  /** The room for each line; only a single line can be longer, and is cut there. */
+  width: number;
+  /** From the box's upper edge to the text. */
+  top: number;
   value: string | null;
 }
 
-/** What a box says: its name, smaller if need be, and the longest of the values that fits. */
+/** A name on two lines that both fit, divided after a space or a mark such as "-" or "/". */
+function twoLines(name: string, fits: (line: string) => boolean): string[] | undefined {
+  const ends = [...name.matchAll(/[\s/\\_.-]+(?=[^\s/\\_.-])/g)].map((m) => m.index + m[0].length);
+  return ends
+    .map((end) => [name.slice(0, end).trimEnd(), name.slice(end)])
+    .findLast((lines) => lines.every(fits));
+}
+
+/** What a box says: its name, smaller or on two lines if need be, and the longest value that fits. */
 export function boxLabel(
   box: Pick<Box, "width" | "height">,
   name: string,
@@ -90,12 +104,18 @@ export function boxLabel(
 ): BoxLabel {
   const width = box.width - 2 * BOX_INSET.x;
   const height = box.height - 2 * BOX_INSET.y;
-  const fitting = [NAME_FONT, SMALL_NAME_FONT].find((font) => measure(name, font) <= width);
-  if (height < NAME_LINE || (fitting === undefined && width < MIN_NAME))
-    return { name: null, value: null };
+  const topOf = (count: number) => Math.min(BOX_INSET.y, (box.height - count * NAME_LINE) / 2);
+  const whole = [NAME_FONT, SMALL_NAME_FONT].find((font) => measure(name, font) <= width);
+  const font = whole ?? SMALL_NAME_FONT;
+  const divided =
+    whole === undefined && topOf(2) >= LOW_INSET
+      ? twoLines(name, (line) => measure(line, font) <= width)
+      : undefined;
+  const readable = whole !== undefined || divided !== undefined || width >= MIN_NAME;
+  const lines = topOf(1) >= LOW_INSET && readable ? (divided ?? [name]) : [];
   const value =
-    height < NAME_LINE + VALUE_LINE
+    lines.length === 0 || height < lines.length * NAME_LINE + VALUE_LINE
       ? undefined
       : values.find((text) => measure(text, VALUE_FONT) <= width);
-  return { name: { font: fitting ?? SMALL_NAME_FONT, width }, value: value ?? null };
+  return { lines, font, width, top: topOf(lines.length), value: value ?? null };
 }

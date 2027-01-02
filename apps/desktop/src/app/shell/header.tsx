@@ -29,6 +29,18 @@ function useNow(intervalMs: number): number {
   return now;
 }
 
+/** One fact of the status line, after the dot that parts it from the one before. */
+function Fact({ children }: { children: ReactNode }) {
+  return (
+    <span className="flex items-center gap-x-1.5">
+      <span aria-hidden className="-mr-1.5 w-3.75 text-center">
+        ·
+      </span>
+      {children}
+    </span>
+  );
+}
+
 /** How fresh the data is, whether its sources are healthy, and how accurate it is. */
 function Status({
   sources,
@@ -43,21 +55,25 @@ function Status({
   const enabled = sources.filter((s) => s.enabled);
   const status = overallHealth(sources);
   const updated = Math.max(lastChange ?? 0, ...enabled.map((s) => s.lastSuccessAt ?? 0));
+  const health = (
+    <Tip content="Open Sources & Health">
+      <Link to="/sources" className="hover:text-text">
+        {status.label}
+      </Link>
+    </Tip>
+  );
   return (
-    <div className="flex flex-wrap items-center gap-x-1.5 text-[11.5px] text-subtle">
-      <HealthDot tone={status.tone} />
-      {updated > 0 ? (
-        <>
-          <span data-numeric>Updated {fmt.ago(updated, now)}</span>
-          <span aria-hidden>·</span>
-        </>
-      ) : null}
-      <Tip content="Open Sources & Health">
-        <Link to="/sources" className="hover:text-text">
-          {status.label}
-        </Link>
-      </Tip>
-      {coverage}
+    // The dot before the first fact of each line lies outside and is cut off; the facts line up
+    // with the title, and 4 px are left for a focus ring.
+    <div className="-ml-1 overflow-x-clip text-[11.5px] text-subtle">
+      <div className="-ml-2.75 flex flex-wrap">
+        <Fact>
+          <HealthDot tone={status.tone} />
+          {updated > 0 ? <span data-numeric>Updated {fmt.ago(updated, now)}</span> : health}
+        </Fact>
+        {updated > 0 ? <Fact>{health}</Fact> : null}
+        {coverage}
+      </div>
     </div>
   );
 }
@@ -122,10 +138,9 @@ function Coverage({ filters }: { filters: Filters }) {
     rankBy: rankMeasure(filters.state.measure),
   }).data?.composition;
   return (
-    <>
-      <span aria-hidden>·</span>
+    <Fact>
       <CoverageMeter composition={composition} />
-    </>
+    </Fact>
   );
 }
 

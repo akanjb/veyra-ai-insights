@@ -137,20 +137,20 @@ interface Canvas {
 function drawBox(theme: ChartTheme, item: RankItem, box: Box, format: ValueFormat) {
   const css = ({ size, weight }: TextFont) => `${String(weight)} ${String(size)}px ${theme.font}`;
   const share = fmt.percent(item.share);
-  const { name, value } = boxLabel(
+  const { lines, font, width, top, value } = boxLabel(
     box,
     item.label,
     [`${format(item.value)} · ${share}`, share],
-    (text, font) => textWidth(text, css(font)),
+    (text, of) => textWidth(text, css(of)),
   );
-  const text = (content: string, y: number, font: TextFont, width: number) => ({
+  const text = (content: string, line: number, of: TextFont) => ({
     type: "text",
     silent: true,
     style: {
       text: content,
       x: box.x + BOX_INSET.x,
-      y: box.y + BOX_INSET.y + y,
-      font: css(font),
+      y: box.y + top + line * NAME_LINE,
+      font: css(of),
       fill: readableOn(item.color),
       // Rounded up, so that a text that just fits is not cut.
       width: Math.ceil(width) + 1,
@@ -162,8 +162,8 @@ function drawBox(theme: ChartTheme, item: RankItem, box: Box, format: ValueForma
     type: "group",
     children: [
       { type: "rect", shape: { ...box, r: 9 }, style: { fill: item.color } },
-      ...(name === null ? [] : [text(item.label, 0, name.font, name.width)]),
-      ...(name === null || value === null ? [] : [text(value, NAME_LINE, VALUE_FONT, name.width)]),
+      ...lines.map((content, line) => text(content, line, font)),
+      ...(value === null ? [] : [text(value, lines.length, VALUE_FONT)]),
     ],
   };
 }
