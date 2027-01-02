@@ -18,12 +18,12 @@ const ofTokens = (share: number) => `${fmt.percent(share)} of tokens`;
 export function highlightText(highlight: Highlight): HighlightText {
   switch (highlight.kind) {
     case "busiestDay": {
-      const [day, tokens] = [fmt.day(highlight.date), MEASURE.tokens.format(highlight.tokens)];
+      const tokens = MEASURE.tokens.format(highlight.tokens);
       return {
         label: "Busiest day",
-        name: day,
+        name: fmt.shortDay(highlight.date),
         value: tokens,
-        full: `${day}: ${tokens} tokens`,
+        full: `${fmt.day(highlight.date)}: ${tokens} tokens`,
       };
     }
     case "topModel":

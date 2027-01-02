@@ -135,17 +135,22 @@ export function duration(ms: Num): string {
   return `${String(Math.floor(hours / 24))}d ${String(hours % 24)}h`;
 }
 
-/** A local calendar day (`YYYY-MM-DD`) as "8 Nov 2026". */
-export function day(isoDate: string, locale?: string): string {
+const DAY_OF_YEAR = { day: "numeric", month: "short" } as const;
+
+function calendarDay(isoDate: string, parts: Intl.DateTimeFormatOptions, locale?: string): string {
   const [y, m, d] = isoDate.split("-").map(Number);
   if (y === undefined || m === undefined || d === undefined) return isoDate;
-  return new Intl.DateTimeFormat(locale, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(Date.UTC(y, m - 1, d));
+  const format = new Intl.DateTimeFormat(locale, { ...parts, timeZone: "UTC" });
+  return format.format(Date.UTC(y, m - 1, d));
 }
+
+/** A local calendar day (`YYYY-MM-DD`) as "8 Nov 2026". */
+export const day = (isoDate: string, locale?: string): string =>
+  calendarDay(isoDate, { ...DAY_OF_YEAR, year: "numeric" }, locale);
+
+/** The same day as "8 Nov", where the full date is shown nearby. */
+export const shortDay = (isoDate: string, locale?: string): string =>
+  calendarDay(isoDate, DAY_OF_YEAR, locale);
 
 /** A calendar month (`YYYY-MM`) as "November 2026". */
 export function month(isoMonth: string, locale?: string): string {

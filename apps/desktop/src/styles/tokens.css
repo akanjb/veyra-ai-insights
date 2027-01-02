@@ -138,11 +138,10 @@
  */
 [data-chart-card] {
   --chart-card-fill: radial-gradient(
-      560px 300px at 66% 118%,
-      rgb(91 95 240 / 0.09),
-      transparent 70%
-    )
-    var(--surface);
+    560px 300px at 66% 118%,
+    rgb(91 95 240 / 0.09),
+    transparent 70%
+  );
   --chart-card-edge: var(--border);
   --chart-card-shadow: var(--shadow-card);
 }

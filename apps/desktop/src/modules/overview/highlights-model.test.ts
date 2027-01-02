@@ -8,9 +8,9 @@ describe("highlight wording", () => {
   it("phrases each kind from its figures", () => {
     const day = highlightText({ kind: "busiestDay", date: "2026-11-08", tokens: 1_200_000 });
     expect(day.label).toBe("Busiest day");
-    expect(day.name).toMatch(/2026/);
+    expect(day.name).toBe(fmt.shortDay("2026-11-08"));
     expect(day.value).toBe(fmt.compact(1_200_000));
-    expect(day.full).toMatch(/ tokens$/);
+    expect(day.full).toMatch(/2026.* tokens$/);
     expect(
       highlightText({
         kind: "topModel",

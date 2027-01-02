@@ -80,7 +80,7 @@ export function Card({ className, children, ...header }: CardProps) {
       className={cn(
         "flex min-w-0 flex-col border",
         focal
-          ? "rounded-feature border-(--chart-card-edge) bg-(image:--chart-card-fill) text-text shadow-(--chart-card-shadow)"
+          ? "rounded-feature border-(--chart-card-edge) bg-surface bg-(image:--chart-card-fill) text-text shadow-(--chart-card-shadow)"
           : "rounded-card border-border bg-surface shadow-card",
         className,
       )}
