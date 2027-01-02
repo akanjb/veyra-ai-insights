@@ -105,7 +105,7 @@ export function KpiTile(props: KpiTileProps) {
   const { label, kpi, format, accuracy, hero = false, trend, note, chosen, onChoose } = props;
   const value = format(kpi.value);
   const className = cn(
-    "group/figure relative flex h-22.5 max-w-full grow basis-[30%] flex-col justify-center bg-surface px-3.75 text-left whitespace-nowrap focus-visible:-outline-offset-2 @min-[980px]/page:basis-0",
+    "group/figure relative flex h-22.5 max-w-full grow basis-full flex-col justify-center bg-surface px-3.75 text-left whitespace-nowrap focus-visible:-outline-offset-2 @min-[360px]/page:basis-[40%] @min-[640px]/page:basis-[30%] @min-[980px]/page:basis-0",
     hero && "@min-[980px]/page:grow-[1.5]",
   );
   const content = (

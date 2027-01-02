@@ -1,4 +1,5 @@
 /** Axis options shared by the charts, so every chart's axes read the same way. */
+import { fmt } from "../format";
 import type { ChartTheme } from "./theme";
 
 /** Space around a plot, in pixels. */
@@ -14,30 +15,52 @@ export function labelledGrid(insets: Insets) {
   return { ...insets, outerBoundsMode: "same", outerBoundsContain: "axisLabel" };
 }
 
-/**
- * Labels for the days of one axis, in the locale's order ("12/31" or "31/12"), with the
- * year when the days span more than one.
- */
+const DAY_MS = 86_400_000;
+const YEAR_DAYS = 366;
+
+/** Labels for the days of one axis: "8 Nov", with the year where a day could be of two. */
 export function dayLabel(dates: readonly string[], locale?: string): (date: string) => string {
-  const years = new Set(dates.map((d) => d.slice(0, 4)));
-  const format = new Intl.DateTimeFormat(locale, {
-    month: "2-digit",
-    day: "2-digit",
-    ...(years.size > 1 ? { year: "2-digit" } : {}),
-    timeZone: "UTC",
-  });
-  return (date) => format.format(new Date(`${date}T00:00:00Z`));
+  const [first = "", last = ""] = [dates[0], dates.at(-1)];
+  const long = (Date.parse(last) - Date.parse(first)) / DAY_MS >= YEAR_DAYS;
+  return (date) => (long ? fmt.day(date, locale) : fmt.shortDay(date, locale));
 }
 
-/** A category axis of local days (`YYYY-MM-DD`). */
-export function dateAxis(theme: ChartTheme, dates: readonly string[]) {
-  const label = dayLabel(dates);
+/** Up to this many days each have a label; longer axes name their ends and the quarters. */
+const MAX_LABELS = 8;
+const LABELLED = [0, 0.25, 0.5, 0.75, 1] as const;
+
+/** The positions of an axis that have a label, evenly spread from its first to its last. */
+export function labelledDays(count: number): ReadonlySet<number> {
+  return new Set(
+    count <= MAX_LABELS
+      ? Array.from({ length: count }, (_, i) => i)
+      : LABELLED.map((part) => Math.round(part * (count - 1))),
+  );
+}
+
+/**
+ * A category axis of local days (`YYYY-MM-DD`). Where the plot is drawn from edge to edge
+ * (an area), its first and last label end with it.
+ */
+export function dateAxis(
+  theme: ChartTheme,
+  dates: readonly string[],
+  { edgeToEdge = false }: { edgeToEdge?: boolean } = {},
+) {
+  const labelled = labelledDays(dates.length);
   return {
     type: "category",
     data: dates,
+    boundaryGap: !edgeToEdge,
     axisLine: { lineStyle: { color: theme.border } },
     axisTick: { show: false },
-    axisLabel: { color: theme.subtle, formatter: label },
+    axisLabel: {
+      color: theme.subtle,
+      formatter: dayLabel(dates),
+      interval: (index: number) => labelled.has(index),
+      hideOverlap: true,
+      ...(edgeToEdge ? { alignMinLabel: "left", alignMaxLabel: "right" } : {}),
+    },
   };
 }
 
@@ -82,6 +105,8 @@ export function valueAxis(
   return {
     type: "value",
     minInterval: shares ? 0 : 1,
+    // Few gridlines; shares keep enough for round steps up to the whole.
+    splitNumber: shares ? 5 : 4,
     splitLine: { lineStyle: { color: theme.border } },
     axisLabel: { color: theme.subtle, formatter: (v: number) => format(v) },
   };

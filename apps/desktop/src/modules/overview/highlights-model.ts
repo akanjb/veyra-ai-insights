@@ -3,6 +3,8 @@ import type { Highlight } from "@veyra/contracts";
 
 import { MEASURE, fmt } from "@/shared/format";
 
+import { shortModelName } from "./overview-model";
+
 /** One highlight as a short label and its value. */
 export interface HighlightText {
   label: string;
@@ -30,7 +32,7 @@ export function highlightText(highlight: Highlight): HighlightText {
       return {
         label: "Top model",
         // The maker's name is in the hint; the model's own tells it apart.
-        name: highlight.label.replace(/^Claude /, ""),
+        name: shortModelName(highlight.label),
         value: fmt.percent(highlight.share),
         full: `${highlight.label}: ${ofTokens(highlight.share)}`,
       };

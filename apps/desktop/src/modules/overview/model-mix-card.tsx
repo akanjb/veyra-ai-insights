@@ -17,7 +17,7 @@ import { MEASURE } from "@/shared/format";
 import { modelItems } from "@/shared/summary";
 import { ChartCard, ErrorState, Segmented, Skeleton } from "@/shared/ui";
 
-import { tokenFlow, tokenKinds } from "./overview-model";
+import { shortModelName, tokenFlow, tokenKinds } from "./overview-model";
 
 const VIEWS = [
   { value: "mix", label: "Mix", hint: "Share of each model" },
@@ -58,7 +58,7 @@ function mixView({ overview, measure, onSelect }: MixProps, theme: ChartTheme): 
     accuracy: meta.estimated ? "estimated" : overview.composition.weakest,
     chart: (
       <Donut
-        items={items}
+        items={items.map((item) => ({ ...item, label: shortModelName(item.label) }))}
         format={meta.format}
         label="Model mix"
         total={meta.format(overview.kpis[TOTAL[measure].kpi].value)}

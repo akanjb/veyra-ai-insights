@@ -16,7 +16,7 @@ export function TrendCard({
   summary,
   measure,
   onSelectDate,
-}: CardProps & { onSelectDate: (date: string) => void }) {
+}: CardProps & { onSelectDate: (date: string, until?: string) => void }) {
   return (
     <ChartFocus>
       <AppTrend summary={summary} measure={measure} onSelectDate={onSelectDate} />
@@ -28,14 +28,14 @@ function AppTrend({
   summary,
   measure,
   onSelectDate,
-}: CardProps & { onSelectDate: (date: string) => void }) {
+}: CardProps & { onSelectDate: (date: string, until?: string) => void }) {
   const theme = useChartTheme();
   const { hidden, toggle } = useHiddenApps(summary.apps);
   const { apps, ...trend } = trendInput(summary, measure, theme, hidden);
   const meta = MEASURE[measure];
   return (
     <TrendPanel
-      title={`Daily ${meta.label.toLowerCase()} by application`}
+      subject={`${meta.label.toLowerCase()} by application`}
       definition="Use per local day; click a day to narrow the period to it, and an application's name to hide or show it. The average is per day of the period up to today, days without usage included."
       accuracy={meta.estimated ? "estimated" : summary.composition.weakest}
       trend={trend}

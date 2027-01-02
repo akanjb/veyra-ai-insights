@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Info, Table2, LineChart, TriangleAlert } from "lucide-react";
 
 import { userMessage } from "../api";
-import { AccuracyBadge, type AccuracyLabel } from "./accuracy";
+import { AccuracyBadge, accuracyHint, type AccuracyLabel } from "./accuracy";
 import { ChartSurface, chartCardStyle, useChartSurface } from "./chart-surface";
 import { Button, Tip, cn } from "./primitives";
 
@@ -31,6 +31,8 @@ function CardHeader({
   actions,
   focal,
 }: Omit<CardProps, "children" | "className"> & { focal: boolean }) {
+  // Exact is the rule, so it is said with the definition; only what is not exact stands out.
+  const exact = accuracy === "exact" && definition !== undefined;
   return (
     // Actions that do not fit beside the title move below it.
     <header
@@ -42,15 +44,14 @@ function CardHeader({
       <div className="flex max-w-full min-w-0 items-center gap-2">
         <h2
           className={cn(
-            "truncate font-semibold tracking-[-0.01em]",
+            "min-w-0 font-semibold tracking-[-0.01em]",
             focal ? "text-[15px]" : "text-[13.5px]",
           )}
-          title={title}
         >
           {title}
         </h2>
         {definition === undefined ? null : (
-          <Tip content={definition}>
+          <Tip content={exact ? `${definition} ${accuracyHint("exact")}` : definition}>
             <button
               type="button"
               aria-label={`About ${title}`}
@@ -60,7 +61,7 @@ function CardHeader({
             </button>
           </Tip>
         )}
-        <AccuracyBadge kind={accuracy} />
+        <AccuracyBadge kind={exact ? null : accuracy} />
       </div>
       <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">
         {actions}

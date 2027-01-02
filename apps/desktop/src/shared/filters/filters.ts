@@ -217,9 +217,9 @@ export function rangeLabel(state: FilterState, locale?: string): string {
   }
 }
 
-/** Narrows the period to one local day (drill-down from a chart). */
-export function withDay(state: FilterState, date: string): FilterState {
-  return { ...state, range: "custom", from: date, to: date };
+/** Narrows the period to one local day, or the days until another (drill-down from a chart). */
+export function withDay(state: FilterState, date: string, until = date): FilterState {
+  return { ...state, range: "custom", from: date, to: until };
 }
 
 /** Adds `value` to a dimension's filter, or removes it when present. */

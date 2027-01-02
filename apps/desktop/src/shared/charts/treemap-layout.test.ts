@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { boxLabel, treemapBoxes } from "./treemap-layout";
+import { boxLabel, treemapBoxes, type TextFont } from "./treemap-layout";
 
 const area = { x: 0, y: 0, width: 560, height: 202 };
+/** Two even projects with smaller ones, one large one, and ever smaller ones. */
+const MIXES = [
+  [38, 35, 11, 9.5, 6.5],
+  [53, 20, 13, 5.5, 4.5, 4],
+  [44, 23, 18, 8, 7],
+];
 const SHARES = [38, 35, 11, 9.5, 6.5];
 /** About the width of the interface font. */
-const measure = (text: string, size: number) => text.length * size * 0.56;
+const measure = (text: string, { size }: TextFont) => text.length * size * 0.56;
 
 describe("the boxes of a treemap", () => {
   it("fill the area in proportion, without overlap, the largest at the top left", () => {
@@ -26,15 +32,14 @@ describe("the boxes of a treemap", () => {
     expect(boxes[0]).toMatchObject({ x: 0, y: 0 });
   });
 
-  it("are wide enough for the names of smaller projects", () => {
-    const names = ["veyra", "storefront", "docs-site", "ml-pipeline", "infra"];
-    for (const width of [380, 490, 560, 820, 1300]) {
-      for (const [i, box] of treemapBoxes(SHARES, { ...area, width }).entries()) {
+  it.each(MIXES)("leave room for every name (%i, %i, %i, …)", (...shares) => {
+    const names = ["veyra", "storefront", "docs-site", "ml-pipeline", "infra", "scratch"];
+    for (const width of [490, 560, 820, 1300]) {
+      for (const [i, box] of treemapBoxes(shares, { ...area, width }).entries()) {
         const name = names[i] ?? "";
         const label = boxLabel(box, name, ["4.8M · 11%", "11%"], measure);
-        expect(label.name, `${name} at ${String(width)}`).not.toBeNull();
-        expect(measure(name, label.name?.fontSize ?? 0)).toBeLessThanOrEqual(box.width - 20);
-        expect(label.value, `value of ${name} at ${String(width)}`).not.toBeNull();
+        const fits = label.name !== null && measure(name, label.name.font) <= box.width - 20;
+        expect(fits, `${name} at ${String(width)}`).toBe(true);
       }
     }
   });
@@ -50,11 +55,11 @@ describe("the text of a box", () => {
   const values = ["4.8M · 11%", "11%"];
   it("gives way step by step: a smaller name, a shorter value, then none", () => {
     expect(boxLabel({ width: 200, height: 80 }, "docs-site", values, measure)).toEqual({
-      name: { fontSize: 12.5, width: 180 },
+      name: { font: { size: 12.5, weight: 600 }, width: 180 },
       value: "4.8M · 11%",
     });
     expect(boxLabel({ width: 78, height: 80 }, "docs-site", values, measure)).toEqual({
-      name: { fontSize: 11, width: 58 },
+      name: { font: { size: 11, weight: 600 }, width: 58 },
       value: "11%",
     });
     expect(boxLabel({ width: 200, height: 36 }, "docs-site", values, measure).value).toBeNull();

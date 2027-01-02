@@ -5,9 +5,21 @@ import { createPreference } from "../preference";
 import { ChartCard, Segmented, Switch, cn, type AccuracyLabel } from "../ui";
 
 import type { Trend, TrendApp } from "./summary-model";
+import { inSteps, type SteppedTrend } from "./trend-steps";
 
 const averageLine = createPreference("veyra.average-line", ["on", "off"], "on");
 const trendKind = createPreference("veyra.chart-kind", ["area", "bars"], "area");
+
+/** How the chart names its steps, by their length. */
+const STEP = {
+  day: { title: "Daily", per: "a day", definition: "" },
+  week: {
+    title: "Weekly",
+    per: "a week",
+    definition:
+      " So long a period is drawn by week, each the sum of its days; a click narrows the period to that week. The table has every day.",
+  },
+} as const satisfies Record<SteppedTrend["step"], object>;
 
 const KINDS: readonly { value: TrendKind; label: string }[] = [
   { value: "area", label: "Area" },
@@ -46,17 +58,19 @@ type Format = (v: number | null) => string;
 /** The average, and whether the chart draws it as a line. */
 function Average({
   value,
+  per,
   format,
   exact,
 }: {
   value: number | null;
+  per: string;
   format: Format;
   exact: Format;
 }) {
   return (
     <>
       <span className="ml-auto pl-2" title={exact(value)}>
-        Average <span data-numeric>{format(value)}</span> a day
+        Average <span data-numeric>{format(value)}</span> {per}
       </span>
       <Switch
         label="Average line"
@@ -69,12 +83,29 @@ function Average({
   );
 }
 
+/** What the chart shows, above it: the applications, and the average of a step. */
+function Controls({
+  apps,
+  onToggleApp,
+  ...average
+}: {
+  apps: readonly TrendApp[];
+  onToggleApp: ((key: string) => void) | undefined;
+} & Parameters<typeof Average>[0]) {
+  return (
+    <div className="-ml-2 flex min-h-7.5 flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.5px] text-muted">
+      {onToggleApp === undefined ? null : <Legend apps={apps} onToggle={onToggleApp} />}
+      <Average {...average} />
+    </div>
+  );
+}
+
 /**
  * The chart card's content: a measure over the days of the period, its average, and how it
  * is drawn. The choices are remembered and shared by every page that has the chart.
  */
 export function TrendPanel({
-  title,
+  subject,
   definition,
   accuracy,
   trend,
@@ -84,7 +115,8 @@ export function TrendPanel({
   exact,
   onSelectDate,
 }: {
-  title: string;
+  /** What is counted per day or week, such as "tokens by application". */
+  subject: string;
   definition: string;
   accuracy: AccuracyLabel | null;
   trend: Trend;
@@ -92,29 +124,28 @@ export function TrendPanel({
   onToggleApp?: (key: string) => void;
   format: Format;
   exact: Format;
-  onSelectDate: (date: string) => void;
+  onSelectDate: (date: string, until?: string) => void;
 }) {
   const showsAverage = averageLine.use() === "on";
   const kind = trendKind.use();
-  const { dates, average } = trend;
-  const shared = { dates, series: trend.series, totals: trend.totals, onSelectDate };
+  const { step, average, ...drawn } = inSteps(trend);
+  const { dates, series, totals } = trend;
+  const title = `${STEP[step].title} ${subject}`;
   return (
     <ChartCard
       title={title}
-      definition={definition}
+      definition={definition + STEP[step].definition}
       accuracy={accuracy}
       actions={<Segmented label="Draw as" value={kind} options={KINDS} onChange={trendKind.set} />}
       controls={
-        <div className="-ml-2 flex min-h-7.5 flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.5px] text-muted">
-          {onToggleApp === undefined ? null : <Legend apps={apps} onToggle={onToggleApp} />}
-          <Average value={average} format={format} exact={exact} />
-        </div>
+        <Controls {...{ apps, onToggleApp, format, exact }} value={average} per={STEP[step].per} />
       }
       chart={
         // Another measure, period or kind is another drawing; it draws itself anew.
         <div key={[title, kind, dates[0], dates.length].join()} className="draw-in mt-1.5">
           <StackedTrend
-            {...shared}
+            {...drawn}
+            onSelectDate={onSelectDate}
             format={format}
             label={title}
             height={248}
@@ -124,7 +155,13 @@ export function TrendPanel({
           />
         </div>
       }
-      table={<TrendTable {...shared} format={exact} caption={title} />}
+      table={
+        <TrendTable
+          {...{ dates, series, totals, onSelectDate }}
+          format={exact}
+          caption={`${STEP.day.title} ${subject}`}
+        />
+      }
     />
   );
 }

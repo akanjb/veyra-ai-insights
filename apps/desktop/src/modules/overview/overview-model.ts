@@ -26,6 +26,9 @@ export function projectItems(overview: Overview, measure: Measure, theme: ChartT
   ).map((item, rank) => ({ ...item, color: rankedColor(theme, rank) }));
 }
 
+/** A model's own name; the maker's is left out where there is little room. */
+export const shortModelName = (label: string) => label.replace(/^Claude /, "");
+
 /** Sessions per day. A session belongs to several applications, so it is one series. */
 export function sessionsTrend(
   daily: readonly ActivityDay[],

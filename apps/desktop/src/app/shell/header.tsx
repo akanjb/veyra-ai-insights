@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import type { SourceSummary } from "@veyra/contracts";
-import { Download, Search, SlidersHorizontal } from "lucide-react";
+import { Search } from "lucide-react";
 
 import { HealthDot, overallHealth } from "@/modules/sources";
 import { useCommand } from "@/shared/api";
@@ -75,7 +75,6 @@ function ScopeControls({ page, filters }: { page: PageHeading; filters: Filters 
     <>
       <QueryControls filters={filters} onCustomPeriod={openFilters} />
       <Button onClick={openFilters}>
-        <SlidersHorizontal size={14} aria-hidden />
         Filters{active.length > 0 ? ` (${String(active.length)})` : ""}
       </Button>
       <FiltersSheet
@@ -93,7 +92,6 @@ function ScopeControls({ page, filters }: { page: PageHeading; filters: Filters 
         }}
         aria-label="Export report"
       >
-        <Download size={14} aria-hidden />
         Export
       </Button>
       {exporting && page.to !== null ? (

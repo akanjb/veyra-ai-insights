@@ -10,8 +10,17 @@ export interface Box {
   height: number;
 }
 
-/** An area is divided side by side only while it is this many times as wide as high. */
-const SIDE_BY_SIDE = 2;
+/** Of two ways to divide an area, side by side is for one this many times as wide as high. */
+const SIDE_BY_SIDE = 1.4;
+/** The least room for a name, or a name and a share, in pixels. */
+const ROOM = { width: 92, height: 29 } as const;
+
+/** Whether two parts go side by side: the way that leaves the smaller one room for its name. */
+function besideEachOther({ width, height }: Box, smaller: number): boolean {
+  const beside = width * smaller >= ROOM.width;
+  const below = height * smaller >= ROOM.height;
+  return beside === below ? width > height * SIDE_BY_SIDE : beside;
+}
 
 const sum = (values: readonly number[]) => values.reduce((total, v) => total + v, 0);
 
@@ -35,35 +44,40 @@ export function treemapBoxes(values: readonly number[], area: Box): Box[] {
   const total = sum(values);
   const part = total > 0 ? sum(first) / total : count / values.length;
   const { x, y, width, height } = area;
-  const split =
-    width > height * SIDE_BY_SIDE
-      ? [
-          { ...area, width: width * part },
-          { ...area, x: x + width * part, width: width * (1 - part) },
-        ]
-      : [
-          { ...area, height: height * part },
-          { ...area, y: y + height * part, height: height * (1 - part) },
-        ];
+  const split = besideEachOther(area, Math.min(part, 1 - part))
+    ? [
+        { ...area, width: width * part },
+        { ...area, x: x + width * part, width: width * (1 - part) },
+      ]
+    : [
+        { ...area, height: height * part },
+        { ...area, y: y + height * part, height: height * (1 - part) },
+      ];
   const [a = area, b = area] = split;
   return [...treemapBoxes(first, a), ...treemapBoxes(rest, b)];
 }
 
-/** The width of a text in pixels, at a size. */
-export type Measure = (text: string, fontSize: number) => number;
+export interface TextFont {
+  size: number;
+  weight: number;
+}
+
+/** The width of a text in pixels. */
+export type Measure = (text: string, font: TextFont) => number;
 
 /** Room between a box's edge and its text. */
 export const BOX_INSET = { x: 10, y: 6 } as const;
-const NAME_SIZES = [12.5, 11] as const;
+const NAME_FONT: TextFont = { size: 12.5, weight: 600 };
+const SMALL_NAME_FONT: TextFont = { size: 11, weight: 600 };
 export const NAME_LINE = 17;
-export const VALUE_SIZE = 11;
+export const VALUE_FONT: TextFont = { size: 11, weight: 500 };
 export const VALUE_LINE = 15;
 /** A name is cut only where at least this much of it can be read, in pixels. */
 const MIN_NAME = 48;
 
 export interface BoxLabel {
   /** `null` where the box has no room for it; the tooltip and the table have it. */
-  name: { fontSize: number; width: number } | null;
+  name: { font: TextFont; width: number } | null;
   value: string | null;
 }
 
@@ -76,12 +90,12 @@ export function boxLabel(
 ): BoxLabel {
   const width = box.width - 2 * BOX_INSET.x;
   const height = box.height - 2 * BOX_INSET.y;
-  const fitting = NAME_SIZES.find((size) => measure(name, size) <= width);
+  const fitting = [NAME_FONT, SMALL_NAME_FONT].find((font) => measure(name, font) <= width);
   if (height < NAME_LINE || (fitting === undefined && width < MIN_NAME))
     return { name: null, value: null };
   const value =
     height < NAME_LINE + VALUE_LINE
       ? undefined
-      : values.find((text) => measure(text, VALUE_SIZE) <= width);
-  return { name: { fontSize: fitting ?? NAME_SIZES[1], width }, value: value ?? null };
+      : values.find((text) => measure(text, VALUE_FONT) <= width);
+  return { name: { font: fitting ?? SMALL_NAME_FONT, width }, value: value ?? null };
 }

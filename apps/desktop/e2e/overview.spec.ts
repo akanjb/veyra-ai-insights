@@ -106,6 +106,20 @@ test("a click anywhere above a day narrows the period to it", async ({ page }) =
   await expect(page).toHaveURL(/range=custom/);
 });
 
+test("a year is drawn by week, and a click narrows the period to one", async ({ page }) => {
+  await open(page, "/?range=1y");
+  await expect(page.getByText(/^Average .+ a week$/)).toBeVisible();
+  const chart = page.getByRole("img", { name: "Weekly tokens by application" });
+  const box = await chart.boundingBox();
+  // The sample has usage in the last months only.
+  await chart.click({ position: { x: (box?.width ?? 0) * 0.9, y: 40 } });
+  await expect(page).toHaveURL(/range=custom/);
+  const chosen = new URL(page.url()).searchParams;
+  const [from, to] = [chosen.get("from") ?? "", chosen.get("to") ?? ""];
+  expect((Date.parse(to) - Date.parse(from)) / 86_400_000).toBe(6);
+  await expect(page.getByRole("heading", { name: "Daily tokens by application" })).toBeVisible();
+});
+
 test("the model card also shows the flow and the kinds of tokens, each as a table", async ({
   page,
 }) => {

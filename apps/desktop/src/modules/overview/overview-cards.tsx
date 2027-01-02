@@ -41,7 +41,7 @@ export function ProjectsCard({
 interface SessionsProps {
   activity: ReturnType<typeof useCommand<"get_activity">>;
   today: string;
-  onSelectDate: (date: string) => void;
+  onSelectDate: (date: string, until?: string) => void;
 }
 
 /** The chart card while sessions are chosen; they load after the rest of the page. */
@@ -63,7 +63,7 @@ function SessionsTrend({
 }: Pick<SessionsProps, "today" | "onSelectDate"> & { activity: Activity }) {
   return (
     <TrendPanel
-      title="Daily sessions"
+      subject="sessions"
       definition="Sessions with use on each local day; one that runs past midnight counts on both. Click a day to narrow the period to it. The average is per day of the period up to today, days without usage included."
       accuracy={activity.kpis.sessions.accuracy}
       trend={sessionsTrend(activity.daily, today, useChartTheme())}

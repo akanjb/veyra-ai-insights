@@ -24,6 +24,12 @@ const META: Record<AccuracyLabel, { label: string; description: string }> = {
   derived: { label: "Derived", description: "Computed from exact timestamps with a stated rule." },
 };
 
+/** What an accuracy class means, in words. */
+export function accuracyHint(kind: AccuracyLabel): string {
+  const { label, description } = META[kind];
+  return `${label}. ${description}`;
+}
+
 function Mark({ kind }: { kind: AccuracyLabel }) {
   const common = { width: 10, height: 10, viewBox: "0 0 10 10", "aria-hidden": true } as const;
   switch (kind) {
@@ -82,11 +88,10 @@ function Mark({ kind }: { kind: AccuracyLabel }) {
  */
 export function AccuracyMark({ kind }: { kind: AccuracyLabel | null }) {
   if (kind === null || kind === "exact") return null;
-  const { label, description } = META[kind];
   return (
-    <span title={`${label}. ${description}`}>
+    <span title={accuracyHint(kind)}>
       <Mark kind={kind} />
-      <span className="sr-only">{label}</span>
+      <span className="sr-only">{META[kind].label}</span>
     </span>
   );
 }
@@ -108,7 +113,7 @@ export function AccuracyBadge({
           className,
         )}
         tabIndex={0}
-        aria-label={`Accuracy: ${meta.label}. ${meta.description}`}
+        aria-label={`Accuracy: ${accuracyHint(kind)}`}
       >
         <Mark kind={kind} />
         {meta.label}

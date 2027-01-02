@@ -6,7 +6,7 @@ import { Skeleton, cn } from "./primitives";
 
 /**
  * The page's figures in one quiet strip, divided by hairlines: all in one row where a page
- * is wide enough, three or fewer in a row below, the last row always filled. A figure is
+ * is wide enough, then three, two or one in a row, the last row always filled. A figure is
  * never narrower than its text.
  */
 export function KpiGrid({ children }: { children: ReactNode }) {

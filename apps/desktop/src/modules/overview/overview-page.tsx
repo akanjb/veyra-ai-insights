@@ -47,8 +47,8 @@ function Content({ filters, data, loaded }: ContentProps & { loaded: boolean }) 
   const details = { enabled: loaded && hasUsage(data) };
   const activity = useCommand("get_activity", { scope }, details);
   const usage = useCommand("get_usage", { scope }, details);
-  const selectDay = (date: string) => {
-    setState(withDay(state, date));
+  const selectDay = (date: string, until?: string) => {
+    setState(withDay(state, date, until));
   };
   return (
     <>

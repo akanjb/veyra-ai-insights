@@ -40,8 +40,7 @@ export type TrendTotals = readonly (number | null)[];
 
 function tooltip(
   params: unknown,
-  format: (v: number) => string,
-  totals: TrendTotals | undefined,
+  { format, totals, ends }: Pick<TrendInput, "format" | "totals" | "ends">,
 ): HTMLElement | string {
   const list = (Array.isArray(params) ? params : [params]) as AxisParam[];
   const first = list[0];
@@ -55,7 +54,8 @@ function tooltip(
       ...(p.color === undefined ? {} : { color: p.color }),
     }));
   if (total !== null) lines.push({ label: "Total", value: format(total) });
-  return tooltipContent(fmt.day(first.axisValue ?? ""), lines);
+  const day = first.axisValue ?? "";
+  return tooltipContent(fmt.days(day, ends?.[first.dataIndex ?? -1] ?? day), lines);
 }
 
 /** Smoothed without overshooting, so a curve never shows more than the day's value. */
@@ -137,7 +137,10 @@ function averageLine(theme: ChartTheme, average: number) {
 
 /** What a daily trend shows. */
 export interface TrendInput {
+  /** The day of each step, or its first day where a step is longer. */
   dates: readonly string[];
+  /** The last day of each step that is longer than a day. */
+  ends?: readonly string[] | undefined;
   series: readonly TrendSeries[];
   format: (v: number) => string;
   /** A dashed line that is not part of the stack. */
@@ -162,7 +165,7 @@ function kindOf({ kind, dates }: TrendInput): TrendKind {
 
 export function trendOption(theme: ChartTheme, input: TrendInput): ChartOption {
   const { dates, series, format, overlay, overlayAxis = "shared", average = null } = input;
-  const { totals, shares = false, ribbon = false } = input;
+  const { totals, ends, shares = false, ribbon = false } = input;
   const area = kindOf(input) === "area";
   const named = ribbon ? 0 : series.length + (overlay === undefined ? 0 : 1);
   const axis = valueAxis(theme, format, { shares });
@@ -170,7 +173,7 @@ export function trendOption(theme: ChartTheme, input: TrendInput): ChartOption {
     ...baseOption(theme),
     legend: named > 1 ? legendStyle(theme, "roundRect") : { show: false },
     grid: labelledGrid({ left: 4, right: 8, top: named > 1 ? 32 : 12, bottom: 4 }),
-    xAxis: { ...dateAxis(theme, dates), boundaryGap: !area },
+    xAxis: dateAxis(theme, dates, { edgeToEdge: area }),
     yAxis:
       overlay !== undefined && overlayAxis === "own"
         ? [axis, { ...valueAxis(theme, format), position: "right", splitLine: { show: false } }]
@@ -179,7 +182,8 @@ export function trendOption(theme: ChartTheme, input: TrendInput): ChartOption {
       ...tooltipStyle(theme),
       trigger: "axis",
       axisPointer: { type: "line", lineStyle: { type: "solid", color: theme.muted, opacity: 0.6 } },
-      formatter: (p: unknown) => tooltip(p, format, series.length > 1 ? totals : undefined),
+      formatter: (p: unknown) =>
+        tooltip(p, { format, ends, totals: series.length > 1 ? totals : undefined }),
     },
     series: [
       ...series.map((s, i) => (area ? areaSeries(s) : barSeries(theme, s, series.slice(i + 1)))),
@@ -190,7 +194,7 @@ export function trendOption(theme: ChartTheme, input: TrendInput): ChartOption {
   };
 }
 
-/** Stacked bars or a stacked area over local days; click selects a day. */
+/** Stacked bars or a stacked area over local days; click selects a day, or the days of a step. */
 export function StackedTrend({
   label,
   height = 280,
@@ -199,10 +203,10 @@ export function StackedTrend({
 }: TrendInput & {
   label: string;
   height?: number;
-  onSelectDate?: (date: string) => void;
+  onSelectDate?: (date: string, until: string) => void;
 }) {
   const option = useChartOption(trendOption, useChartTheme(), input);
-  const { dates } = input;
+  const { dates, ends } = input;
   return (
     <Chart
       option={option}
@@ -213,7 +217,7 @@ export function StackedTrend({
           ? undefined
           : (index) => {
               const date = dates[index];
-              if (date !== undefined) onSelectDate(date);
+              if (date !== undefined) onSelectDate(date, ends?.[index] ?? date);
             }
       }
     />

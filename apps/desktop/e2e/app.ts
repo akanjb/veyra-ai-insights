@@ -58,8 +58,18 @@ export async function open(
   await settled(page);
 }
 
+/** Waits until what fades in when a page opens is in full colour; loops such as a shimmer go on. */
+async function entered(page: Page): Promise<void> {
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
+  );
+}
+
 /** Fails on any WCAG 2.2 A/AA violation found by axe on the current page. */
 export async function expectAccessible(page: Page): Promise<void> {
+  await entered(page);
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();

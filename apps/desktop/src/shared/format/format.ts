@@ -152,6 +152,10 @@ export const day = (isoDate: string, locale?: string): string =>
 export const shortDay = (isoDate: string, locale?: string): string =>
   calendarDay(isoDate, DAY_OF_YEAR, locale);
 
+/** The days from one to another: "8 Nov 2026 – 14 Nov 2026", or the one day. */
+export const days = (from: string, until: string, locale?: string): string =>
+  from === until ? day(from, locale) : `${day(from, locale)} – ${day(until, locale)}`;
+
 /** A calendar month (`YYYY-MM`) as "November 2026". */
 export function month(isoMonth: string, locale?: string): string {
   const [y, m] = isoMonth.split("-").map(Number);

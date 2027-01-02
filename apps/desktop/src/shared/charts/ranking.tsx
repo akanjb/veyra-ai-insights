@@ -17,10 +17,11 @@ import { tooltipContent } from "./tooltip";
 import {
   BOX_INSET,
   NAME_LINE,
-  VALUE_SIZE,
+  VALUE_FONT,
   boxLabel,
   treemapBoxes,
   type Box,
+  type TextFont,
 } from "./treemap-layout";
 import { useChartOption } from "./use-chart-option";
 
@@ -134,22 +135,22 @@ interface Canvas {
 
 /** One box with its name and value, as ECharts draws it. */
 function drawBox(theme: ChartTheme, item: RankItem, box: Box, format: ValueFormat) {
-  const font = (size: number) => `600 ${String(size)}px ${theme.font}`;
+  const css = ({ size, weight }: TextFont) => `${String(weight)} ${String(size)}px ${theme.font}`;
   const share = fmt.percent(item.share);
   const { name, value } = boxLabel(
     box,
     item.label,
     [`${format(item.value)} · ${share}`, share],
-    (text, size) => textWidth(text, font(size)),
+    (text, font) => textWidth(text, css(font)),
   );
-  const text = (content: string, y: number, size: number, width: number) => ({
+  const text = (content: string, y: number, font: TextFont, width: number) => ({
     type: "text",
     silent: true,
     style: {
       text: content,
       x: box.x + BOX_INSET.x,
       y: box.y + BOX_INSET.y + y,
-      font: font(size),
+      font: css(font),
       fill: readableOn(item.color),
       // Rounded up, so that a text that just fits is not cut.
       width: Math.ceil(width) + 1,
@@ -161,8 +162,8 @@ function drawBox(theme: ChartTheme, item: RankItem, box: Box, format: ValueForma
     type: "group",
     children: [
       { type: "rect", shape: { ...box, r: 9 }, style: { fill: item.color } },
-      ...(name === null ? [] : [text(item.label, 0, name.fontSize, name.width)]),
-      ...(name === null || value === null ? [] : [text(value, NAME_LINE, VALUE_SIZE, name.width)]),
+      ...(name === null ? [] : [text(item.label, 0, name.font, name.width)]),
+      ...(name === null || value === null ? [] : [text(value, NAME_LINE, VALUE_FONT, name.width)]),
     ],
   };
 }
