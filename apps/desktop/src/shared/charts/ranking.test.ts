@@ -1,66 +1,46 @@
-/** The treemap as ECharts lays it out: which item each box is, and where it is drawn. */
+/** The treemap as ECharts draws it: which boxes there are and what they say. */
 import * as echarts from "echarts/core";
 import { SVGRenderer } from "echarts/renderers";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import type { ChartOption } from "./chart";
-import { treemapItem, treemapOption, type RankItem } from "./ranking";
+import { treemapOption, type RankItem } from "./ranking";
 import { TEST_THEME } from "./test-theme";
 
 echarts.use([SVGRenderer]);
 
-const SIZE = { width: 640, height: 280 };
+const LABELS = ["storefront", "veyra", "infra", "Other (3 projects)"];
+const ITEMS: RankItem[] = LABELS.map((label, i) => ({
+  key: label.startsWith("Other") ? null : String(i + 1),
+  label,
+  value: 100 - i * 20,
+  share: 0.25,
+  color: `#d0602${String(i)}`,
+}));
 
-const ITEMS: RankItem[] = ["storefront", "veyra", "infra", "Other (3 projects)"].map(
-  (label, i) => ({
-    key: label.startsWith("Other") ? null : String(i + 1),
-    label,
-    value: 100 - i * 20,
-    share: 0.25,
-    color: "#d0602a",
-  }),
-);
-
-interface SeriesModel {
-  layoutInfo: Record<"x" | "y" | "width" | "height", number>;
-  getData: () => { count: () => number; getName: (i: number) => string };
-  getDataParams: (i: number) => { dataIndex: number; name: string; data?: unknown };
+/** The treemap as SVG, without a DOM. */
+function drawn(items: readonly RankItem[], width: number): string {
+  const size = { width, height: 202 };
+  const chart = echarts.init(null, null, { renderer: "svg", ssr: true, ...size });
+  chart.setOption(treemapOption(TEST_THEME, items, String));
+  const svg = chart.renderToSVGString();
+  chart.dispose();
+  return svg;
 }
 
-let chart: echarts.ECharts | undefined;
-
-/** The treemap series after layout, without a DOM. */
-function seriesOf(option: ChartOption): SeriesModel {
-  chart = echarts.init(null, null, { renderer: "svg", ssr: true, ...SIZE });
-  chart.setOption(option);
-  const model = (
-    chart as unknown as { getModel: () => { getSeriesByIndex: (i: number) => SeriesModel } }
-  ).getModel();
-  return model.getSeriesByIndex(0);
-}
-
-afterEach(() => {
-  chart?.dispose();
-  chart = undefined;
-});
+const texts = (svg: string) =>
+  [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((match) => match[1] ?? "");
 
 describe("treemap", () => {
-  it("resolves every box to the item it is named after", () => {
-    const series = seriesOf(treemapOption(TEST_THEME, ITEMS, String));
-    const boxes = Array.from({ length: series.getData().count() }, (_, i) =>
-      series.getDataParams(i),
-    ).filter((p) => p.name !== "");
-    expect(boxes.map((p) => p.name)).toEqual(ITEMS.map((i) => i.label));
-    for (const box of boxes) expect(treemapItem(box)?.label).toBe(box.name);
+  it("draws every item once, in its colour and with its whole name and value", () => {
+    const svg = drawn(ITEMS, 560);
+    for (const { color, label, value } of ITEMS) {
+      expect(svg.split(`fill="${color}"`).length - 1, label).toBe(1);
+      expect(texts(svg)).toContain(label);
+      expect(texts(svg)).toContain(`${String(value)} · 25%`);
+    }
   });
 
-  it("has no item for the root box ECharts adds", () => {
-    const series = seriesOf(treemapOption(TEST_THEME, ITEMS, String));
-    expect(treemapItem(series.getDataParams(0))).toBeUndefined();
-  });
-
-  it("fills its canvas exactly", () => {
-    const { layoutInfo } = seriesOf(treemapOption(TEST_THEME, ITEMS, String));
-    expect(layoutInfo).toMatchObject({ x: 0, y: 0, ...SIZE });
+  it("draws nothing for a canvas without room", () => {
+    expect(texts(drawn(ITEMS, 1))).toEqual([]);
   });
 });

@@ -105,7 +105,7 @@ export function KpiTile(props: KpiTileProps) {
   const { label, kpi, format, accuracy, hero = false, trend, note, chosen, onChoose } = props;
   const value = format(kpi.value);
   const className = cn(
-    "group/figure relative flex h-22.5 grow basis-[30%] flex-col justify-center bg-surface px-3.75 text-left whitespace-nowrap focus-visible:-outline-offset-2 @min-[980px]/page:basis-0",
+    "group/figure relative flex h-22.5 max-w-full grow basis-[30%] flex-col justify-center bg-surface px-3.75 text-left whitespace-nowrap focus-visible:-outline-offset-2 @min-[980px]/page:basis-0",
     hero && "@min-[980px]/page:grow-[1.5]",
   );
   const content = (
@@ -125,13 +125,14 @@ export function KpiTile(props: KpiTileProps) {
       </span>
       <span className="flex h-4.5 items-center gap-2 text-[11px] text-muted">
         <Change kpi={kpi} />
-        {note ??
-          (trend === undefined ? null : (
-            <Sparkline
-              values={trend}
-              className="flex-1 text-(--data-other) group-aria-pressed/figure:text-accent"
-            />
-          ))}
+        {note !== undefined ? (
+          <span className="min-w-0 truncate">{note}</span>
+        ) : trend === undefined ? null : (
+          <Sparkline
+            values={trend}
+            className="flex-1 text-(--data-other) group-aria-pressed/figure:text-accent"
+          />
+        )}
       </span>
     </>
   );

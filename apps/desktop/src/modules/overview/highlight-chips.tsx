@@ -45,7 +45,7 @@ export function HighlightChips({ highlights }: { highlights: readonly Highlight[
           <li
             key={highlight.kind}
             title={full}
-            className="group flex h-14.5 min-w-0 grow basis-[40%] items-center gap-2.75 rounded-card border border-border bg-surface px-3 shadow-card transition-[translate,border-color] duration-200 hover:-translate-y-0.75 hover:border-accent/40 @min-[640px]/page:basis-[30%] @min-[980px]/page:basis-0"
+            className="group flex h-14.5 min-w-0 grow basis-[max(40%,140px)] items-center gap-2.75 rounded-card border border-border bg-surface px-3 shadow-card transition-[translate,border-color] duration-200 hover:-translate-y-0.75 hover:border-accent/40 @min-[640px]/page:basis-[30%] @min-[980px]/page:basis-0"
           >
             <span
               aria-hidden

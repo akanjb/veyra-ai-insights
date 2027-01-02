@@ -2,11 +2,26 @@ import { useMemo } from "react";
 
 import { fmt } from "../format";
 import { labelledGrid, nameAxis } from "./axes";
-import { Chart, baseOption, tooltipStyle, type ChartClick, type ChartOption } from "./chart";
+import {
+  Chart,
+  baseOption,
+  textWidth,
+  tooltipStyle,
+  type ChartClick,
+  type ChartOption,
+} from "./chart";
 import { DataTable } from "./table";
 import { readableOn } from "./colors";
 import { useChartTheme, type ChartTheme } from "./theme";
 import { tooltipContent } from "./tooltip";
+import {
+  BOX_INSET,
+  NAME_LINE,
+  VALUE_SIZE,
+  boxLabel,
+  treemapBoxes,
+  type Box,
+} from "./treemap-layout";
 import { useChartOption } from "./use-chart-option";
 
 export interface RankItem {
@@ -30,23 +45,16 @@ export type ValueFormat = (v: number | null) => string;
 
 interface ItemParam {
   dataIndex?: number;
-  data?: unknown;
 }
 
 /** Finds the item an ECharts event or tooltip is about. */
 type FindItem = (p: ItemParam) => RankItem | undefined;
 
-/** In a flat series, `dataIndex` is the position in the data. */
+/** `dataIndex` is the position in the data. */
 export const byIndex =
   (items: readonly RankItem[]): FindItem =>
   (p) =>
     items[p.dataIndex ?? -1];
-
-/**
- * In a treemap it is not (ECharts numbers an invisible root node first), so every datum
- * carries its item.
- */
-export const treemapItem: FindItem = (p) => (p.data as { item?: RankItem } | undefined)?.item;
 
 /** Tooltip of one ranked item: label, value and share. */
 export function itemTooltip(theme: ChartTheme, find: FindItem, format: ValueFormat) {
@@ -115,50 +123,74 @@ export function rankingOption(
   };
 }
 
+/** The gap between the boxes of a treemap, in pixels. */
+const BOX_GAP = 3;
+
+/** The parts of ECharts' drawing interface that a treemap uses. */
+interface Canvas {
+  getWidth: () => number;
+  getHeight: () => number;
+}
+
+/** One box with its name and value, as ECharts draws it. */
+function drawBox(theme: ChartTheme, item: RankItem, box: Box, format: ValueFormat) {
+  const font = (size: number) => `600 ${String(size)}px ${theme.font}`;
+  const share = fmt.percent(item.share);
+  const { name, value } = boxLabel(
+    box,
+    item.label,
+    [`${format(item.value)} · ${share}`, share],
+    (text, size) => textWidth(text, font(size)),
+  );
+  const text = (content: string, y: number, size: number, width: number) => ({
+    type: "text",
+    silent: true,
+    style: {
+      text: content,
+      x: box.x + BOX_INSET.x,
+      y: box.y + BOX_INSET.y + y,
+      font: font(size),
+      fill: readableOn(item.color),
+      // Rounded up, so that a text that just fits is not cut.
+      width: Math.ceil(width) + 1,
+      overflow: "truncate",
+      ellipsis: "…",
+    },
+  });
+  return {
+    type: "group",
+    children: [
+      { type: "rect", shape: { ...box, r: 9 }, style: { fill: item.color } },
+      ...(name === null ? [] : [text(item.label, 0, name.fontSize, name.width)]),
+      ...(name === null || value === null ? [] : [text(value, NAME_LINE, VALUE_SIZE, name.width)]),
+    ],
+  };
+}
+
 export function treemapOption(
   theme: ChartTheme,
   items: readonly RankItem[],
   format: ValueFormat,
 ): ChartOption {
+  const values = items.map((item) => Math.max(0, item.value ?? 0));
   return {
     ...baseOption(theme),
-    tooltip: itemTooltip(theme, treemapItem, format),
+    tooltip: itemTooltip(theme, byIndex(items), format),
     series: [
       {
-        type: "treemap",
-        roam: false,
-        nodeClick: false,
-        breadcrumb: { show: false },
-        // Fill the canvas: by default ECharts keeps a margin around the map.
-        left: 0,
-        top: 0,
-        right: 0,
-        bottom: 0,
-        itemStyle: { borderColor: "transparent", borderWidth: 0, gapWidth: 3, borderRadius: 9 },
-        // Names are cut with an ellipsis to fit their box; the tooltip has the full name.
-        label: {
-          position: [0, 0],
-          padding: [9, 8, 9, 11],
-          fontSize: 12.5,
-          fontWeight: 650,
-          lineHeight: 17,
-          overflow: "truncate",
-          ellipsis: "…",
-          lineOverflow: "truncate",
-          formatter: (p: unknown) => {
-            const item = treemapItem(p as ItemParam);
-            if (item === undefined) return "";
-            return `${item.label}\n{value|${format(item.value)} · ${fmt.percent(item.share)}}`;
-          },
-          rich: { value: { fontSize: 11, lineHeight: 15 } },
+        type: "custom",
+        coordinateSystem: "none",
+        data: values,
+        renderItem: ({ dataIndex }: { dataIndex: number }, canvas: Canvas) => {
+          const area = { x: 0, y: 0, width: canvas.getWidth(), height: canvas.getHeight() };
+          // The gap lies inside the area of each box, except at the edges of the whole.
+          const outer = { ...area, width: area.width + BOX_GAP, height: area.height + BOX_GAP };
+          const [item, box] = [items[dataIndex], treemapBoxes(values, outer)[dataIndex]];
+          if (item === undefined || box === undefined) return null;
+          const [width, height] = [box.width - BOX_GAP, box.height - BOX_GAP];
+          if (width <= 0 || height <= 0) return null;
+          return drawBox(theme, item, { ...box, width, height }, format);
         },
-        data: items.map((item) => ({
-          name: item.label,
-          value: item.value,
-          item,
-          itemStyle: { color: item.color },
-          label: { color: readableOn(item.color) },
-        })),
       },
     ],
   };
@@ -211,7 +243,7 @@ export function Treemap({ items, format, label, onSelect }: RankChartProps) {
       option={option}
       label={label}
       height={TREEMAP_HEIGHT}
-      onClick={selectItem(treemapItem, onSelect)}
+      onClick={selectItem(byIndex(items), onSelect)}
     />
   );
 }

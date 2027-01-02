@@ -2,12 +2,12 @@
 import { useEffect, useRef, type RefObject } from "react";
 import {
   BarChart,
+  CustomChart,
   HeatmapChart,
   LineChart,
   PieChart,
   SankeyChart,
   ScatterChart,
-  TreemapChart,
 } from "echarts/charts";
 import {
   CalendarComponent,
@@ -24,12 +24,12 @@ import type { ChartTheme } from "./theme";
 
 echarts.use([
   BarChart,
+  CustomChart,
   HeatmapChart,
   LineChart,
   PieChart,
   SankeyChart,
   ScatterChart,
-  TreemapChart,
   CalendarComponent,
   GridComponent,
   LegendComponent,
@@ -47,6 +47,11 @@ export interface ChartClick {
   dataIndex?: number;
   value?: unknown;
   data?: unknown;
+}
+
+/** The width of a text drawn in a chart, in pixels. */
+export function textWidth(text: string, font: string): number {
+  return echarts.format.getTextRect(text, font).width;
 }
 
 /** Tooltip styling from the tokens; every chart spreads this, then adds its formatter. */
