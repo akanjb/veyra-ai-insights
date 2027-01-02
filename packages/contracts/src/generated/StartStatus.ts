@@ -8,6 +8,10 @@ import type { StartProblem } from "./StartProblem";
  */
 export type StartStatus = { phase: StartPhase, 
 /**
+ * Whether Veyra is opened for the first time since the computer was started.
+ */
+firstOpen: boolean, 
+/**
  * Why starting failed.
  */
 problem: StartProblem | null, 

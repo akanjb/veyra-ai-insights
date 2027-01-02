@@ -67,6 +67,8 @@ export interface FixtureOptions {
   now?: number;
   /** Start as if the database could not be opened. */
   startProblem?: StartProblem | null;
+  /** Start as if the computer had just been started. */
+  firstOpen?: boolean;
   /** Usage to answer from, instead of the generated months before `now`. */
   sessions?: readonly FixtureSession[];
 }
@@ -91,6 +93,10 @@ class FixtureState {
 
   get startProblem(): StartProblem | null {
     return this.options.startProblem;
+  }
+
+  get firstOpen(): boolean {
+    return this.options.firstOpen;
   }
 
   get now(): number {
@@ -192,7 +198,7 @@ function startHandlers(
 ): Pick<Handlers, "get_start_status" | "start_fresh" | "get_diagnostics"> {
   if (state.startProblem !== null) state.storage.create(state.flat(), state.now - 86_400_000);
   return {
-    get_start_status: () => startStatus(state.startProblem, state.storage.list()),
+    get_start_status: () => startStatus(state.startProblem, state.firstOpen, state.storage.list()),
     start_fresh: () => ({}),
     get_diagnostics: () => ({ text: "Veyra 0.1.0 (Debug)\n\nLog:\n(empty)\n" }),
   };
@@ -272,6 +278,7 @@ export function createFixtureApiClient(options: FixtureOptions = {}): ApiClient 
     fresh: options.fresh ?? false,
     now,
     startProblem: options.startProblem ?? null,
+    firstOpen: options.firstOpen ?? false,
     sessions: options.sessions ?? generateSessions(now),
   });
   const handlers: Handlers = {

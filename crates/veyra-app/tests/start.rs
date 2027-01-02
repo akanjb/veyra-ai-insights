@@ -92,6 +92,23 @@ fn the_status_follows_the_start() {
 }
 
 #[test]
+fn the_first_open_is_known_from_the_start_and_after_a_failure() {
+    let first_open = |api: &Api| {
+        api.get_start_status(StartStatusRequest {})
+            .unwrap()
+            .first_open
+    };
+    let later = unattached();
+    assert!(!first_open(&later));
+    let damaged = Damaged::new();
+    damaged.api.set_first_open(true);
+    assert!(first_open(&damaged.api));
+    let starting = unattached();
+    starting.set_first_open(true);
+    assert!(first_open(&starting));
+}
+
+#[test]
 fn a_backup_replaces_a_damaged_database() {
     let damaged = Damaged::new();
     let status = damaged.api.get_start_status(StartStatusRequest {}).unwrap();

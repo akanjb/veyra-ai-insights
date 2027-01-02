@@ -106,6 +106,7 @@ impl Api {
     pub fn get_start_status(&self, _request: StartStatusRequest) -> Result<StartStatus, ApiError> {
         let status = |phase| StartStatus {
             phase,
+            first_open: self.first_open.get().copied().unwrap_or(false),
             problem: None,
             reference: None,
             recoverable: false,
@@ -174,6 +175,12 @@ impl Api {
     /// first call has an effect.
     pub fn set_log_file(&self, path: PathBuf) {
         let _ = self.log_file.set(path);
+    }
+
+    /// Says whether Veyra is opened for the first time since the computer was started, for
+    /// [`Self::get_start_status`]. Only the first call has an effect.
+    pub fn set_first_open(&self, first: bool) {
+        let _ = self.first_open.set(first);
     }
 
     /// Facts for a problem report: the version, the system, how starting went and the latest

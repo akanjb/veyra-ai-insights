@@ -6,6 +6,7 @@
 mod commands;
 mod data;
 mod files;
+mod first_open;
 mod instance;
 mod logging;
 
@@ -37,6 +38,8 @@ pub fn run() -> Result<(), tauri::Error> {
     let context = tauri::generate_context!();
     configure(tauri::Builder::default(), &context)
         .setup(|app| {
+            app.state::<Api>()
+                .set_first_open(first_open::claim(app.handle()));
             data::start(app.handle());
             Ok(())
         })

@@ -4041,6 +4041,7 @@ dependencies = [
  "veyra-ingest",
  "veyra-registry",
  "veyra-store",
+ "winreg",
 ]
 
 [[package]]

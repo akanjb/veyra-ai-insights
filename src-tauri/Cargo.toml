@@ -28,6 +28,9 @@ veyra-ingest.workspace = true
 veyra-registry.workspace = true
 veyra-store.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true
+
 [dev-dependencies]
 serde_json.workspace = true
 tauri = { workspace = true, features = ["test"] }

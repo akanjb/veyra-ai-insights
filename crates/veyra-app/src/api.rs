@@ -126,6 +126,8 @@ pub struct Api {
     started: OnceLock<Started>,
     /// The file problems are logged to.
     pub(crate) log_file: OnceLock<PathBuf>,
+    /// Whether this is the first start since the computer was started.
+    pub(crate) first_open: OnceLock<bool>,
 }
 
 impl Api {
@@ -135,6 +137,7 @@ impl Api {
             metadata,
             started: OnceLock::new(),
             log_file: OnceLock::new(),
+            first_open: OnceLock::new(),
         }
     }
 

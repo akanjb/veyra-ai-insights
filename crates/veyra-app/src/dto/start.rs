@@ -36,6 +36,8 @@ pub enum StartProblem {
 #[serde(rename_all = "camelCase")]
 pub struct StartStatus {
     pub phase: StartPhase,
+    /// Whether Veyra is opened for the first time since the computer was started.
+    pub first_open: bool,
     /// Why starting failed.
     pub problem: Option<StartProblem>,
     /// Finds the failure in the log.
