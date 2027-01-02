@@ -32,6 +32,8 @@ const FILLS = [
 /** Up to five facts about the period, each restating a figure the page shows. */
 export function HighlightChips({ highlights }: { highlights: readonly Highlight[] }) {
   if (highlights.length === 0) return null;
+  // Four would leave the last one alone below a row of three.
+  const threeInRow = highlights.length !== 4;
   return (
     <ul
       aria-label="Highlights"
@@ -45,7 +47,10 @@ export function HighlightChips({ highlights }: { highlights: readonly Highlight[
           <li
             key={highlight.kind}
             title={full}
-            className="group flex h-14.5 min-w-0 grow basis-[max(40%,180px)] items-center gap-2.75 rounded-card border border-border bg-surface px-3 shadow-card transition-[translate,border-color] duration-200 hover:-translate-y-0.75 hover:border-accent/40 @min-[640px]/page:basis-[30%] @min-[980px]/page:basis-0"
+            className={cn(
+              "group flex h-14.5 min-w-0 grow basis-[max(40%,180px)] items-center gap-2.75 rounded-card border border-border bg-surface px-3 shadow-card transition-[translate,border-color] duration-200 hover:-translate-y-0.75 hover:border-accent/40 @min-[980px]/page:basis-0",
+              threeInRow && "@min-[640px]/page:basis-[30%]",
+            )}
           >
             <span
               aria-hidden
