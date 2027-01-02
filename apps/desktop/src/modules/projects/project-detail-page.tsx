@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { useCommand, useCommandMutation } from "@/shared/api";
 import { RankTable, Ranking, useChartTheme } from "@/shared/charts";
-import { rankMeasure, useFilters, withDay, type Measure } from "@/shared/filters";
+import { MEASURES, rankMeasure, useFilters, withDay, type Measure } from "@/shared/filters";
 import { MEASURE, fmt } from "@/shared/format";
 import { useRecordId } from "@/shared/links";
 import { rankItems } from "@/shared/rankings";
@@ -21,6 +21,7 @@ import {
   CardGrid,
   ChartCard,
   ErrorState,
+  KpiGrid,
   KpiTile,
   NoUsageCard,
   NotFound,
@@ -104,7 +105,7 @@ function ProvidersCard({ detail }: { detail: ProjectDetail }) {
 /** The project's cache benefit and hit ratio. */
 function CacheTiles({ detail }: { detail: ProjectDetail }) {
   return (
-    <CardGrid>
+    <KpiGrid>
       <KpiTile
         label="Net cache benefit"
         kpi={detail.netCacheBenefitNanoUsd}
@@ -116,7 +117,7 @@ function CacheTiles({ detail }: { detail: ProjectDetail }) {
         kpi={detail.kpis.cacheHitRatio}
         format={(v) => fmt.percent(v)}
       />
-    </CardGrid>
+    </KpiGrid>
   );
 }
 
@@ -185,7 +186,12 @@ function ProjectDetails({ id }: { id: number }) {
           setRenaming(true);
         }}
       />
-      <KpiStrip summary={data} measure={measure} />
+      <KpiStrip
+        summary={data}
+        measure={measure}
+        measures={MEASURES}
+        onMeasure={filters.setMeasure}
+      />
       {hasUsage(data) ? (
         <Usage
           detail={data}

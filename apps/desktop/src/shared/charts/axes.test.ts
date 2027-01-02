@@ -17,27 +17,29 @@ echarts.use([SVGRenderer]);
 const PROJECTS = ["storefront", "veyra", "infra", "a-project-with-a-very-long-name-indeed", "docs"];
 
 /** Every text a chart draws at the given width. */
-function texts(option: ChartOption, width: number): string[] {
+function drawing(option: ChartOption, width: number): string {
   const chart = echarts.init(null, null, { renderer: "svg", ssr: true, width, height: 280 });
   chart.setOption(option);
   const svg = chart.renderToSVGString();
   chart.dispose();
+  return svg;
+}
+
+function texts(option: ChartOption, width: number): string[] {
+  const svg = drawing(option, width);
   return [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1] ?? "");
 }
 
 describe("the average line of a daily trend", () => {
   const drawn = (dates: string[], average: number | null) => {
     const series = [{ name: "App", color: "#0000ff", values: dates.map(() => 10) }];
-    return texts(
-      trendOption(theme, dates, series, String, undefined, "shared", average, undefined),
-      600,
-    );
+    return drawing(trendOption(theme, { dates, series, format: String, average }), 600);
   };
 
   it("is drawn over one day and over many, and only when there is an average", () => {
     for (const dates of [["2026-11-01"], ["2026-11-01", "2026-11-02", "2026-11-03"]]) {
-      expect(drawn(dates, 10)).toContain("Average");
-      expect(drawn(dates, null)).not.toContain("Average");
+      expect(drawn(dates, 10)).toContain("stroke-dasharray");
+      expect(drawn(dates, null)).not.toContain("stroke-dasharray");
     }
   });
 });
@@ -53,16 +55,11 @@ describe("a value axis", () => {
     const size = (bound: number) => `size ${String(bound)}`;
     const histogram = texts(histogramOption(theme, bins, "Sessions", size, ""), 600);
     const trend = texts(
-      trendOption(
-        theme,
-        ["2026-11-01"],
-        [{ name: "App", color: "#0000ff", values: [count] }],
-        fmt.compact,
-        undefined,
-        "shared",
-        null,
-        undefined,
-      ),
+      trendOption(theme, {
+        dates: ["2026-11-01"],
+        series: [{ name: "App", color: "#0000ff", values: [count] }],
+        format: fmt.compact,
+      }),
       600,
     );
     expect(histogram).toContain("0");
@@ -73,17 +70,7 @@ describe("a value axis", () => {
   it("keeps the steps below one for shares", () => {
     const series = [{ name: "Anthropic", color: "#0000ff", values: [1] }];
     const shares = texts(
-      trendOption(
-        theme,
-        ["2026-11-01"],
-        series,
-        fmt.percent,
-        undefined,
-        "shared",
-        null,
-        undefined,
-        true,
-      ),
+      trendOption(theme, { dates: ["2026-11-01"], series, format: fmt.percent, shares: true }),
       600,
     );
     expect(shares).toContain("60%");

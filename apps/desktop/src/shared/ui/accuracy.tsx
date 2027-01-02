@@ -76,6 +76,21 @@ function Mark({ kind }: { kind: AccuracyLabel }) {
   }
 }
 
+/**
+ * The accuracy of a small figure as its shape alone. Exact is the rule, so only what is not
+ * exact carries a mark; the figure's own hint may say more.
+ */
+export function AccuracyMark({ kind }: { kind: AccuracyLabel | null }) {
+  if (kind === null || kind === "exact") return null;
+  const { label, description } = META[kind];
+  return (
+    <span title={`${label}. ${description}`}>
+      <Mark kind={kind} />
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
 export function AccuracyBadge({
   kind,
   className,

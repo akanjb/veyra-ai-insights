@@ -6,33 +6,52 @@ import { MEASURE, fmt } from "@/shared/format";
 /** One highlight as a short label and its value. */
 export interface HighlightText {
   label: string;
+  /** What the value is of; the first to give way where there is little room. */
+  name?: string;
   value: string;
+  /** The value in a sentence, for its hint. */
+  full: string;
 }
+
+const ofTokens = (share: number) => `${fmt.percent(share)} of tokens`;
 
 export function highlightText(highlight: Highlight): HighlightText {
   switch (highlight.kind) {
-    case "busiestDay":
+    case "busiestDay": {
+      const [day, tokens] = [fmt.day(highlight.date), MEASURE.tokens.format(highlight.tokens)];
       return {
-        label: `Busiest day: ${fmt.day(highlight.date)}`,
-        value: `${MEASURE.tokens.format(highlight.tokens)} tokens`,
+        label: "Busiest day",
+        name: day,
+        value: tokens,
+        full: `${day}: ${tokens} tokens`,
       };
+    }
     case "topModel":
       return {
-        label: `Top model: ${highlight.label}`,
-        value: `${fmt.percent(highlight.share)} of tokens`,
+        label: "Top model",
+        // The maker's name is in the hint; the model's own tells it apart.
+        name: highlight.label.replace(/^Claude /, ""),
+        value: fmt.percent(highlight.share),
+        full: `${highlight.label}: ${ofTokens(highlight.share)}`,
       };
     case "topProject":
       return {
-        label: `Top project: ${highlight.label}`,
-        value: `${fmt.percent(highlight.share)} of tokens`,
+        label: "Top project",
+        name: highlight.label,
+        value: fmt.percent(highlight.share),
+        full: `${highlight.label}: ${ofTokens(highlight.share)}`,
       };
-    case "cacheSaved":
-      return { label: "Cache saved", value: MEASURE.cost.format(highlight.netNanoUsd) };
-    case "costChange":
+    case "cacheSaved": {
+      const saved = MEASURE.cost.format(highlight.netNanoUsd);
       return {
-        label:
-          highlight.change > 0 ? "Cost up" : highlight.change < 0 ? "Cost down" : "Cost unchanged",
-        value: `${fmt.change(highlight.change)} vs previous period`,
+        label: "Cache saved",
+        value: saved,
+        full: `${saved} less than the same tokens without a cache`,
       };
+    }
+    case "costChange": {
+      const change = fmt.change(highlight.change);
+      return { label: "Cost vs previous", value: change, full: `${change} vs previous period` };
+    }
   }
 }

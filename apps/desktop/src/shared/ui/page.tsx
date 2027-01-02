@@ -2,27 +2,31 @@
 import type { MouseEvent, ReactNode } from "react";
 
 import { Card, EmptyState } from "./card";
-import { tileWidth } from "./metrics";
 import { Skeleton, cn } from "./primitives";
 
 /**
- * The KPI strip: one row on large screens for as many tiles as fit with their labels in
- * full, the first of which is the hero and twice as wide.
+ * The page's figures in one quiet strip, divided by hairlines: all in one row where a page
+ * is wide enough, three or fewer in a row below, the last row always filled. A figure is
+ * never narrower than its text.
  */
 export function KpiGrid({ children }: { children: ReactNode }) {
-  return <div className="flex flex-wrap gap-3">{children}</div>;
+  return (
+    <div className="flex flex-wrap gap-px overflow-hidden rounded-card border border-border bg-border shadow-card">
+      {children}
+    </div>
+  );
 }
 
-/** Placeholders shaped like a page: a KPI strip of `tiles` and a primary chart. */
-export function PageSkeleton({ label, tiles = 6 }: { label: string; tiles?: number }) {
+/** Placeholders shaped like a page: a strip of figures, the chart card and two cards. */
+export function PageSkeleton({ label }: { label: string }) {
   return (
-    <div className="grid gap-4" aria-busy="true" aria-label={label}>
-      <KpiGrid>
-        {Array.from({ length: tiles }, (_, i) => (
-          <Skeleton key={i} className={cn("h-28", tileWidth(i === 0))} />
-        ))}
-      </KpiGrid>
-      <Skeleton className="h-80" />
+    <div className="@container/page grid gap-3.5" aria-busy="true" aria-label={label}>
+      <Skeleton className="h-22.5" />
+      <Skeleton className="h-87 rounded-feature" />
+      <CardGrid>
+        <Skeleton className="h-65.5" />
+        <Skeleton className="h-65.5" />
+      </CardGrid>
     </div>
   );
 }
@@ -39,7 +43,10 @@ function ignoreClick(event: MouseEvent) {
 export function PageBody({ refreshing, children }: { refreshing: boolean; children: ReactNode }) {
   return (
     <div
-      className={cn("grid gap-4 transition-opacity delay-150", refreshing && "opacity-50")}
+      className={cn(
+        "@container/page rise-in grid gap-3.5 transition-opacity delay-150",
+        refreshing && "opacity-50",
+      )}
       aria-busy={refreshing}
       onClickCapture={refreshing ? ignoreClick : undefined}
     >
@@ -86,7 +93,7 @@ export function NothingToShowCard({
   );
 }
 
-/** Two cards side by side on wide screens, stacked below 1280 px. */
+/** Two cards side by side where the page has room for them, else stacked. */
 export function CardGrid({ children }: { children: ReactNode }) {
-  return <div className="grid gap-4 xl:grid-cols-2">{children}</div>;
+  return <div className="grid gap-3.5 @min-[980px]/page:grid-cols-2">{children}</div>;
 }

@@ -2,7 +2,9 @@
  * Chart theme read from the design tokens at runtime, so charts follow light and dark
  * themes with no second palette (docs/planning/03-ux.md §5.1).
  */
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
+
+import { useChartSurface, type ChartCardStyle } from "../ui";
 
 export interface ChartTheme {
   text: string;
@@ -20,10 +22,24 @@ export interface ChartTheme {
   /** "Other" and unknown groups. */
   other: string;
   seq: string[];
+  /** The logo's gradient, violet to teal. */
+  brand: string[];
 }
 
-function read(): ChartTheme {
-  const style = getComputedStyle(document.documentElement);
+/** The styles that apply on a surface; those of a chart card are read from a passing one. */
+function onSurface<T>(surface: ChartCardStyle | null, read: (style: CSSStyleDeclaration) => T): T {
+  if (surface === null) return read(getComputedStyle(document.documentElement));
+  const card = document.createElement("div");
+  card.dataset["chartCard"] = surface;
+  document.body.append(card);
+  try {
+    return read(getComputedStyle(card));
+  } finally {
+    card.remove();
+  }
+}
+
+function themeOf(style: CSSStyleDeclaration): ChartTheme {
   const v = (name: string) => style.getPropertyValue(`--${name}`).trim();
   return {
     text: v("text"),
@@ -39,19 +55,20 @@ function read(): ChartTheme {
     data: Array.from({ length: 10 }, (_, i) => v(`data-${String(i + 1)}`)),
     other: v("data-other"),
     seq: Array.from({ length: 7 }, (_, i) => v(`seq-${String(i)}`)),
+    brand: Array.from({ length: 4 }, (_, i) => v(`brand-${String(i + 1)}`)),
   };
 }
 
-let cached: ChartTheme | null = null;
-let themeAttribute: string | undefined;
+/** The themes read so far, by theme and surface. */
+const themes = new Map<string, ChartTheme>();
 
-function snapshot(): ChartTheme {
-  const current = document.documentElement.dataset["theme"];
-  if (cached === null || current !== themeAttribute) {
-    themeAttribute = current;
-    cached = read();
-  }
-  return cached;
+function snapshot(surface: ChartCardStyle | null): ChartTheme {
+  const key = `${document.documentElement.dataset["theme"] ?? ""}/${surface ?? ""}`;
+  const known = themes.get(key);
+  if (known !== undefined) return known;
+  const theme = onSurface(surface, themeOf);
+  themes.set(key, theme);
+  return theme;
 }
 
 function subscribe(onChange: () => void): () => void {
@@ -62,7 +79,11 @@ function subscribe(onChange: () => void): () => void {
   };
 }
 
-/** The current chart theme; components re-render when the theme changes. */
+/** The chart theme of the surface a chart is on; components re-render when it changes. */
 export function useChartTheme(): ChartTheme {
-  return useSyncExternalStore(subscribe, snapshot);
+  const surface = useChartSurface();
+  return useSyncExternalStore(
+    subscribe,
+    useCallback(() => snapshot(surface), [surface]),
+  );
 }

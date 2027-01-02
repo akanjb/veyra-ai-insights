@@ -4,6 +4,7 @@ export {
   DIMENSIONS,
   FILTER_KEYS,
   MEASURES,
+  PAGE_MEASURES,
   PAGE_KEY,
   RANGES,
   clearDimensions,

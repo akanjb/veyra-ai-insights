@@ -10,6 +10,7 @@ import {
   toSearch,
   validateSearch,
   type FilterState,
+  type PageMeasure,
   type SearchParams,
 } from "./filters";
 import { useRawSearch, useReplaceSearch } from "./url";
@@ -27,6 +28,8 @@ export interface Filters {
   timeZone: string;
   /** Replaces the filter state in the URL (a new history entry, so Back restores it). */
   setState: (next: FilterState) => void;
+  /** Chooses what the page shows over time. */
+  setMeasure: (measure: PageMeasure) => void;
 }
 
 /** How often to look whether a new day has begun. */
@@ -58,13 +61,17 @@ export function useFilters(): Filters {
   const today = useToday(timeZone);
   return useMemo(() => {
     const state = filterState(JSON.parse(key) as SearchParams);
+    const setState = (next: FilterState) => {
+      replace(toSearch(next));
+    };
     return {
       state,
       scope: toScope(state, today, timeZone),
       today,
       timeZone,
-      setState: (next: FilterState) => {
-        replace(toSearch(next));
+      setState,
+      setMeasure: (measure: PageMeasure) => {
+        setState({ ...state, measure });
       },
     };
   }, [key, today, timeZone, replace]);

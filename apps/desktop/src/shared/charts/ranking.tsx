@@ -37,7 +37,7 @@ interface ItemParam {
 type FindItem = (p: ItemParam) => RankItem | undefined;
 
 /** In a flat series, `dataIndex` is the position in the data. */
-const byIndex =
+export const byIndex =
   (items: readonly RankItem[]): FindItem =>
   (p) =>
     items[p.dataIndex ?? -1];
@@ -49,7 +49,7 @@ const byIndex =
 export const treemapItem: FindItem = (p) => (p.data as { item?: RankItem } | undefined)?.item;
 
 /** Tooltip of one ranked item: label, value and share. */
-function itemTooltip(theme: ChartTheme, find: FindItem, format: ValueFormat) {
+export function itemTooltip(theme: ChartTheme, find: FindItem, format: ValueFormat) {
   return {
     ...tooltipStyle(theme),
     trigger: "item",
@@ -68,7 +68,7 @@ function itemTooltip(theme: ChartTheme, find: FindItem, format: ValueFormat) {
 }
 
 /** A click handler selecting the clicked item's key (ignoring "Other" and unknowns). */
-function selectItem(find: FindItem, onSelect: ((key: string) => void) | undefined) {
+export function selectItem(find: FindItem, onSelect: ((key: string) => void) | undefined) {
   if (onSelect === undefined) return undefined;
   return (p: ChartClick) => {
     const key = find(p)?.key;
@@ -134,9 +134,24 @@ export function treemapOption(
         top: 0,
         right: 0,
         bottom: 0,
-        itemStyle: { borderColor: theme.surface, borderWidth: 2, gapWidth: 2 },
+        itemStyle: { borderColor: "transparent", borderWidth: 0, gapWidth: 3, borderRadius: 9 },
         // Names are cut with an ellipsis to fit their box; the tooltip has the full name.
-        label: { fontSize: 12, overflow: "truncate", ellipsis: "…" },
+        label: {
+          position: [0, 0],
+          padding: [9, 8, 9, 11],
+          fontSize: 12.5,
+          fontWeight: 650,
+          lineHeight: 17,
+          overflow: "truncate",
+          ellipsis: "…",
+          lineOverflow: "truncate",
+          formatter: (p: unknown) => {
+            const item = treemapItem(p as ItemParam);
+            if (item === undefined) return "";
+            return `${item.label}\n{value|${format(item.value)} · ${fmt.percent(item.share)}}`;
+          },
+          rich: { value: { fontSize: 11, lineHeight: 15 } },
+        },
         data: items.map((item) => ({
           name: item.label,
           value: item.value,
@@ -149,7 +164,7 @@ export function treemapOption(
   };
 }
 
-interface RankChartProps {
+export interface RankChartProps {
   items: readonly RankItem[];
   format: ValueFormat;
   label: string;
@@ -181,12 +196,23 @@ export function Ranking({
   );
 }
 
-/** Proportional areas for many groups (top 30 + Other). */
+/** The height of a treemap, in pixels. */
+const TREEMAP_HEIGHT = 202;
+
+/**
+ * Proportional areas for many groups (top 30 + Other), largest first: a stronger colour is
+ * more use, and the names tell the groups apart.
+ */
 export function Treemap({ items, format, label, onSelect }: RankChartProps) {
   const theme = useChartTheme();
   const option = useChartOption(treemapOption, theme, items, format);
   return (
-    <Chart option={option} label={label} height={280} onClick={selectItem(treemapItem, onSelect)} />
+    <Chart
+      option={option}
+      label={label}
+      height={TREEMAP_HEIGHT}
+      onClick={selectItem(treemapItem, onSelect)}
+    />
   );
 }
 

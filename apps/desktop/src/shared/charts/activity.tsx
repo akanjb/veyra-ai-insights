@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { fmt } from "../format";
 import { labelledGrid } from "./axes";
 import { Chart, baseOption, tooltipStyle, type ChartOption } from "./chart";
+import { levelColors, levelScale } from "./heat-levels";
 import { DataTable } from "./table";
 import { useChartTheme, type ChartTheme } from "./theme";
 import { tooltipContent } from "./tooltip";
@@ -25,8 +26,13 @@ interface ValueParam {
   value?: unknown;
 }
 
+/** The height of both heatmaps, in pixels, so that they line up side by side. */
+const HEIGHT = 144;
+/** The gap around each cell of a heatmap, and its rounding. */
+const CELL = { borderWidth: 2.5, borderRadius: 4 };
+
 /** Room beside the weeks, in pixels: weekday letters on the left. */
-const CALENDAR_INSETS = { left: 32, right: 8 };
+const CALENDAR_INSETS = { left: 20, right: 0 };
 /** The narrowest a week column can be and still be read and clicked, in pixels. */
 const MIN_WEEK = 10;
 
@@ -37,13 +43,12 @@ export function calendarMinWidth(days: number): number {
   return CALENDAR_INSETS.left + CALENDAR_INSETS.right + weeks * MIN_WEEK;
 }
 
-/** The calendar heatmap option: empty days use the lightest ramp step. */
+/** The calendar heatmap option: days without use take the lightest ramp step. */
 export function calendarOption(
   theme: ChartTheme,
   days: readonly DayValue[],
   format: (v: number) => string,
 ): ChartOption {
-  const max = Math.max(1, ...days.map((d) => d.value));
   return {
     ...baseOption(theme),
     tooltip: {
@@ -53,28 +58,35 @@ export function calendarOption(
         return tooltipContent(fmt.day(date), [{ label: format(value) }]);
       },
     },
-    visualMap: { show: false, min: 0, max, inRange: { color: theme.seq.slice(1) } },
+    visualMap: levelScale(
+      theme,
+      days.map((d) => d.value),
+    ),
     calendar: {
       ...CALENDAR_INSETS,
       range: [days[0]?.date ?? "", days.at(-1)?.date ?? ""],
-      top: 22,
-      cellSize: ["auto", 13],
+      top: 16,
+      bottom: 0,
+      cellSize: "auto",
       splitLine: { show: false },
-      itemStyle: { color: theme.seq[0], borderColor: theme.surface, borderWidth: 2 },
+      // The cells of the series cover the days; beside them the grid is not seen.
+      itemStyle: { color: "transparent", borderWidth: 0 },
       dayLabel: {
         firstDay: 1,
         color: theme.subtle,
         fontSize: 10,
-        nameMap: ["S", "M", "T", "W", "T", "F", "S"],
+        // Every other day: the letters of all seven would touch.
+        nameMap: ["S", "M", "", "W", "", "F", ""],
       },
-      monthLabel: { color: theme.subtle, fontSize: 10 },
+      monthLabel: { color: theme.subtle, fontSize: 10.5, align: "left", margin: 5 },
       yearLabel: { show: false },
     },
     series: [
       {
         type: "heatmap",
         coordinateSystem: "calendar",
-        data: days.filter((d) => d.value > 0).map((d) => [d.date, d.value]),
+        itemStyle: { borderColor: theme.surface, ...CELL },
+        data: days.map((d) => [d.date, d.value]),
       },
     ],
   };
@@ -89,19 +101,19 @@ export function hourOption(
   const axis = { axisTick: { show: false }, axisLine: { show: false } };
   return {
     ...baseOption(theme),
-    grid: labelledGrid({ left: 4, right: 8, top: 4, bottom: 4 }),
+    grid: labelledGrid({ left: 0, right: 0, top: 0, bottom: 0 }),
     xAxis: {
       ...axis,
       type: "category",
       data: Array.from({ length: 24 }, (_, h) => String(h).padStart(2, "0")),
-      axisLabel: { color: theme.subtle, interval: 2 },
+      axisLabel: { color: theme.subtle, fontSize: 10.5, interval: 5, margin: 4 },
     },
     yAxis: {
       ...axis,
       type: "category",
       data: [...WEEKDAYS],
       inverse: true,
-      axisLabel: { color: theme.subtle },
+      axisLabel: { color: theme.subtle, fontSize: 10.5, interval: 0, margin: 6 },
     },
     tooltip: {
       ...tooltipStyle(theme),
@@ -115,17 +127,15 @@ export function hourOption(
         return tooltipContent(slot, [{ label: format(value) }]);
       },
     },
-    visualMap: {
-      show: false,
-      min: 0,
-      max: Math.max(1, ...cells.map((c) => c.value)),
-      inRange: { color: theme.seq },
-    },
+    visualMap: levelScale(
+      theme,
+      cells.map((c) => c.value),
+    ),
     series: [
       {
         type: "heatmap",
         data: cells.map((c) => [c.hour, c.weekday, c.value]),
-        itemStyle: { borderColor: theme.surface, borderWidth: 2, borderRadius: 2 },
+        itemStyle: { borderColor: theme.surface, ...CELL },
       },
     ],
   };
@@ -175,7 +185,7 @@ export function CalendarHeatmap({
       className="overflow-x-auto"
     >
       <div style={{ minWidth: calendarMinWidth(days.length) }}>
-        <Chart option={option} label={label} height={150} onClick={onClick} />
+        <Chart option={option} label={label} height={HEIGHT} onClick={onClick} />
       </div>
     </div>
   );
@@ -193,7 +203,26 @@ export function HourHeatmap({
 }) {
   const theme = useChartTheme();
   const option = useChartOption(hourOption, theme, cells, format);
-  return <Chart option={option} label={label} height={220} />;
+  return <Chart option={option} label={label} height={HEIGHT} />;
+}
+
+/** What the colours of both heatmaps mean. */
+export function HeatScale() {
+  const colors = levelColors(useChartTheme());
+  return (
+    <span className="inline-flex items-center gap-0.75 text-[10.5px] text-subtle">
+      Less
+      {colors.map((color) => (
+        <span
+          key={color}
+          aria-hidden
+          className="size-2.25 rounded-[3px]"
+          style={{ backgroundColor: color }}
+        />
+      ))}
+      More
+    </span>
+  );
 }
 
 /** The table twin of {@link HourHeatmap}: busiest hours first. */

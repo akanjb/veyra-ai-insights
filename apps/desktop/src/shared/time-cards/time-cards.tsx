@@ -2,16 +2,20 @@
 import type { AccuracyClass, CalendarDay, HourCell } from "@veyra/contracts";
 import type { ReactNode } from "react";
 
-import { CalendarHeatmap, DataTable, HourHeatmap, HourTable } from "../charts";
+import { CalendarHeatmap, DataTable, HeatScale, HourHeatmap, HourTable } from "../charts";
 import { fmt } from "../format";
 import { ChartCard } from "../ui";
 
 /**
- * The two cards side by side on large screens. The calendar gets the larger part, enough to
+ * The two cards side by side where the page has room for them. The calendar gets the larger part, enough to
  * show all weeks of the year in the smallest window that puts the cards next to each other.
  */
 export function TimeCardGrid({ children }: { children: ReactNode }) {
-  return <div className="grid gap-4 xl:grid-cols-[minmax(0,8fr)_minmax(0,5fr)]">{children}</div>;
+  return (
+    <div className="grid gap-3.5 @min-[980px]/page:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      {children}
+    </div>
+  );
 }
 
 export function CalendarCard({
@@ -29,6 +33,7 @@ export function CalendarCard({
       title="Activity calendar"
       definition="Tokens per local day over the year ending on the last day of the period. Click a day to narrow the period to it."
       accuracy={accuracy}
+      actions={<HeatScale />}
       chart={
         <CalendarHeatmap
           days={days}

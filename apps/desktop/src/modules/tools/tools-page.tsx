@@ -16,7 +16,7 @@ import { hasRequests, hasToolCalls } from "./tools-model";
 export function ToolsPage() {
   const filters = useFilters();
   const tools = useCommand("get_tools", { scope: filters.scope });
-  if (tools.isPending) return <PageSkeleton label="Loading tools" tiles={5} />;
+  if (tools.isPending) return <PageSkeleton label="Loading tools" />;
   if (tools.isError) return <ErrorState error={tools.error} onRetry={() => void tools.refetch()} />;
 
   const data = tools.data;

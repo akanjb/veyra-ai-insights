@@ -5,6 +5,12 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 ## [Unreleased]
 
 ### Added
+- **A new look.** A new logo, an opening animation, and colours, cards and motion taken from the logo, in the light and the dark theme.
+  - The logo animates in the centre of the window on the first start after the computer was turned on, and in the sidebar on later starts. A click or a key skips it, and it follows the system's reduced-motion setting.
+  - The title, period, comparison, filters and export share one header row, with 7, 30, 90 and 365 days one click away.
+  - The figures of a page are one strip. On the Overview and a project, choosing tokens, cost, requests or, on the Overview, sessions shows it in the chart below.
+  - The daily chart can be an area or bars, and hides an application when its name is clicked. A setting makes its card white in the light theme.
+  - The Overview also shows which applications used which models, and the tokens by kind.
 - **Number format.** A setting writes numbers the international way (16,000,000 and 16M), the Indian way (1,60,00,000 and 1.6Cr), or as the region of the computer says, which stays the default.
 - **New and re-read tokens.** Below the total, the Tokens tile says how many tokens are new and how many are the earlier conversation, sent again with every request and read from the provider's cache at a lower price.
 - **Average line.** The daily chart of the Overview and of a project shows the average per day, with a switch to turn the line off. Days without usage count, days still to come do not.

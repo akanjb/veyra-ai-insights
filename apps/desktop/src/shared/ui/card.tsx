@@ -3,6 +3,7 @@ import { Info, Table2, LineChart, TriangleAlert } from "lucide-react";
 
 import { userMessage } from "../api";
 import { AccuracyBadge, type AccuracyLabel } from "./accuracy";
+import { ChartSurface, chartCardStyle, useChartSurface } from "./chart-surface";
 import { Button, Tip, cn } from "./primitives";
 
 interface CardProps {
@@ -15,47 +16,79 @@ interface CardProps {
   children: ReactNode;
 }
 
-/** A dashboard card: title, definition, accuracy and actions over its content. */
-export function Card({
+/**
+ * Makes the card in it the chart card, the one focal point of a page: the logo's own deep
+ * surface, or white if that is chosen in Settings.
+ */
+export function ChartFocus({ children }: { children: ReactNode }) {
+  return <ChartSurface value={chartCardStyle.use()}>{children}</ChartSurface>;
+}
+
+function CardHeader({
   title,
   definition,
   accuracy = null,
   actions,
-  className,
-  children,
-}: CardProps) {
+  focal,
+}: Omit<CardProps, "children" | "className"> & { focal: boolean }) {
+  return (
+    // Actions that do not fit beside the title move below it.
+    <header
+      className={cn(
+        "flex flex-wrap items-center gap-x-2 gap-y-1 py-2",
+        focal ? "min-h-13 pr-4.5 pl-5" : "min-h-11.5 pr-2.5 pl-4",
+      )}
+    >
+      <div className="flex max-w-full min-w-0 items-center gap-2">
+        <h2
+          className={cn(
+            "truncate font-semibold tracking-[-0.01em]",
+            focal ? "text-[15px]" : "text-[13.5px]",
+          )}
+          title={title}
+        >
+          {title}
+        </h2>
+        {definition === undefined ? null : (
+          <Tip content={definition}>
+            <button
+              type="button"
+              aria-label={`About ${title}`}
+              className="text-subtle hover:text-text"
+            >
+              <Info size={14} aria-hidden />
+            </button>
+          </Tip>
+        )}
+        <AccuracyBadge kind={accuracy} />
+      </div>
+      <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">
+        {actions}
+      </div>
+    </header>
+  );
+}
+
+/** A dashboard card: title, definition, accuracy and actions over its content. */
+export function Card({ className, children, ...header }: CardProps) {
+  const surface = useChartSurface();
+  const focal = surface !== null;
   return (
     <section
-      aria-label={title}
+      aria-label={header.title}
+      data-chart-card={surface ?? undefined}
       className={cn(
-        "flex min-w-0 flex-col rounded-card border border-border bg-surface",
+        "flex min-w-0 flex-col border",
+        focal
+          ? "rounded-feature border-(--chart-card-edge) bg-(image:--chart-card-fill) text-text shadow-(--chart-card-shadow)"
+          : "rounded-card border-border bg-surface shadow-card",
         className,
       )}
     >
-      {/* Actions that do not fit beside the title move below it. */}
-      <header className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-4 py-2">
-        <div className="flex max-w-full min-w-0 items-center gap-2">
-          <h2 className="truncate text-sm font-medium" title={title}>
-            {title}
-          </h2>
-          {definition === undefined ? null : (
-            <Tip content={definition}>
-              <button
-                type="button"
-                aria-label={`About ${title}`}
-                className="text-subtle hover:text-text"
-              >
-                <Info size={14} aria-hidden />
-              </button>
-            </Tip>
-          )}
-          <AccuracyBadge kind={accuracy} />
-        </div>
-        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">
-          {actions}
-        </div>
-      </header>
-      <div className="min-h-0 flex-1 p-4">{children}</div>
+      <CardHeader {...header} focal={focal} />
+      <div className={cn("min-h-0 flex-1", focal ? "px-5 pr-4.5 pb-3" : "px-4 pb-3.5")}>
+        {children}
+      </div>
     </section>
   );
 }
@@ -65,7 +98,12 @@ export function Card({
  * `chart` and `table` render the same data.
  */
 export function ChartCard(
-  props: Omit<CardProps, "children"> & { chart: ReactNode; table: ReactNode },
+  props: Omit<CardProps, "children"> & {
+    /** What the chart shows, in a row above it that the table keeps too. */
+    controls?: ReactNode;
+    chart: ReactNode;
+    table: ReactNode;
+  },
 ) {
   const [asTable, setAsTable] = useState(false);
   return (
@@ -92,6 +130,7 @@ export function ChartCard(
         </>
       }
     >
+      {props.controls}
       {asTable ? <div className="max-h-80 overflow-auto">{props.table}</div> : props.chart}
     </Card>
   );

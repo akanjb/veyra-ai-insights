@@ -24,6 +24,18 @@ describe("usage summary model", () => {
     expect(dailyTotals(overview, "requests")).toEqual([3, 0]);
   });
 
+  it("takes hidden applications out of the totals and the average", () => {
+    const trend = trendInput(overview, "cost", theme, new Set(["codex"]));
+    expect(trend.series.map((s) => s.name)).toEqual(["Claude Code"]);
+    expect(trend.apps.map((app) => [app.key, app.shown])).toEqual([
+      ["claude-code", true],
+      ["codex", false],
+    ]);
+    expect(trend.totals).toEqual([10, 0]);
+    // 10 of the 50 in total, so a fifth of the average of 25.
+    expect(trend.average).toBe(5);
+  });
+
   it("keeps the core's order and shares, with the selected measure's values", () => {
     const items = modelItems(overview, "cost", theme);
     expect(items.map((i) => [i.key, i.value, i.share])).toEqual(

@@ -50,6 +50,12 @@ export function integer(value: Num, locale?: string): string {
   return numbers(locale, { maximumFractionDigits: 0 }).format(value);
 }
 
+/** A small number that may have a part, such as an average: 1.8, 12. */
+export function decimal(value: Num, locale?: string): string {
+  if (isMissing(value)) return MISSING;
+  return numbers(locale, { maximumFractionDigits: 1 }).format(value);
+}
+
 /**
  * US dollars from nano-USD. API-equivalent values are estimates and get the "≈" prefix.
  * Sub-cent amounts show as "<$0.01" rather than rounding to zero.

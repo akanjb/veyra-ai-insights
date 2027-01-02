@@ -87,6 +87,49 @@
     }
   }
 
+  /* The rows of a page rise into place once, one after the other. */
+  .rise-in > * {
+    animation: rise 550ms var(--ease-out) backwards;
+  }
+
+  .rise-in > :nth-child(2) {
+    animation-delay: 55ms;
+  }
+
+  .rise-in > :nth-child(3) {
+    animation-delay: 165ms;
+  }
+
+  .rise-in > :nth-child(n + 4) {
+    animation-delay: 275ms;
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+  }
+
+  /* A chart draws itself from left to right, as the logo does. */
+  .draw-in {
+    animation: draw-in 1100ms cubic-bezier(0.45, 0.05, 0.25, 1) backwards;
+  }
+
+  @keyframes draw-in {
+    from {
+      clip-path: inset(-14px 100% -14px -14px);
+    }
+    to {
+      clip-path: inset(-14px);
+    }
+  }
+
+  /* Behind the opening screen neither would be seen, so they wait for it to end. */
+  [data-opening] :is(.rise-in > *, .draw-in) {
+    animation-play-state: paused;
+  }
+
   /* While the opening screen shows, its own logo stands in for the sidebar's. */
   [data-opening] [data-brand-mark] {
     visibility: hidden;

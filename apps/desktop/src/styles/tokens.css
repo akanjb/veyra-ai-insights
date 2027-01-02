@@ -153,6 +153,7 @@
 
   --surface: #1a1d33;
   --surface-raised: #2a2e52;
+  --surface-sunken: rgb(255 255 255 / 0.09);
   --border: rgb(255 255 255 / 0.1);
   --border-strong: rgb(255 255 255 / 0.2);
   --gray-3: rgb(255 255 255 / 0.08);

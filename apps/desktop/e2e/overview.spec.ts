@@ -7,7 +7,7 @@ for (const theme of THEMES) {
     await open(page, "/", { theme });
     await expect(page.getByRole("heading", { name: "Daily tokens by application" })).toBeVisible();
     await expect(
-      page.getByRole("list", { name: "Highlights" }).getByText(/^Busiest day:/),
+      page.getByRole("list", { name: "Highlights" }).getByText("Busiest day"),
     ).toBeVisible();
     await expectAccessible(page);
   });
@@ -81,7 +81,53 @@ test("a window left open past midnight moves on to the new day", async ({ page }
 
 test("the Tokens tile tells new tokens from context read again", async ({ page }) => {
   await open(page, "/");
-  await expect(page.getByText(/ new, .+ re-read from cache$/)).toBeVisible();
+  await expect(page.getByText(/ new · .+ re-read from cache$/)).toBeVisible();
+});
+
+test("choosing a figure shows it in the chart, and Back undoes it", async ({ page }) => {
+  await open(page, "/");
+  const main = page.locator("main");
+  await expect(main.getByRole("button", { name: /^Tokens/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await main.getByRole("button", { name: /^Sessions/ }).click();
+  await expect(page).toHaveURL(/m=sessions/);
+  await expect(page.getByRole("heading", { name: "Daily sessions" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Daily tokens by application" })).toBeVisible();
+});
+
+test("a click anywhere above a day narrows the period to it", async ({ page }) => {
+  await open(page, "/");
+  const chart = page.getByRole("img", { name: "Daily tokens by application" });
+  const box = await chart.boundingBox();
+  await chart.click({ position: { x: (box?.width ?? 0) / 2, y: 40 } });
+  await expect(page).toHaveURL(/range=custom/);
+});
+
+test("the model card also shows the flow and the kinds of tokens, each as a table", async ({
+  page,
+}) => {
+  await open(page, "/");
+  for (const [view, title, table] of [
+    ["Flow", "Token flow", "Tokens by application and model"],
+    ["Types", "Token types", "Tokens by kind"],
+  ] as const) {
+    await page.getByRole("radio", { name: view, exact: true }).click();
+    const card = page.getByRole("region", { name: title });
+    await card.getByRole("button", { name: `Show ${title} as a table` }).click();
+    await expect(card.getByRole("table", { name: table })).toBeVisible();
+    await card.getByRole("button", { name: `Show ${title} as a chart` }).click();
+  }
+});
+
+test("the chart card can be white in the light theme", async ({ page }) => {
+  await open(page, "/settings");
+  await page.getByRole("radio", { name: "White" }).click();
+  await open(page, "/");
+  await expect(page.locator("[data-chart-card=white]")).toBeVisible();
+  await expectAccessible(page);
 });
 
 test("the average line can be turned off, and stays off", async ({ page }) => {

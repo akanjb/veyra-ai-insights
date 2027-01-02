@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { categoryColor, modelColors, modelKey, providerColor, readableOn, tint } from "./colors";
+import {
+  appColors,
+  categoryColor,
+  rankedColor,
+  modelColors,
+  modelKey,
+  providerColor,
+  readableOn,
+  tint,
+} from "./colors";
 import { TEST_THEME } from "./test-theme";
 
 const theme = { ...TEST_THEME, subtle: "#222222" };
@@ -15,6 +24,27 @@ describe("identity colours", () => {
 
   it("keeps categories off the provider hues", () => {
     expect(categoryColor(theme, 0)).toBe("#b5179e");
+  });
+
+  it("gives a provider's own application its hue, whatever its rank, and others none of them", () => {
+    const colors = appColors(theme, ["cursor", "codex", "claude-code", "opencode"]);
+    expect([...colors.values()]).toEqual([
+      categoryColor(theme, 0),
+      "#0e8f7e",
+      "#d0602a",
+      categoryColor(theme, 1),
+    ]);
+  });
+
+  it("ranks by strength, the smallest groups alike", () => {
+    const ramp = { ...theme, seq: ["none", "light", "mid", "strong"] };
+    expect([0, 1, 2, 3, 9].map((rank) => rankedColor(ramp, rank))).toEqual([
+      "strong",
+      "mid",
+      "light",
+      "light",
+      "light",
+    ]);
   });
 
   it("tells categories beyond the palette apart", () => {

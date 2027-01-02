@@ -1,7 +1,8 @@
 /**
  * Identity colours, the single place they are assigned (docs/planning/03-ux.md §1):
- * a provider always has the same hue, models are tints within their provider's hue, and
- * other categories (applications, projects) take the remaining palette slots in order.
+ * a provider always has the same hue, models are tints within their provider's hue, and a
+ * provider's own application has its hue too. Other categories take the remaining palette
+ * slots in order.
  */
 import type { ChartTheme } from "./theme";
 
@@ -50,6 +51,26 @@ export function providerColor(
   return slot === undefined
     ? categoryColor(theme, fallbackIndex)
     : (theme.data[slot] ?? theme.accent);
+}
+
+/** The applications providers make themselves, with the slot of their provider. */
+const APP_SLOTS: Readonly<Record<string, number>> = { "claude-code": 0, codex: 1, "gemini-cli": 2 };
+
+/** The colours of applications by key, in the given order (most used first). */
+export function appColors(theme: ChartTheme, apps: readonly string[]): Map<string, string> {
+  const others = apps.filter((app) => APP_SLOTS[app] === undefined);
+  return new Map(
+    apps.map((app) => {
+      const own = theme.data[APP_SLOTS[app] ?? -1];
+      return [app, own ?? categoryColor(theme, others.indexOf(app))];
+    }),
+  );
+}
+
+/** The colour of the `rank`-th largest of some groups: the more use, the stronger. */
+export function rankedColor(theme: ChartTheme, rank: number): string {
+  const [, ...ramp] = theme.seq;
+  return ramp.at(-(rank + 1)) ?? ramp[0] ?? theme.accent;
 }
 
 interface ModelRef {

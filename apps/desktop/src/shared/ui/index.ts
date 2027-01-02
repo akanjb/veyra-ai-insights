@@ -1,6 +1,7 @@
 export { AccuracyBadge, CoverageMeter, type AccuracyLabel } from "./accuracy";
-export { Card, ChartCard, EmptyState, ErrorState } from "./card";
-export { DeltaChip, KpiTile, Sparkline } from "./metrics";
+export { Card, ChartCard, ChartFocus, EmptyState, ErrorState } from "./card";
+export { chartCardStyle, useChartSurface, type ChartCardStyle } from "./chart-surface";
+export { KpiTile, Sparkline } from "./metrics";
 export { CONTROL, Field, FormActions, FormError, SelectField, TextField } from "./forms";
 export {
   CardGrid,
